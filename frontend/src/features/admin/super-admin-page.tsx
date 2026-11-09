@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import {
   Building2,
@@ -21,9 +22,11 @@ import {
   Mail,
   Hash,
   Factory,
+  KeyRound,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { hasPermission, useAuthStore } from '@/stores/auth-store'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -146,6 +149,59 @@ interface TenantUser {
   created_at?: string
 }
 
+interface PlatformPermission {
+  name: string
+  group_name: string | null
+}
+
+interface PlatformUser {
+  id: number
+  name: string
+  email: string
+  is_active: boolean
+  roles: string[]
+  permissions: string[]
+}
+
+interface PasswordTarget {
+  id: number
+  name: string
+}
+
+interface PlatformUsersResponse {
+  users: PlatformUser[]
+  permissions: PlatformPermission[]
+}
+
+interface NewPlatformUser {
+  name: string
+  email: string
+  password: string
+  permissions: string[]
+}
+
+const emptyPlatformUser: NewPlatformUser = {
+  name: '',
+  email: '',
+  password: '',
+  permissions: ['view_any_tenant'],
+}
+
+function togglePermissionGroup(
+  currentPermissions: string[],
+  groupPermissions: PlatformPermission[],
+  selected: boolean,
+): string[] {
+  const permissions = new Set(currentPermissions)
+  for (const { name } of groupPermissions) {
+    if (name === 'view_any_tenant') continue
+    if (selected) permissions.add(name)
+    else permissions.delete(name)
+  }
+  permissions.add('view_any_tenant')
+  return [...permissions]
+}
+
 const userSchema = z.object({
   name: z.string().min(2, 'Nome obrigatório'),
   email: z.string().email('Email inválido'),
@@ -159,6 +215,36 @@ const emptyUserForm: UserForm = { name: '', email: '', password: '', role: 'admi
 
 export function SuperAdminPage() {
   const qc = useQueryClient()
+  const { t } = useTranslation()
+  const currentUser = useAuthStore((state) => state.user)
+  const canManagePlatformUsers = currentUser?.roles.includes('super-admin') || hasPermission(currentUser, 'manage_super_admins')
+  const canCreateTenant = hasPermission(currentUser, 'create_tenant')
+  const canUpdateTenant = hasPermission(currentUser, 'update_tenant')
+  const canDeleteTenant = hasPermission(currentUser, 'delete_tenant')
+  const canViewTenantUsers = canUpdateTenant && hasPermission(currentUser, 'view_tenant')
+  const canSetUserPassword = currentUser?.roles.includes('super-admin') ?? false
+  const getPermissionLabel = (name: string) => {
+    const globalLabel = t(`superAdminPage.permissionLabels.${name}`, { defaultValue: '' }).trim()
+    if (globalLabel) return globalLabel
+
+    const action = ['force_delete', 'view_any', 'view', 'create', 'update', 'delete', 'restore', 'approve', 'reject', 'process', 'close', 'export', 'print', 'configure']
+      .find((candidate) => name.startsWith(`${candidate}_`))
+    const resource = action ? name.slice(action.length + 1) : ''
+    const normalizedResource = resource.replaceAll('_', '-')
+    const resourceForm = action === 'view_any' ? 'plural' : 'singular'
+    const resourceLabel = normalizedResource
+      ? t(`superAdminPage.permissionResources.${normalizedResource}.${resourceForm}`, { defaultValue: '' }).trim()
+      : ''
+    if (!action || !resourceLabel) {
+      return t('superAdminPage.permissionFallback', { name, defaultValue: name })
+    }
+
+    const label = t(`superAdminPage.permissionActions.${action}`, {
+      resource: resourceLabel,
+      defaultValue: '',
+    }).trim()
+    return label || t('superAdminPage.permissionFallback', { name, defaultValue: name })
+  }
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -172,6 +258,13 @@ export function SuperAdminPage() {
   const [userDialogOpen, setUserDialogOpen] = useState(false)
   const [userForm, setUserForm] = useState<UserForm>(emptyUserForm)
   const [userErrors, setUserErrors] = useState<Record<string, string>>({})
+  const [platformUserDialogOpen, setPlatformUserDialogOpen] = useState(false)
+  const [platformUserForm, setPlatformUserForm] = useState<NewPlatformUser>(emptyPlatformUser)
+  const [editingPlatformUser, setEditingPlatformUser] = useState<PlatformUser | null>(null)
+  const [platformUserPermissions, setPlatformUserPermissions] = useState<string[]>([])
+  const [passwordTarget, setPasswordTarget] = useState<PasswordTarget | null>(null)
+  const [newPassword, setNewPassword] = useState('')
+  const [passwordConfirmation, setPasswordConfirmation] = useState('')
 
   const { data: tenants, isLoading: loadingTenants } = useQuery({
     queryKey: ['superadmin', 'tenants', search, statusFilter],
@@ -187,6 +280,12 @@ export function SuperAdminPage() {
     queryKey: ['superadmin', 'tenants', selectedTenant?.id, 'users'],
     queryFn: () => api.get<TenantUser[]>(`superadmin/tenants/${selectedTenant!.id}/users`),
     enabled: !!selectedTenant,
+  })
+
+  const platformUsersQuery = useQuery({
+    queryKey: ['superadmin', 'platform-users'],
+    queryFn: () => api.get<PlatformUsersResponse>('superadmin/platform-users'),
+    enabled: canManagePlatformUsers,
   })
 
   const invalidate = () => {
@@ -288,6 +387,49 @@ export function SuperAdminPage() {
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro')),
   })
 
+  const updateUserPassword = useMutation({
+    mutationFn: ({ userId, password, password_confirmation }: { userId: number; password: string; password_confirmation: string }) =>
+      api.put(`superadmin/users/${userId}/password`, { password, password_confirmation }),
+    onSuccess: () => {
+      toast.success('Palavra-passe atualizada com sucesso')
+      setPasswordTarget(null)
+      setNewPassword('')
+      setPasswordConfirmation('')
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, 'Erro ao atualizar palavra-passe')),
+  })
+
+  const createPlatformUser = useMutation({
+    mutationFn: (data: NewPlatformUser) => api.post<PlatformUser>('superadmin/platform-users', data),
+    onSuccess: () => {
+      toast.success(t('superAdminPage.created'))
+      setPlatformUserDialogOpen(false)
+      setPlatformUserForm(emptyPlatformUser)
+      qc.invalidateQueries({ queryKey: ['superadmin', 'platform-users'] })
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, t('superAdminPage.createError'))),
+  })
+
+  const updatePlatformUser = useMutation({
+    mutationFn: ({ id, permissions }: { id: number; permissions: string[] }) =>
+      api.put<PlatformUser>(`superadmin/platform-users/${id}`, { permissions }),
+    onSuccess: () => {
+      toast.success(t('superAdminPage.permissionsUpdated'))
+      setEditingPlatformUser(null)
+      qc.invalidateQueries({ queryKey: ['superadmin', 'platform-users'] })
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, t('superAdminPage.updateError'))),
+  })
+
+  const deletePlatformUser = useMutation({
+    mutationFn: (id: number) => api.delete(`superadmin/platform-users/${id}`),
+    onSuccess: () => {
+      toast.success(t('superAdminPage.deleted'))
+      qc.invalidateQueries({ queryKey: ['superadmin', 'platform-users'] })
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, t('superAdminPage.deleteError'))),
+  })
+
   const handleSubmit = () => {
     const parsed = tenantSchema.safeParse(form)
     if (!parsed.success) {
@@ -312,6 +454,42 @@ export function SuperAdminPage() {
     createUser.mutate(parsed.data)
   }
 
+  const handlePlatformUserSubmit = () => {
+    if (!platformUserForm.name.trim() || !platformUserForm.email.trim() || platformUserForm.password.length < 8) {
+      toast.error(t('superAdminPage.requiredFields'))
+      return
+    }
+    if (!platformUserForm.permissions.includes('view_any_tenant')) {
+      toast.error(t('superAdminPage.tenantPermissionRequired'))
+      return
+    }
+    createPlatformUser.mutate(platformUserForm)
+  }
+
+  const openPlatformUserEdit = (user: PlatformUser) => {
+    setEditingPlatformUser(user)
+    setPlatformUserPermissions([...user.permissions])
+  }
+
+  const handlePlatformUserPermissionsSubmit = () => {
+    if (!editingPlatformUser) return
+    if (!platformUserPermissions.includes('view_any_tenant')) {
+      toast.error(t('superAdminPage.tenantPermissionRequired'))
+      return
+    }
+    updatePlatformUser.mutate({ id: editingPlatformUser.id, permissions: platformUserPermissions })
+  }
+
+  const platformPermissionGroups = (platformUsersQuery.data?.permissions ?? []).reduce<Record<string, PlatformPermission[]>>(
+    (groups, permission) => {
+      const group = permission.group_name ?? 'outros'
+      groups[group] ??= []
+      groups[group].push(permission)
+      return groups
+    },
+    {},
+  )
+
   const tabs = [
     { id: 'info' as const, label: 'Identificação' },
     { id: 'address' as const, label: 'Localização' },
@@ -327,14 +505,111 @@ export function SuperAdminPage() {
         description="Registe e gira as empresas (tenants) da plataforma"
       />
 
+      {canManagePlatformUsers && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <div>
+              <CardTitle className="text-base">{t('superAdminPage.title')}</CardTitle>
+              <p className="mt-1 text-sm text-muted-foreground">{t('superAdminPage.description')}</p>
+            </div>
+            <Button size="sm" onClick={() => setPlatformUserDialogOpen(true)}>
+              <UserPlus className="mr-1.5 h-4 w-4" />
+              {t('superAdminPage.createButton')}
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {platformUsersQuery.isLoading ? (
+              <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+            ) : platformUsersQuery.isError ? (
+              <div className="flex items-center justify-between gap-3 text-sm text-destructive">
+                <span>{getApiErrorMessage(platformUsersQuery.error, t('superAdminPage.loadError'))}</span>
+                <Button size="sm" variant="outline" onClick={() => platformUsersQuery.refetch()}>{t('superAdminPage.retry')}</Button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2.5 font-medium">{t('superAdminPage.user')}</th>
+                      <th className="px-3 py-2.5 font-medium">{t('superAdminPage.type')}</th>
+                      <th className="px-3 py-2.5 font-medium">{t('superAdminPage.assignedPermissions')}</th>
+                      <th className="px-3 py-2.5 font-medium">{t('superAdminPage.status')}</th>
+                      <th className="px-3 py-2.5 text-right font-medium">{t('superAdminPage.actions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {(platformUsersQuery.data?.users ?? []).map((platformUser) => (
+                      <tr key={platformUser.id}>
+                        <td className="px-3 py-2.5">
+                          <p className="font-medium">{platformUser.name}</p>
+                          <p className="text-xs text-muted-foreground">{platformUser.email}</p>
+                        </td>
+                        <td className="px-3 py-2.5">{platformUser.roles.includes('super-admin') ? t('superAdminPage.fullAdmin') : t('superAdminPage.restrictedAdmin')}</td>
+                        <td className="px-3 py-2.5">{platformUser.permissions.length}</td>
+                        <td className="px-3 py-2.5">{platformUser.is_active ? t('superAdminPage.active') : t('superAdminPage.inactive')}</td>
+                        <td className="px-3 py-2.5 text-right">
+                          <div className="flex justify-end gap-1">
+                            {canSetUserPassword && platformUser.id !== currentUser?.id && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label={t('passwordReset.changePasswordFor', { name: platformUser.name })}
+                                title={t('passwordReset.changePassword')}
+                                onClick={() => setPasswordTarget(platformUser)}
+                              >
+                                <KeyRound className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            {platformUser.roles.includes('super-admin-limited') && platformUser.id !== currentUser?.id && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  aria-label={t('superAdminPage.editPermissions')}
+                                  title={t('superAdminPage.editPermissions')}
+                                  onClick={() => openPlatformUserEdit(platformUser)}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-destructive hover:text-destructive"
+                                  aria-label={t('superAdminPage.deleteUser')}
+                                  title={t('superAdminPage.deleteUser')}
+                                  disabled={deletePlatformUser.isPending}
+                                  onClick={() => {
+                                    if (window.confirm(t('superAdminPage.confirmDelete', { name: platformUser.name }))) {
+                                      deletePlatformUser.mutate(platformUser.id)
+                                    }
+                                  }}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* ── Listagem de empresas ─────────────────────────────────────── */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle className="text-base">Empresas registadas</CardTitle>
-          <Button size="sm" onClick={openCreate}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            Nova empresa
-          </Button>
+          {canCreateTenant && (
+            <Button size="sm" onClick={openCreate}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Nova empresa
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Filtros */}
@@ -423,27 +698,37 @@ export function SuperAdminPage() {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex justify-end gap-1">
-                          <Button size="sm" variant="ghost" title="Gerir utilizadores" onClick={() => openUsers(t)}>
-                            <Users className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => openEdit(t)}>
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="sm" variant="ghost"
-                            title={t.status === 'suspended' ? 'Reativar empresa' : 'Suspender empresa'}
-                            disabled={setStatus.isPending}
-                            onClick={() => setStatus.mutate({ id: t.id, status: t.status === 'suspended' ? 'active' : 'suspended' })}
-                          >
-                            <Power className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="sm" variant="ghost" className="text-destructive hover:text-destructive"
-                            disabled={deleteTenant.isPending}
-                            onClick={() => { if (window.confirm(`Eliminar a empresa "${t.name}"?`)) deleteTenant.mutate(t.id) }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          {canViewTenantUsers && (
+                            <>
+                              <Button size="sm" variant="ghost" title="Gerir utilizadores" onClick={() => openUsers(t)}>
+                                <Users className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
+                          {canUpdateTenant && (
+                            <>
+                              <Button size="sm" variant="ghost" onClick={() => openEdit(t)}>
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="sm" variant="ghost"
+                                title={t.status === 'suspended' ? 'Reativar empresa' : 'Suspender empresa'}
+                                disabled={setStatus.isPending}
+                                onClick={() => setStatus.mutate({ id: t.id, status: t.status === 'suspended' ? 'active' : 'suspended' })}
+                              >
+                                <Power className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
+                          {canDeleteTenant && (
+                            <Button
+                              size="sm" variant="ghost" className="text-destructive hover:text-destructive"
+                              disabled={deleteTenant.isPending}
+                              onClick={() => { if (window.confirm(`Eliminar a empresa "${t.name}"?`)) deleteTenant.mutate(t.id) }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -839,6 +1124,17 @@ export function SuperAdminPage() {
                         <Badge variant={u.is_active ? 'success' : 'secondary'}>{u.is_active ? 'Ativo' : 'Inativo'}</Badge>
                       </td>
                       <td className="px-3 py-2.5 text-right">
+                        {canSetUserPassword && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={t('passwordReset.changePasswordFor', { name: u.name })}
+                            title={t('passwordReset.changePassword')}
+                            onClick={() => setPasswordTarget(u)}
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                         <Button
                           size="sm" variant="ghost" className="text-destructive hover:text-destructive"
                           disabled={deleteUser.isPending}
@@ -860,6 +1156,165 @@ export function SuperAdminPage() {
       </Dialog>
 
       {/* ── Dialog: Adicionar Utilizador ─────────────────────────────── */}
+      <Dialog open={platformUserDialogOpen} onOpenChange={setPlatformUserDialogOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t('superAdminPage.dialogTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('superAdminPage.dialogDescription')}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>{t('superAdminPage.name')} *</Label>
+                <Input value={platformUserForm.name} onChange={(event) => setPlatformUserForm((current) => ({ ...current, name: event.target.value }))} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t('superAdminPage.email')} *</Label>
+                <Input type="email" value={platformUserForm.email} onChange={(event) => setPlatformUserForm((current) => ({ ...current, email: event.target.value }))} />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>{t('superAdminPage.initialPassword')} *</Label>
+                <Input type="password" minLength={8} value={platformUserForm.password} onChange={(event) => setPlatformUserForm((current) => ({ ...current, password: event.target.value }))} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <div>
+                <h3 className="text-sm font-semibold">{t('superAdminPage.permissions')}</h3>
+                <p className="text-xs text-muted-foreground">{t('superAdminPage.permissionsDescription')}</p>
+              </div>
+              <div className="max-h-72 space-y-2 overflow-y-auto rounded-md border p-3">
+                {Object.entries(platformPermissionGroups).map(([group, permissions]) => (
+                  <div key={group} className="flex items-start gap-3 rounded border border-border/70 px-3 py-2">
+                    <details className="min-w-0 flex-1">
+                      <summary className="cursor-pointer text-sm font-medium">
+                        {t(`superAdminPage.permissionGroups.${group}`, { defaultValue: t('superAdminPage.otherPermissions') })}{' '}
+                        <span className="text-xs font-normal text-muted-foreground">({permissions.length})</span>
+                      </summary>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {permissions.map((permission) => {
+                          const checked = platformUserForm.permissions.includes(permission.name)
+                          const required = permission.name === 'view_any_tenant'
+                          return (
+                            <label key={permission.name} className="flex items-start gap-2 text-xs">
+                              <input
+                                type="checkbox"
+                                className="mt-0.5"
+                                checked={checked}
+                                disabled={required}
+                                onChange={(event) => setPlatformUserForm((current) => ({
+                                  ...current,
+                                  permissions: event.target.checked
+                                    ? [...current.permissions, permission.name]
+                                    : current.permissions.filter((name) => name !== permission.name),
+                                }))}
+                              />
+                              <span>{getPermissionLabel(permission.name)}{required ? ` (${t('superAdminPage.required')})` : ''}</span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    </details>
+                    <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={permissions.every(({ name }) => platformUserForm.permissions.includes(name))}
+                        onChange={(event) => setPlatformUserForm((current) => ({
+                          ...current,
+                          permissions: togglePermissionGroup(current.permissions, permissions, event.target.checked),
+                        }))}
+                      />
+                      {t('superAdminPage.selectAllGroup')}
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setPlatformUserDialogOpen(false)}>{t('common.cancel')}</Button>
+              <Button onClick={handlePlatformUserSubmit} disabled={createPlatformUser.isPending}>
+                {createPlatformUser.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                {t('superAdminPage.createUser')}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!editingPlatformUser}
+        onOpenChange={(open) => {
+          if (!open) setEditingPlatformUser(null)
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t('superAdminPage.editDialogTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('superAdminPage.editDialogDescription', { name: editingPlatformUser?.name ?? '' })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold">{t('superAdminPage.permissions')}</h3>
+              <p className="text-xs text-muted-foreground">{t('superAdminPage.permissionsDescription')}</p>
+            </div>
+            <div className="max-h-[60vh] space-y-2 overflow-y-auto rounded-md border p-3">
+              {Object.entries(platformPermissionGroups).map(([group, permissions]) => (
+                <div key={group} className="flex items-start gap-3 rounded border border-border/70 px-3 py-2">
+                  <details className="min-w-0 flex-1">
+                    <summary className="cursor-pointer text-sm font-medium">
+                      {t(`superAdminPage.permissionGroups.${group}`, { defaultValue: t('superAdminPage.otherPermissions') })}{' '}
+                      <span className="text-xs font-normal text-muted-foreground">({permissions.length})</span>
+                    </summary>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {permissions.map((permission) => {
+                        const checked = platformUserPermissions.includes(permission.name)
+                        const required = permission.name === 'view_any_tenant'
+                        return (
+                          <label key={permission.name} className="flex items-start gap-2 text-xs">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5"
+                              checked={checked}
+                              disabled={required}
+                              onChange={(event) => setPlatformUserPermissions((current) => (
+                                event.target.checked
+                                  ? [...current, permission.name]
+                                  : current.filter((name) => name !== permission.name)
+                              ))}
+                            />
+                            <span>{getPermissionLabel(permission.name)}{required ? ` (${t('superAdminPage.required')})` : ''}</span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </details>
+                  <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={permissions.every(({ name }) => platformUserPermissions.includes(name))}
+                      onChange={(event) => setPlatformUserPermissions((current) => (
+                        togglePermissionGroup(current, permissions, event.target.checked)
+                      ))}
+                    />
+                    {t('superAdminPage.selectAllGroup')}
+                  </label>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setEditingPlatformUser(null)}>{t('common.cancel')}</Button>
+              <Button onClick={handlePlatformUserPermissionsSubmit} disabled={updatePlatformUser.isPending}>
+                {updatePlatformUser.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                {t('superAdminPage.savePermissions')}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={userDialogOpen} onOpenChange={setUserDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -900,6 +1355,77 @@ export function SuperAdminPage() {
               <Button onClick={handleUserSubmit} disabled={createUser.isPending}>
                 {createUser.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
                 Criar utilizador
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!passwordTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPasswordTarget(null)
+            setNewPassword('')
+            setPasswordConfirmation('')
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('passwordReset.changePassword')}</DialogTitle>
+            <DialogDescription>
+              {t('passwordReset.adminChangeDescription', { name: passwordTarget?.name ?? '' })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-new-password">{t('passwordReset.newPassword')}</Label>
+              <Input
+                id="admin-new-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-confirm-password">{t('passwordReset.confirmPassword')}</Label>
+              <Input
+                id="admin-confirm-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                value={passwordConfirmation}
+                onChange={(event) => setPasswordConfirmation(event.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setPasswordTarget(null)
+                  setNewPassword('')
+                  setPasswordConfirmation('')
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button
+                disabled={updateUserPassword.isPending || newPassword.length < 8 || newPassword !== passwordConfirmation}
+                onClick={() => {
+                  if (passwordTarget) {
+                    updateUserPassword.mutate({
+                      userId: passwordTarget.id,
+                      password: newPassword,
+                      password_confirmation: passwordConfirmation,
+                    })
+                  }
+                }}
+              >
+                {updateUserPassword.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                {t('passwordReset.savePassword')}
               </Button>
             </div>
           </div>

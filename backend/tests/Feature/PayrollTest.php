@@ -7,6 +7,7 @@ use App\Models\EmployeeContract;
 use App\Models\EmployeeSalaryComponent;
 use App\Models\AttendanceRecord;
 use App\Models\Deduction;
+use App\Models\EmployeeLatenessEvent;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\PayrollPeriod;
@@ -256,6 +257,81 @@ class PayrollTest extends TestCase
         $this->assertSame(-10000.0, (float) $followingInstallment->items()->where('deduction_id', $deduction->id)->value('amount'));
     }
 
+    public function test_advance_deductions_are_capped_across_payroll_periods_in_same_month(): void
+    {
+        [$tenant, $employee] = $this->setupTenantWithEmployee();
+        Setting::updateOrCreate(
+            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'advance.monthly_limit'],
+            ['value' => 10000],
+        );
+        $deduction = Deduction::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'name' => 'Adiantamento mensal',
+            'deduction_type' => 'advance',
+            'amount_type' => 'fixed',
+            'amount' => 7000,
+            'total_amount' => 14000,
+            'paid_amount' => 0,
+            'installment_count' => 2,
+            'installment_amount' => 7000,
+            'is_recurring' => false,
+            'status' => 'active',
+        ]);
+        $firstPeriod = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026 — 1.ª quinzena',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-15',
+            'status' => 'open',
+        ]);
+        $secondPeriod = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026 — 2.ª quinzena',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-16',
+            'period_end' => '2026-11-30',
+            'status' => 'open',
+        ]);
+
+        $firstRecord = app(PayrollEngineService::class)->calculateForEmployee($firstPeriod, $employee);
+        $secondRecord = app(PayrollEngineService::class)->calculateForEmployee($secondPeriod, $employee);
+
+        $this->assertSame(-7000.0, (float) $firstRecord->items()->where('deduction_id', $deduction->id)->value('amount'));
+        $this->assertSame(-3000.0, (float) $secondRecord->items()->where('deduction_id', $deduction->id)->value('amount'));
+    }
+
+    public function test_employee_payroll_settings_reserve_monthly_advance_capacity_when_registered(): void
+    {
+        [$tenant, $employee, $user] = $this->setupTenantWithEmployee();
+        Setting::updateOrCreate(
+            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'advance.monthly_limit'],
+            ['value' => 10000],
+        );
+        Deduction::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'name' => 'Adiantamento de novembro',
+            'deduction_type' => 'advance',
+            'amount_type' => 'fixed',
+            'amount' => 6000,
+            'total_amount' => 12000,
+            'paid_amount' => 0,
+            'installment_count' => 2,
+            'installment_amount' => 6000,
+            'starts_at' => '2026-11-01',
+            'is_recurring' => false,
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson("/api/v1/employees/{$employee->id}/payroll-settings?period=2026-11")
+            ->assertOk()
+            ->assertJsonPath('data.advance_monthly_reserved', 6000)
+            ->assertJsonPath('data.advance_monthly_remaining', 4000);
+    }
+
     public function test_deduction_api_saves_starting_payroll_period(): void
     {
         [$tenant, $employee, $user] = $this->setupTenantWithEmployee();
@@ -357,6 +433,36 @@ class PayrollTest extends TestCase
         $this->assertSame(56000.0, (float) $record->items()->where('code', 'employer_inss')->value('amount'));
     }
 
+    public function test_absence_deduction_is_zero_without_a_configured_daily_amount(): void
+    {
+        [$tenant, $employee] = $this->setupTenantWithEmployee();
+        Setting::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('group', 'payroll')
+            ->where('key', 'discounts.absence_daily_amount')
+            ->delete();
+
+        AttendanceRecord::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'date' => '2026-11-04',
+            'status' => 'absent',
+            'deduct_from_salary' => true,
+        ]);
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'open',
+        ]);
+
+        $record = app(PayrollEngineService::class)->calculateForEmployee($period, $employee);
+
+        $this->assertSame(0.0, (float) $record->items()->where('code', 'absence')->value('amount'));
+    }
+
     public function test_employee_daily_and_weekly_allowances_are_prorated_in_payroll(): void
     {
         [$tenant, $employee, $user] = $this->setupTenantWithEmployee();
@@ -366,6 +472,10 @@ class PayrollTest extends TestCase
                 'allowances' => [
                     'meal' => ['amount' => 1000, 'period' => 'daily'],
                     'transport' => ['amount' => 5000, 'period' => 'weekly'],
+                    'vacation' => ['amount' => 30000, 'period' => 'fixed'],
+                    'christmas' => ['amount' => 15000, 'period' => 'fixed'],
+                    'family' => ['amount' => 5000, 'period' => 'fixed'],
+                    'additional' => ['amount' => 2500, 'period' => 'fixed'],
                 ],
             ])
             ->assertOk()
@@ -386,15 +496,19 @@ class PayrollTest extends TestCase
         $this->assertSame(21.0, (float) $record->work_days);
         $this->assertSame(21000.0, (float) $record->items()->where('code', 'meal_allowance')->value('amount'));
         $this->assertSame(21000.0, (float) $record->items()->where('code', 'transport_allowance')->value('amount'));
+        $this->assertSame(30000.0, (float) $record->items()->where('code', 'vacation_subsidy')->value('amount'));
+        $this->assertSame(15000.0, (float) $record->items()->where('code', 'christmas_subsidy')->value('amount'));
+        $this->assertSame(5000.0, (float) $record->items()->where('code', 'family_allowance')->value('amount'));
+        $this->assertSame(2500.0, (float) $record->items()->where('code', 'additional_allowance')->value('amount'));
     }
 
-    public function test_lateness_rule_uses_minute_rate_and_weekly_threshold(): void
+    public function test_lateness_rule_applies_a_fixed_amount_per_threshold_and_records_history(): void
     {
         [$tenant, $employee] = $this->setupTenantWithEmployee();
 
         Setting::updateOrCreate(
-            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'discounts.lateness_minute_amount'],
-            ['value' => 5],
+            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'discounts.lateness_accumulation_amount'],
+            ['value' => 1000],
         );
         Setting::updateOrCreate(
             ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'discounts.lateness_free_occurrences_per_week'],
@@ -431,7 +545,169 @@ class PayrollTest extends TestCase
 
         $record = app(PayrollEngineService::class)->calculateForEmployee($period, $employee);
 
-        $this->assertSame(-200.0, (float) $record->items()->where('code', 'lateness')->value('amount'));
+        $this->assertSame(-2000.0, (float) $record->items()->where('code', 'lateness')->value('amount'));
+
+        $latenessEvents = EmployeeLatenessEvent::query()
+            ->where('employee_id', $employee->id)
+            ->where('event_type', 'discount')
+            ->get();
+        $this->assertCount(2, $latenessEvents);
+        $this->assertSame([1000.0, 1000.0], $latenessEvents->pluck('amount')->map(fn ($amount) => (float) $amount)->all());
+    }
+
+    public function test_lateness_remainder_carries_between_weeks_and_history_is_idempotent(): void
+    {
+        [$tenant, $employee] = $this->setupTenantWithEmployee();
+        Setting::updateOrCreate(
+            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'discounts.lateness_accumulation_amount'],
+            ['value' => 1000],
+        );
+        Setting::updateOrCreate(
+            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'discounts.lateness_weekly_accumulation_minutes'],
+            ['value' => 20],
+        );
+
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'open',
+        ]);
+
+        foreach ([
+            ['date' => '2026-11-02', 'late_minutes' => 35],
+            ['date' => '2026-11-03', 'late_minutes' => 15],
+            ['date' => '2026-11-09', 'late_minutes' => 19],
+            ['date' => '2026-11-10', 'late_minutes' => 19],
+        ] as $attendance) {
+            AttendanceRecord::create([
+                'tenant_id' => $tenant->id,
+                'employee_id' => $employee->id,
+                'date' => $attendance['date'],
+                'status' => 'late',
+                'late_minutes' => $attendance['late_minutes'],
+                'deduct_from_salary' => true,
+            ]);
+        }
+
+        $record = app(PayrollEngineService::class)->calculateForEmployee($period, $employee);
+
+        $this->assertSame(-4000.0, (float) $record->items()->where('code', 'lateness')->value('amount'));
+        $this->assertDatabaseHas('employee_lateness_events', [
+            'employee_id' => $employee->id,
+            'event_type' => 'week_carry',
+            'occurred_on' => '2026-11-09',
+            'minutes' => 10,
+        ]);
+        $this->assertSame(5, EmployeeLatenessEvent::query()
+            ->where('employee_id', $employee->id)
+            ->count());
+
+        app(PayrollEngineService::class)->calculateForEmployee($period, $employee);
+
+        $this->assertSame(5, EmployeeLatenessEvent::query()
+            ->where('employee_id', $employee->id)
+            ->count());
+    }
+
+    public function test_lateness_balance_does_not_carry_between_months(): void
+    {
+        [$tenant, $employee] = $this->setupTenantWithEmployee();
+        Setting::updateOrCreate(
+            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'discounts.lateness_accumulation_amount'],
+            ['value' => 1000],
+        );
+        Setting::updateOrCreate(
+            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'discounts.lateness_weekly_accumulation_minutes'],
+            ['value' => 30],
+        );
+
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Dezembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'status' => 'open',
+        ]);
+
+        foreach ([
+            ['date' => '2026-11-30', 'late_minutes' => 20],
+            ['date' => '2026-12-01', 'late_minutes' => 10],
+        ] as $attendance) {
+            AttendanceRecord::create([
+                'tenant_id' => $tenant->id,
+                'employee_id' => $employee->id,
+                'date' => $attendance['date'],
+                'status' => 'late',
+                'late_minutes' => $attendance['late_minutes'],
+                'deduct_from_salary' => true,
+            ]);
+        }
+
+        $record = app(PayrollEngineService::class)->calculateForEmployee($period, $employee);
+
+        $this->assertSame(0.0, (float) $record->items()->where('code', 'lateness')->value('amount'));
+        $this->assertDatabaseHas('employee_lateness_events', [
+            'employee_id' => $employee->id,
+            'event_type' => 'month_reset',
+            'occurred_on' => '2026-12-01',
+            'minutes' => 20,
+        ]);
+    }
+
+    public function test_employee_overtime_hourly_rate_overrides_company_calculation(): void
+    {
+        [$tenant, $employee] = $this->setupTenantWithEmployee();
+        $employee->update(['overtime_hourly_rate' => 1250]);
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'open',
+        ]);
+        AttendanceRecord::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'date' => '2026-11-03',
+            'status' => 'present',
+            'overtime_minutes' => 120,
+        ]);
+
+        $record = app(PayrollEngineService::class)->calculateForEmployee($period, $employee);
+
+        $this->assertSame(2500.0, (float) $record->items()->where('code', 'overtime')->value('amount'));
+    }
+
+    public function test_payroll_uses_overtime_amount_calculated_when_attendance_was_closed(): void
+    {
+        [$tenant, $employee] = $this->setupTenantWithEmployee();
+        $employee->update(['overtime_hourly_rate' => 1500]);
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'open',
+        ]);
+        AttendanceRecord::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'date' => '2026-11-03',
+            'status' => 'present',
+            'overtime_minutes' => 120,
+            'overtime_amount' => 2500,
+        ]);
+
+        $record = app(PayrollEngineService::class)->calculateForEmployee($period, $employee);
+
+        $this->assertSame(2500.0, (float) $record->items()->where('code', 'overtime')->value('amount'));
+        $this->assertSame(2500.0, (float) $record->overtime_amount);
     }
 
     public function test_approved_leaves_adjust_workdays_and_unpaid_leave_deduction(): void
@@ -439,6 +715,10 @@ class PayrollTest extends TestCase
         [$tenant, $employee] = $this->setupTenantWithEmployee();
         Setting::updateOrCreate(
             ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'subsidies.meal.daily'],
+            ['value' => 1000],
+        );
+        Setting::updateOrCreate(
+            ['tenant_id' => $tenant->id, 'group' => 'payroll', 'key' => 'discounts.absence_daily_amount'],
             ['value' => 1000],
         );
 
@@ -491,7 +771,7 @@ class PayrollTest extends TestCase
         $this->assertSame(18.0, (float) $record->work_days);
         $this->assertSame(1.0, (float) $record->absent_days);
         $this->assertSame(18000.0, (float) $record->items()->where('code', 'meal_subsidy')->value('amount'));
-        $this->assertSame(-round(700000 / 30, 2), (float) $record->items()->where('code', 'absence')->value('amount'));
+        $this->assertSame(-1000.0, (float) $record->items()->where('code', 'absence')->value('amount'));
     }
 
     public function test_salary_components_affect_gross_and_tax_bases(): void

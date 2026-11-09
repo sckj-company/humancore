@@ -5,6 +5,7 @@ namespace App\Services\Payroll;
 use App\Models\AttendanceRecord;
 use App\Models\Employee;
 use App\Models\EmployeeContract;
+use App\Models\EmployeeLatenessEvent;
 use App\Models\EmployeeSchedule;
 use App\Models\LeaveRequest;
 use App\Models\PayrollInssRule;
@@ -20,6 +21,7 @@ use App\Services\Payroll\Rules\LatenessRule;
 use App\Services\Payroll\Rules\OvertimeRule;
 use App\Services\Payroll\Rules\SubsidyRule;
 use App\Services\Payroll\SalaryComponentFormulaEvaluator;
+use Carbon\Carbon;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -266,6 +268,25 @@ class PayrollEngineService
             }
 
             PayrollRecordItem::query()->insert($itemsToCreate);
+
+            $historyStart = Carbon::parse($period->period_start)
+                ->subMonthNoOverflow()
+                ->startOfMonth()
+                ->toDateString();
+            EmployeeLatenessEvent::query()
+                ->where('employee_id', $employee->id)
+                ->whereBetween('occurred_on', [$historyStart, $period->period_end])
+                ->delete();
+
+            foreach ($context->latenessEvents as $event) {
+                $sequence = $event['details']['sequence'] ?? 1;
+                EmployeeLatenessEvent::query()->create([
+                    'tenant_id' => $period->tenant_id,
+                    'employee_id' => $employee->id,
+                    'event_key' => implode(':', [$event['event_type'], $event['occurred_on'], $sequence]),
+                    ...$event,
+                ]);
+            }
 
             return $record;
         });
@@ -538,6 +559,10 @@ class PayrollEngineService
         $context->absentDays = array_sum($deductibleAbsences);
         $context->lateMinutes = $attendance->sum('late_minutes');
         $context->overtimeHours = $attendance->sum('overtime_minutes') / 60;
+        $context->overtimeAmount = $attendance
+            ->sum(fn ($record) => $record->overtime_amount !== null ? (float) $record->overtime_amount : 0);
+        $context->unpricedOvertimeHours = $attendance
+            ->sum(fn ($record) => $record->overtime_amount === null ? (int) $record->overtime_minutes : 0) / 60;
 
         $context->attendance = $attendance;
         $context->leaves = $leaves;
@@ -563,6 +588,7 @@ class PayrollEngineService
             ->where('status', 'active')
             ->where(fn ($query) => $query->whereNull('starts_at')
                 ->orWhereDate('starts_at', '<=', $period->period_end))
+            ->orderBy('id')
             ->get();
 
         return $context;
@@ -574,6 +600,26 @@ class PayrollEngineService
     protected function calculateEmployeeDeductions(PayrollContext $context, float $gross): array
     {
         $breakdown = [];
+        $advanceMonthlyLimit = max(0, (float) $context->setting('payroll.advance.monthly_limit', 0));
+        $advanceMonthlyUsed = 0.0;
+
+        if ($advanceMonthlyLimit > 0) {
+            $monthStart = \Carbon\Carbon::parse($context->period->period_start)->startOfMonth()->toDateString();
+            $monthEnd = \Carbon\Carbon::parse($context->period->period_start)->endOfMonth()->toDateString();
+            $advanceMonthlyUsed = (float) PayrollRecordItem::query()
+                ->whereHas('deduction', fn ($query) => $query
+                    ->where('employee_id', $context->employee->id)
+                    ->where('deduction_type', 'advance'))
+                ->whereHas('payrollRecord', fn ($query) => $query
+                    ->where('employee_id', $context->employee->id)
+                    ->where('payroll_period_id', '!=', $context->period->id)
+                    ->whereIn('status', ['calculated', 'approved', 'paid'])
+                    ->whereHas('period', fn ($periodQuery) => $periodQuery
+                        ->whereBetween('period_start', [$monthStart, $monthEnd])))
+                ->get(['amount'])
+                ->sum(fn (PayrollRecordItem $item) => abs((float) $item->amount));
+        }
+        $advanceMonthlyRemaining = max(0, $advanceMonthlyLimit - $advanceMonthlyUsed);
 
         foreach ($context->deductions as $deduction) {
             if (! $deduction->is_recurring && $deduction->total_amount === null && (float) $deduction->paid_amount > 0) {
@@ -599,6 +645,11 @@ class PayrollEngineService
                 } else {
                     $amount = min($amount, $remaining);
                 }
+            }
+
+            if ($deduction->deduction_type === 'advance') {
+                $amount = min($amount, $advanceMonthlyRemaining);
+                $advanceMonthlyRemaining = max(0, $advanceMonthlyRemaining - $amount);
             }
 
             $amount = round($amount, 2);

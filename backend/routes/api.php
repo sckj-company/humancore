@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Attendance\AttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceQrController;
 use App\Http\Controllers\Api\V1\Audit\AuditController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
+use App\Http\Controllers\Api\V1\Auth\PasswordResetController;
 use App\Http\Controllers\Api\V1\Compensation\BenefitController;
 use App\Http\Controllers\Api\V1\Compensation\DeductionController;
 use App\Http\Controllers\Api\V1\Contract\ContractController;
@@ -44,6 +45,9 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function () {
     // Rotas públicas
     Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
+    Route::post('auth/password-reset/request', [PasswordResetController::class, 'requestCode'])->middleware('throttle:password-reset-request');
+    Route::post('auth/password-reset/verify', [PasswordResetController::class, 'verifyCode'])->middleware('throttle:password-reset');
+    Route::post('auth/password-reset/reset', [PasswordResetController::class, 'resetPassword'])->middleware('throttle:password-reset');
 
     // Rotas autenticadas
     Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
@@ -136,6 +140,7 @@ Route::prefix('v1')->group(function () {
 
         Route::get('payroll/records/{record}/payslip', [PayslipController::class, 'show']);
         Route::get('payroll/records/{record}/payslip.pdf', [PayslipController::class, 'download']);
+        Route::get('payroll/periods/{period}/payslip.pdf', [PayslipController::class, 'downloadPeriod']);
         Route::get('payroll/my-payslips', [MyPayslipsController::class, 'index']);
 
         // Presenças
@@ -168,6 +173,7 @@ Route::prefix('v1')->group(function () {
         Route::get('leave/my-requests', [LeaveController::class, 'myRequests']);
         Route::get('leave', [LeaveController::class, 'index']);
         Route::post('leave', [LeaveController::class, 'store']);
+        Route::put('leave/{leave}', [LeaveController::class, 'update']);
         Route::get('leave/{leave}/documents/{kind}', [LeaveController::class, 'downloadDocument'])->whereIn('kind', ['justification', 'signed']);
         Route::post('leave/{leave}/documents/{kind}', [LeaveController::class, 'uploadDocument'])->whereIn('kind', ['justification', 'signed']);
         Route::post('leave/{leave}/approve', [LeaveController::class, 'approve']);
@@ -178,6 +184,7 @@ Route::prefix('v1')->group(function () {
         Route::get('leaves/balance', [LeaveController::class, 'balance']);
         Route::get('leaves', [LeaveController::class, 'index']);
         Route::post('leaves', [LeaveController::class, 'store']);
+        Route::put('leaves/{leave}', [LeaveController::class, 'update']);
 
         // Settings
         Route::get('settings', [SettingController::class, 'index']);
@@ -244,6 +251,11 @@ Route::prefix('v1')->group(function () {
         Route::get('superadmin/tenants/{tenant}/users', [SuperAdminController::class, 'listTenantUsers']);
         Route::post('superadmin/tenants/{tenant}/users', [SuperAdminController::class, 'storeUser']);
         Route::delete('superadmin/tenants/{tenant}/users/{user}', [SuperAdminController::class, 'destroyUser']);
+        Route::put('superadmin/users/{user}/password', [SuperAdminController::class, 'updateUserPassword']);
+        Route::get('superadmin/platform-users', [SuperAdminController::class, 'platformUsers']);
+        Route::post('superadmin/platform-users', [SuperAdminController::class, 'storePlatformUser']);
+        Route::put('superadmin/platform-users/{user}', [SuperAdminController::class, 'updatePlatformUser']);
+        Route::delete('superadmin/platform-users/{user}', [SuperAdminController::class, 'destroyPlatformUser']);
 
         // Benefícios e Descontos
         Route::apiResource('benefits', BenefitController::class);

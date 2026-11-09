@@ -9,11 +9,15 @@ use App\Models\LeaveType;
 use App\Models\SalaryComponent;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Audit\AuditService;
 use App\Services\Tenant\TenantManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 class SuperAdminController extends BaseController
 {
@@ -28,7 +32,7 @@ class SuperAdminController extends BaseController
         $totalEmployees = Employee::withoutGlobalScopes()->count();
         $activeEmployees = Employee::withoutGlobalScopes()->where('status', 'active')->count();
         $totalUsers = User::query()->count();
-        $superAdmins = User::query()->whereHas('roles', fn ($q) => $q->where('name', 'super-admin'))->count();
+        $superAdmins = User::query()->whereHas('roles', fn ($q) => $q->whereIn('name', ['super-admin', 'super-admin-limited']))->count();
 
         $tenantTrend = collect(range(11, 0))->map(function ($monthsAgo) {
             $month = now()->startOfMonth()->subMonths($monthsAgo);
@@ -92,6 +96,158 @@ class SuperAdminController extends BaseController
             'segments' => $segments,
             'by_tenant' => $byTenant,
         ]);
+    }
+
+    public function platformUsers(Request $request): JsonResponse
+    {
+        $this->authorizePlatformUserManagement($request);
+
+        $users = User::query()
+            ->whereHas('roles', fn ($query) => $query->whereIn('name', ['super-admin', 'super-admin-limited']))
+            ->with(['roles', 'permissions'])
+            ->orderBy('name')
+            ->get()
+            ->map(fn (User $user) => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'is_active' => $user->is_active,
+                'roles' => $user->getRoleNames(),
+                'permissions' => $user->getAllPermissions()->pluck('name')->values(),
+            ]);
+
+        $permissions = Permission::query()
+            ->where('guard_name', 'web')
+            ->where('name', '!=', 'manage_platform')
+            ->whereIn('name', $request->user()->getAllPermissions()->pluck('name'))
+            ->orderBy('group_name')
+            ->orderBy('name')
+            ->get(['name', 'group_name']);
+
+        return $this->success([
+            'users' => $users,
+            'permissions' => $permissions,
+        ]);
+    }
+
+    public function storePlatformUser(Request $request): JsonResponse
+    {
+        $this->authorizePlatformUserManagement($request);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8'],
+            'permissions' => ['required', 'array'],
+            'permissions.*' => ['required', 'string', 'distinct', Rule::exists('permissions', 'name')->where('guard_name', 'web')],
+        ]);
+        $this->validateAssignablePlatformUserPermissions($request, $data['permissions']);
+
+        $user = DB::transaction(function () use ($data): User {
+            $restrictedRole = Role::query()->firstOrCreate(
+                ['name' => 'super-admin-limited', 'guard_name' => 'web'],
+                [
+                    'description' => 'Acesso global limitado às permissões atribuídas',
+                    'is_system' => true,
+                ],
+            );
+
+            $user = User::query()->create([
+                'tenant_id' => null,
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'password' => Hash::make($data['password']),
+                'locale' => 'pt',
+                'timezone' => 'Africa/Luanda',
+                'email_verified_at' => now(),
+                'is_active' => true,
+            ]);
+            $user->assignRole($restrictedRole);
+            $user->syncPermissions($data['permissions']);
+
+            return $user;
+        });
+
+        return $this->success([
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'is_active' => $user->is_active,
+            'roles' => $user->getRoleNames(),
+            'permissions' => $user->getAllPermissions()->pluck('name')->values(),
+        ], 'Super-admin limitado criado com sucesso.', 201);
+    }
+
+    public function updatePlatformUser(Request $request, User $user): JsonResponse
+    {
+        $this->authorizePlatformUserManagement($request);
+
+        if ($request->user()->is($user)) {
+            return $this->error('Não é possível alterar as permissões da própria conta nesta página.', 403);
+        }
+        if (! $user->hasRole('super-admin-limited')) {
+            return $this->error('Só é possível gerir super-admins limitados.', 403);
+        }
+
+        $data = $request->validate([
+            'permissions' => ['required', 'array'],
+            'permissions.*' => ['required', 'string', 'distinct', Rule::exists('permissions', 'name')->where('guard_name', 'web')],
+        ]);
+        $this->validateAssignablePlatformUserPermissions($request, $data['permissions']);
+        $user->syncPermissions($data['permissions']);
+
+        return $this->success([
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'is_active' => $user->is_active,
+            'roles' => $user->getRoleNames(),
+            'permissions' => $user->getAllPermissions()->pluck('name')->values(),
+        ], 'Permissões do super-admin atualizadas com sucesso.');
+    }
+
+    public function destroyPlatformUser(Request $request, User $user): JsonResponse
+    {
+        $this->authorizePlatformUserManagement($request);
+
+        if ($request->user()->is($user)) {
+            return $this->error('Não é possível eliminar a própria conta nesta página.', 403);
+        }
+        if (! $user->hasRole('super-admin-limited')) {
+            return $this->error('Só é possível eliminar super-admins limitados.', 403);
+        }
+
+        DB::transaction(function () use ($user): void {
+            $user->tokens()->delete();
+            $user->delete();
+        });
+
+        return $this->success(null, 'Super-admin limitado eliminado com sucesso.');
+    }
+
+    /**
+     * @param  array<int, string>  $requestedPermissions
+     */
+    private function validateAssignablePlatformUserPermissions(Request $request, array $requestedPermissions): void
+    {
+        $assignablePermissions = $request->user()->getAllPermissions()
+            ->reject(fn (Permission $permission) => $permission->name === 'manage_platform')
+            ->pluck('name')
+            ->all();
+
+        if (array_diff($requestedPermissions, $assignablePermissions)) {
+            abort(403, 'Não pode atribuir permissões que não possui.');
+        }
+        if (! in_array('view_any_tenant', $requestedPermissions, true)) {
+            abort(422, 'O acesso global requer a permissão de consultar empresas.');
+        }
+    }
+
+    private function authorizePlatformUserManagement(Request $request): void
+    {
+        if (! $request->user()->hasRole('super-admin')) {
+            $this->authorize('manage_super_admins');
+        }
     }
 
     public function tenants(Request $request): JsonResponse
@@ -195,8 +351,12 @@ class SuperAdminController extends BaseController
             // Seed default salary components
             $salaryDefaults = [
                 ['code' => 'base_salary',         'name' => 'Salário Base',             'type' => 'earning',   'calculation_type' => 'fixed',      'is_mandatory' => true,  'priority' => 10],
-                ['code' => 'meal_allowance',      'name' => 'Subsídio de Refeição',     'type' => 'benefit',   'calculation_type' => 'fixed',      'default_value' => 5000, 'is_mandatory' => true, 'priority' => 20],
-                ['code' => 'transport_allowance', 'name' => 'Subsídio de Transporte',   'type' => 'benefit',   'calculation_type' => 'fixed',      'default_value' => 30000,'is_mandatory' => true, 'priority' => 21],
+                ['code' => 'meal_allowance',      'name' => 'Subsídio de Refeição',     'type' => 'benefit',   'calculation_type' => 'fixed',      'default_value' => 0, 'is_mandatory' => false, 'priority' => 20],
+                ['code' => 'transport_allowance', 'name' => 'Subsídio de Transporte',   'type' => 'benefit',   'calculation_type' => 'fixed',      'default_value' => 0, 'is_mandatory' => false, 'priority' => 21],
+                ['code' => 'vacation_subsidy',    'name' => 'Subsídio de Férias',       'type' => 'benefit',   'calculation_type' => 'fixed',      'default_value' => 0, 'is_mandatory' => false, 'priority' => 22],
+                ['code' => 'christmas_subsidy',   'name' => 'Subsídio de Natal',        'type' => 'benefit',   'calculation_type' => 'fixed',      'default_value' => 0, 'is_mandatory' => false, 'priority' => 23],
+                ['code' => 'family_allowance',   'name' => 'Abono de Família',         'type' => 'benefit',   'calculation_type' => 'fixed',      'default_value' => 0, 'is_mandatory' => false, 'priority' => 24],
+                ['code' => 'additional_allowance','name' => 'Abono Adicional',          'type' => 'earning',   'calculation_type' => 'fixed',      'default_value' => 0, 'is_mandatory' => false, 'priority' => 25],
                 ['code' => 'overtime',            'name' => 'Horas Extraordinárias',    'type' => 'earning',   'calculation_type' => 'formula',    'is_mandatory' => true,  'priority' => 30],
                 ['code' => 'inss',                'name' => 'INSS (Funcionário)',        'type' => 'deduction', 'calculation_type' => 'percentage', 'default_value' => 3,    'is_mandatory' => true, 'priority' => 100],
                 ['code' => 'irt',                 'name' => 'IRT',                      'type' => 'tax',       'calculation_type' => 'formula',    'is_mandatory' => true,  'priority' => 110],
@@ -290,6 +450,24 @@ class SuperAdminController extends BaseController
         $user->delete();
 
         return $this->success(null, 'Utilizador eliminado com sucesso.');
+    }
+
+    public function updateUserPassword(Request $request, User $user): JsonResponse
+    {
+        if (! $request->user()->hasRole('super-admin')) {
+            return $this->error('Só o super administrador pode alterar palavras-passe de outros utilizadores.', 403);
+        }
+
+        $data = $request->validate([
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $user->forceFill(['password' => Hash::make($data['password'])])->save();
+        $user->tokens()->delete();
+        DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+        AuditService::record('password_changed_by_super_admin', $user);
+
+        return $this->success(null, 'Palavra-passe do utilizador atualizada com sucesso.');
     }
 
     public function showTenant(Tenant $tenant): JsonResponse

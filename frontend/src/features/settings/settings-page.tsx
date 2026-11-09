@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
+import { hasAnyRole, hasPermission, useAuthStore } from '@/stores/auth-store'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,9 +40,10 @@ const SETTING_GROUP_META: { key: string; icon: typeof Building2; titleKey: strin
   { key: 'communication', icon: Mail, titleKey: 'groups.communication' },
 ]
 const DISCOUNT_SETTINGS: { key: string; labelKey: string; descriptionKey: string }[] = [
+  { key: 'advance.monthly_limit', labelKey: 'discounts.advanceMonthlyLimit', descriptionKey: 'discounts.advanceMonthlyLimitDescription' },
   { key: 'discounts.absence_daily_amount', labelKey: 'discounts.absenceDaily', descriptionKey: 'discounts.absenceDailyDescription' },
   { key: 'discounts.lateness_hourly_amount', labelKey: 'discounts.latenessHourly', descriptionKey: 'discounts.latenessHourlyDescription' },
-  { key: 'discounts.lateness_minute_amount', labelKey: 'discounts.latenessMinute', descriptionKey: 'discounts.latenessMinuteDescription' },
+  { key: 'discounts.lateness_accumulation_amount', labelKey: 'discounts.latenessThresholdAmount', descriptionKey: 'discounts.latenessThresholdAmountDescription' },
   { key: 'discounts.lateness_free_occurrences_per_week', labelKey: 'discounts.freeLateness', descriptionKey: 'discounts.freeLatenessDescription' },
   { key: 'discounts.lateness_weekly_accumulation_minutes', labelKey: 'discounts.weeklyAccumulation', descriptionKey: 'discounts.weeklyAccumulationDescription' },
   { key: 'discounts.dayoff_daily_amount', labelKey: 'discounts.dayOffDaily', descriptionKey: 'discounts.dayOffDailyDescription' },
@@ -81,6 +82,7 @@ export function SettingsPage() {
   const user = useAuthStore((s) => s.user)
   const isSuperAdmin = user?.roles?.includes('super-admin') ?? false
   const isAdmin = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager'])
+    || hasPermission(user, 'view_any_setting')
   const queryClient = useQueryClient()
 
   const selectedTenantId = localStorage.getItem('hrms_selected_tenant') || String(user?.tenant?.id || '')
@@ -117,7 +119,7 @@ export function SettingsPage() {
   const payrollDiscountSettings = useMemo(
     () =>
       (data?.payroll ?? [])
-        .filter((s) => s.key.startsWith('discounts.'))
+        .filter((s) => (s.key.startsWith('discounts.') && s.key !== 'discounts.lateness_minute_amount') || s.key === 'advance.monthly_limit')
         .sort((a, b) => a.key.localeCompare(b.key)),
     [data],
   )

@@ -1,6 +1,7 @@
 :5173 {
     encode zstd gzip
 
+<<<<<<< HEAD
     @api path /api /api/*
     handle @api {
         reverse_proxy app:80
@@ -15,6 +16,22 @@
     handle @site_assets {
         reverse_proxy frontend:80
     }
+=======
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy app:80
+	}
+
+	@backend_assets path /storage /storage/* /uploads /uploads/*
+	handle @backend_assets {
+		reverse_proxy app:80
+	}
+
+	@site_assets path /favicon.svg
+	handle @site_assets {
+		reverse_proxy frontend:80
+	}
+>>>>>>> 5364ded0f6b21e1b7dabb1fe4e2c21628f73b3dd
 
     @hrms path /hrms /hrms/*
     handle @hrms {
