@@ -23,9 +23,10 @@ return [
     ],
 
     'brevo' => [
-        'api_key' => env('BREVO_API_KEY'),
-        'sender_email' => env('BREVO_SENDER_EMAIL'),
-        'sender_name' => env('BREVO_SENDER_NAME', env('APP_NAME', 'Laravel')),
+        'smtp_username' => env('BREVO_SMTP_LOGIN', env('BREVO_SMTP_USERNAME', env('MAIL_USERNAME'))),
+        'smtp_key' => env('BREVO_SMTP_KEY', env('MAIL_PASSWORD')),
+        'sender_email' => env('BREVO_SENDER_EMAIL', env('MAIL_FROM_ADDRESS')),
+        'sender_name' => env('BREVO_SENDER_NAME', env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel'))),
     ],
 
     'ses' => [

@@ -7,19 +7,22 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
-## Redefinição de palavra-passe e Brevo
+## Redefinição de palavra-passe e SMTP da Brevo
 
-A recuperação pública está disponível em `/forgot-password`. O sistema envia um código de seis dígitos pelo endpoint transacional da Brevo; o código expira em 15 minutos, aceita no máximo cinco tentativas e é substituído por uma credencial temporária após a confirmação. Para habilitar o envio, configure no ambiente do backend:
+A recuperação pública está disponível em `/forgot-password`. O sistema envia um código de seis dígitos pelo SMTP da Brevo; o código expira em 15 minutos, aceita no máximo cinco tentativas e é substituído por uma credencial temporária após a confirmação. Para habilitar o envio, configure no ambiente do backend:
 
 ```env
-BREVO_API_KEY=chave-da-api
-BREVO_SENDER_EMAIL=email-remetente-verificado
+BREVO_SMTP_SERVER=smtp-relay.brevo.com
+BREVO_SMTP_PORT=587
+BREVO_SMTP_LOGIN=login-smtp-da-brevo
+BREVO_SMTP_KEY=chave-smtp-da-brevo
+BREVO_SENDER_EMAIL=email-remetente-validado
 BREVO_SENDER_NAME=HumanCore
 PASSWORD_RESET_CODE_TTL=15
 PASSWORD_RESET_MAX_ATTEMPTS=5
 ```
 
-O remetente deve estar validado na conta Brevo. Depois de configurar as variáveis, atualize a configuração em cache, se aplicável, e execute `php artisan migrate --force` para adicionar o contador de tentativas. O super administrador também pode definir diretamente uma nova palavra-passe na gestão de utilizadores; essa ação revoga os tokens existentes do utilizador.
+Use o login SMTP e gere uma chave SMTP nas configurações SMTP/API da Brevo. A chave SMTP é diferente da chave da API: `BREVO_API_KEY` não autentica a conexão SMTP. O remetente deve estar validado na conta Brevo. Depois de configurar as variáveis, atualize a configuração em cache, se aplicável, e execute `php artisan migrate --force` para adicionar o contador de tentativas. O super administrador também pode definir diretamente uma nova palavra-passe na gestão de utilizadores; essa ação revoga os tokens existentes do utilizador.
 
 ## Logs operacionais e auditoria no terminal
 
