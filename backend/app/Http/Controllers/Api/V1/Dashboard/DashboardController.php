@@ -23,33 +23,41 @@ class DashboardController extends BaseController
 
         $tenantId = $this->tenantManager->id();
 
+        $user = $request->user();
+        $allowedDeptIds = $user?->allowedDepartmentIds();
+        $scopeEmployees = fn ($q) => $allowedDeptIds !== null ? $q->whereIn('department_id', $allowedDeptIds) : $q;
+        $canViewSalaryCost = ! $user
+            || $user->hasFieldPermission('payroll', 'base_salary', 'view')
+            || $user->hasFieldPermission('employee', 'salary', 'view')
+            || $user->hasFieldPermission('report', 'salary_costs', 'view');
+
         $today = Carbon::today();
         $monthStart = $today->copy()->startOfMonth();
 
-        $totalActive = Employee::query()->where('status', 'active')->count();
-        $totalEmployees = Employee::query()->count();
+        $totalActive = $scopeEmployees(Employee::query())->where('status', 'active')->count();
+        $totalEmployees = $scopeEmployees(Employee::query())->count();
 
-        $hiredThisMonth = Employee::query()
+        $hiredThisMonth = $scopeEmployees(Employee::query())
             ->whereBetween('hired_at', [$monthStart, $today])
             ->count();
 
-        $terminatedThisMonth = Employee::query()
+        $terminatedThisMonth = $scopeEmployees(Employee::query())
             ->where('status', 'terminated')
             ->whereBetween('termination_at', [$monthStart, $today])
             ->count();
 
-        $averageHires = max(1, Employee::query()->where('hired_at', '>=', now()->subYear())->count() / 12);
+        $averageHires = max(1, $scopeEmployees(Employee::query())->where('hired_at', '>=', now()->subYear())->count() / 12);
         $turnoverRate = $totalEmployees > 0
             ? round(($terminatedThisMonth / max($averageHires, $totalActive)) * 100, 2)
             : 0;
 
         // Evolução do headcount (últimos 12 meses)
         $headcountTrend = collect(range(11, 0))
-            ->map(function ($monthsAgo) {
+            ->map(function ($monthsAgo) use ($scopeEmployees) {
                 $month = now()->startOfMonth()->subMonths($monthsAgo);
                 $nextMonth = $month->copy()->addMonth();
 
-                $count = Employee::query()
+                $count = $scopeEmployees(Employee::query())
                     ->where(function ($q) use ($month) {
                         $q->where('hired_at', '<', $month)
                             ->orWhereNull('hired_at');
@@ -69,30 +77,38 @@ class DashboardController extends BaseController
 
         // Distribuição por departamento
         $byDepartment = Department::query()
+            ->when($allowedDeptIds !== null, fn ($q) => $q->whereIn('id', $allowedDeptIds))
             ->withCount('employees')
             ->get()
-            ->map(fn ($dept) => ['name' => $dept->name, 'count' => $dept->employees_count]);
+            ->map(fn ($dept) => [
+                'id' => $dept->id,
+                'name' => $dept->name,
+                'count' => $dept->employees_count,
+            ]);
 
         // Contratos a expirar
         $expiringContracts = EmployeeContract::query()
             ->where('is_active', true)
             ->whereNotNull('end_date')
             ->whereBetween('end_date', [now(), now()->addDays(90)])
+            ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
             ->with(['employee:id,first_name,last_name,employee_code'])
             ->orderBy('end_date')
             ->limit(10)
             ->get()
             ->map(fn ($contract) => [
                 'id' => $contract->id,
+                'employee_id' => $contract->employee_id,
                 'employee' => $contract->employee?->full_name,
                 'employee_code' => $contract->employee?->employee_code,
                 'end_date' => $contract->end_date?->format('Y-m-d'),
-                'days_remaining' => now()->diffInDays($contract->end_date, false),
+                'days_remaining' => (int) $today->diffInDays($contract->end_date->copy()->startOfDay(), false),
             ]);
 
         // Férias pendentes
         $pendingLeaves = LeaveRequest::query()
             ->pending()
+            ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
             ->with(['employee:id,first_name,last_name', 'leaveType:id,name'])
             ->orderBy('created_at')
             ->limit(10)
@@ -106,49 +122,107 @@ class DashboardController extends BaseController
                 'days' => $leave->total_days,
             ]);
 
-        // Aniversários do mês
-        $birthdays = Employee::query()
+        // Aniversários mais próximos no mês atual e no mês seguinte
+        $nextMonthDate = $today->copy()->startOfMonth()->addMonth();
+        $currentMonth = $today->month;
+        $nextMonth = $nextMonthDate->month;
+
+        $birthdays = $scopeEmployees(Employee::query())
             ->where('status', 'active')
             ->whereNotNull('birth_date')
-            ->whereMonth('birth_date', $today->month)
+            ->where(function ($q) use ($currentMonth, $nextMonth) {
+                $q->whereMonth('birth_date', $currentMonth)
+                    ->orWhereMonth('birth_date', $nextMonth);
+            })
             ->get()
-            ->sortBy(fn ($e) => $e->birth_date->day)
-            ->map(fn ($e) => [
-                'id' => $e->id,
-                'full_name' => $e->full_name,
-                'birth_date' => $e->birth_date->format('d/m'),
-                'day' => $e->birth_date->day,
+            ->map(function (Employee $e) use ($today, $currentMonth, $nextMonthDate) {
+                $birthMonth = $e->birth_date->month;
+                $targetYear = $birthMonth === $currentMonth ? $today->year : $nextMonthDate->year;
+                $daysInTargetMonth = Carbon::createFromDate($targetYear, $birthMonth, 1)->daysInMonth;
+                $targetDay = min($e->birth_date->day, $daysInTargetMonth);
+                $upcomingDate = Carbon::createFromDate($targetYear, $birthMonth, $targetDay)->startOfDay();
+                $daysUntil = (int) $today->diffInDays($upcomingDate, false);
+
+                return [
+                    'id' => $e->id,
+                    'full_name' => $e->full_name,
+                    'birth_date' => $e->birth_date->format('d/m'),
+                    'upcoming_date' => $upcomingDate->format('Y-m-d'),
+                    'day' => $e->birth_date->day,
+                    'month' => $birthMonth,
+                    'days_until' => $daysUntil,
+                    'is_current_month' => $birthMonth === $currentMonth,
+                ];
+            })
+            ->filter(fn (array $b) => $b['days_until'] >= 0)
+            ->sortBy([
+                ['days_until', 'asc'],
+                ['full_name', 'asc'],
             ])
             ->values();
 
         // Custo salarial (soma de salários base ativos)
-        $payrollCost = EmployeeContract::query()
-            ->where('is_active', true)
-            ->sum('base_salary');
+        $payrollCost = $canViewSalaryCost
+            ? (float) EmployeeContract::query()
+                ->where('is_active', true)
+                ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
+                ->sum('base_salary')
+            : null;
 
-        // Últimos funcionários admitidos
-        $recentHires = Employee::query()
+        // Funcionários em estágio ou período experimental
+        $probationInternship = $scopeEmployees(Employee::query())
             ->where('status', 'active')
-            ->with(['department:id,name', 'position:id,title'])
-            ->orderByDesc('hired_at')
-            ->limit(5)
+            ->where(function ($q) use ($today) {
+                $q->whereDate('probation_end', '>=', $today)
+                    ->orWhereHas('activeContract', function ($cq) use ($today) {
+                        $cq->whereIn('contract_type', ['probation', 'internship'])
+                            ->where(function ($eq) use ($today) {
+                                $eq->whereNull('end_date')
+                                    ->orWhereDate('end_date', '>=', $today);
+                            });
+                    });
+            })
+            ->with(['department:id,name', 'position:id,title', 'activeContract'])
             ->get()
-            ->map(fn ($e) => [
-                'id' => $e->id,
-                'full_name' => $e->full_name,
-                'employee_code' => $e->employee_code,
-                'department' => $e->department?->name,
-                'position' => $e->position?->title,
-                'hired_at' => $e->hired_at?->format('Y-m-d'),
-                'photo_path' => $e->photo_path,
-            ]);
+            ->map(function (Employee $e) use ($today) {
+                $contract = $e->activeContract;
+                $isInternship = $contract?->contract_type === 'internship';
+                $stage = $isInternship ? 'internship' : 'probation';
+
+                if ($isInternship) {
+                    $endDate = $contract?->end_date?->format('Y-m-d');
+                } elseif ($e->probation_end && $e->probation_end->gte($today)) {
+                    $endDate = $e->probation_end->format('Y-m-d');
+                } else {
+                    $endDate = $contract?->end_date?->format('Y-m-d');
+                }
+
+                return [
+                    'id' => $e->id,
+                    'full_name' => $e->full_name,
+                    'employee_code' => $e->employee_code,
+                    'department' => $e->department?->name,
+                    'position' => $e->position?->title,
+                    'hired_at' => $e->hired_at?->format('Y-m-d'),
+                    'probation_end' => $e->probation_end?->format('Y-m-d'),
+                    'contract_type' => $contract?->contract_type ?? $stage,
+                    'stage' => $stage,
+                    'end_date' => $endDate,
+                    'photo_path' => $e->photo_path,
+                ];
+            })
+            ->sortBy(fn (array $item) => [
+                $item['end_date'] ?? '9999-12-31',
+                $item['full_name'],
+            ])
+            ->values();
 
         // Distribuição de estados
         $byStatus = collect([
-            'active' => Employee::query()->where('status', 'active')->count(),
-            'inactive' => Employee::query()->where('status', 'inactive')->count(),
-            'suspended' => Employee::query()->where('status', 'suspended')->count(),
-            'terminated' => Employee::query()->where('status', 'terminated')->count(),
+            'active' => $scopeEmployees(Employee::query())->where('status', 'active')->count(),
+            'inactive' => $scopeEmployees(Employee::query())->where('status', 'inactive')->count(),
+            'suspended' => $scopeEmployees(Employee::query())->where('status', 'suspended')->count(),
+            'terminated' => $scopeEmployees(Employee::query())->where('status', 'terminated')->count(),
         ]);
 
         // Próximo período de payroll
@@ -171,7 +245,7 @@ class DashboardController extends BaseController
                 'hired_this_month' => $hiredThisMonth,
                 'terminated_this_month' => $terminatedThisMonth,
                 'turnover_rate' => $turnoverRate,
-                'monthly_payroll_cost' => (float) $payrollCost,
+                'monthly_payroll_cost' => $payrollCost,
             ],
             'headcount_trend' => $headcountTrend,
             'by_department' => $byDepartment,
@@ -179,7 +253,8 @@ class DashboardController extends BaseController
             'expiring_contracts' => $expiringContracts,
             'pending_leaves' => $pendingLeaves,
             'birthdays' => $birthdays,
-            'recent_hires' => $recentHires,
+            'probation_internship' => $probationInternship,
+            'recent_hires' => $probationInternship,
             'next_payroll' => $nextPayroll ? [
                 'id' => $nextPayroll->id,
                 'name' => $nextPayroll->name,

@@ -5,10 +5,7 @@ import {
   Save,
   Loader2,
   Building2,
-  Clock,
   Wallet,
-  Palmtree,
-  Mail,
   Scale,
   ShieldAlert,
   ListChecks,
@@ -28,21 +25,14 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader, LoadingState, ErrorState } from '@/components/shared/page-header'
+import { ANGOLA_DOCUMENT_PRESETS } from '@/lib/document-presets'
 import { SalaryComponentRegulationsPage } from '@/features/settings/salary-component-regulations-page'
 import { PayrollTaxRulesPage } from '@/features/settings/payroll-tax-rules-page'
 import type { DocumentRequirement, SettingGroups, SettingItem } from '@/types'
 
 type ScalarValue = string | number | boolean
 
-const SETTING_GROUP_META: { key: string; icon: typeof Building2; titleKey: string }[] = [
-  { key: 'company', icon: Building2, titleKey: 'groups.company' },
-  { key: 'hr', icon: Clock, titleKey: 'groups.hr' },
-  { key: 'payroll', icon: Wallet, titleKey: 'groups.payroll' },
-  { key: 'leave', icon: Palmtree, titleKey: 'groups.leave' },
-  { key: 'communication', icon: Mail, titleKey: 'groups.communication' },
-]
 const DISCOUNT_SETTINGS: { key: string; labelKey: string; descriptionKey: string }[] = [
-  { key: 'advance.monthly_limit', labelKey: 'discounts.advanceMonthlyLimit', descriptionKey: 'discounts.advanceMonthlyLimitDescription' },
   { key: 'discounts.absence_daily_amount', labelKey: 'discounts.absenceDaily', descriptionKey: 'discounts.absenceDailyDescription' },
   { key: 'discounts.lateness_hourly_amount', labelKey: 'discounts.latenessHourly', descriptionKey: 'discounts.latenessHourlyDescription' },
   { key: 'discounts.lateness_accumulation_amount', labelKey: 'discounts.latenessThresholdAmount', descriptionKey: 'discounts.latenessThresholdAmountDescription' },
@@ -51,16 +41,7 @@ const DISCOUNT_SETTINGS: { key: string; labelKey: string; descriptionKey: string
   { key: 'discounts.dayoff_daily_amount', labelKey: 'discounts.dayOffDaily', descriptionKey: 'discounts.dayOffDailyDescription' },
   { key: 'discounts.default_amount', labelKey: 'discounts.default', descriptionKey: 'discounts.defaultDescription' },
 ]
-const GROUP_ORDER = SETTING_GROUP_META.map((g) => g.key)
-const REQUIRED_DOCUMENT_PRESETS: DocumentRequirement[] = [
-  { type: 'cv', label: 'Currículo (CV)' },
-  { type: 'criminal_record', label: 'Registo criminal' },
-  { type: 'term', label: 'Termo de responsabilidade' },
-  { type: 'contract', label: 'Contrato de trabalho' },
-  { type: 'medical', label: 'Atestado médico' },
-  { type: 'bank_proof', label: 'Comprovativo bancário' },
-  { type: 'id_card', label: 'Bilhete de identidade (BI)' },
-]
+const REQUIRED_DOCUMENT_PRESETS: DocumentRequirement[] = ANGOLA_DOCUMENT_PRESETS
 
 // ─── Super-Admin Tenant Banner ─────────────────────────────────────────────────
 function SuperAdminTenantBanner() {
@@ -124,17 +105,10 @@ export function SettingsPage() {
     if (Array.isArray(saved)) setRequiredDocuments(normalizeDocumentRequirements(saved))
   }, [documentSettings])
 
-  const groups = useMemo(() => {
-    if (!data) return []
-    return GROUP_ORDER
-      .map((key) => ({ key, items: data[key] ?? [] }))
-      .filter((group) => group.items.some(isEditable))
-  }, [data])
-
   const payrollDiscountSettings = useMemo(
     () =>
       (data?.payroll ?? [])
-        .filter((s) => (s.key.startsWith('discounts.') && s.key !== 'discounts.lateness_minute_amount') || s.key === 'advance.monthly_limit')
+        .filter((s) => s.key.startsWith('discounts.') && s.key !== 'discounts.lateness_minute_amount')
         .sort((a, b) => a.key.localeCompare(b.key)),
     [data],
   )
@@ -303,12 +277,8 @@ export function SettingsPage() {
       )}
 
       {/* Master Tabs */}
-      <Tabs defaultValue="general">
+      <Tabs defaultValue="remuneration">
         <TabsList className="flex-wrap h-auto gap-1">
-          <TabsTrigger value="general" className="gap-2">
-            <Building2 className="h-4 w-4" />
-            {t('settingsPage.tabs.general')}
-          </TabsTrigger>
           <TabsTrigger value="remuneration" className="gap-2">
             <DollarSign className="h-4 w-4" />
             {t('settingsPage.tabs.remuneration')}
@@ -330,80 +300,6 @@ export function SettingsPage() {
             {t('settingsPage.tabs.documents')}
           </TabsTrigger>
         </TabsList>
-
-        {/* ── Tab: Geral ── */}
-        <TabsContent value="general" className="mt-6">
-          {isLoading && <LoadingState />}
-          {isError && <ErrorState message={t('settingsPage.loadError')} onRetry={refetch} />}
-          {!isLoading && !isError && (
-            groups.length === 0 ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t('settingsPage.emptyTitle')}</CardTitle>
-                  <CardDescription>{t('settingsPage.emptyDescription')}</CardDescription>
-                </CardHeader>
-              </Card>
-            ) : <Tabs defaultValue={groups[0]?.key} orientation="vertical" className="flex flex-col gap-6">
-              <TabsList className="flex-wrap h-auto justify-start gap-1 bg-transparent p-0">
-                {groups.map(({ key }) => {
-                  const groupMeta = SETTING_GROUP_META.find((g) => g.key === key)
-                  const Icon = groupMeta?.icon ?? Building2
-                  const dirty = dirtyGroups.has(key)
-                  return (
-                    <TabsTrigger
-                      key={key}
-                      value={key}
-                      className="gap-2 data-[state=active]:bg-muted data-[state=active]:shadow-none border border-transparent data-[state=active]:border-border"
-                    >
-                      <Icon className="h-4 w-4" />
-                      {groupMeta ? t(`settingsPage.${groupMeta.titleKey}`) : key}
-                      {dirty && <span className="ml-1 h-2 w-2 rounded-full bg-primary" />}
-                    </TabsTrigger>
-                  )
-                })}
-              </TabsList>
-              {groups.map(({ key, items }) => (
-                <TabsContent key={key} value={key}>
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>
-                        {SETTING_GROUP_META.find((g) => g.key === key)
-                          ? t(`settingsPage.${SETTING_GROUP_META.find((g) => g.key === key)!.titleKey}`)
-                          : key}
-                      </CardTitle>
-                      <CardDescription>{t('settingsPage.groupDescription')}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="grid gap-6 sm:grid-cols-2">
-                      {items
-                        .filter((s) => isEditable(s) && !(s.group === 'payroll' && (s.key.startsWith('remuneration.') || s.key.startsWith('subsidies.'))))
-                        .map((s) => (
-                          <SettingField
-                            key={s.key}
-                            setting={s}
-                            value={edits[`${s.group}.${s.key}`]}
-                            onChange={(v) => update(`${s.group}.${s.key}`, v)}
-                          />
-                        ))}
-                    </CardContent>
-                    <CardFooter className="justify-end border-t px-6 py-4">
-                      <Button
-                        onClick={() => save.mutate(key)}
-                        disabled={save.isPending || !dirtyGroups.has(key)}
-                      >
-                        {save.isPending && save.variables === key ? (
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        ) : (
-                          <Save className="mr-2 h-4 w-4" />
-                        )}
-                        {t('settingsPage.save')}
-                      </Button>
-                    </CardFooter>
-                  </Card>
-                </TabsContent>
-              ))}
-            </Tabs>
-          )}
-        </TabsContent>
 
         {/* ── Tab: Remuneração Global ── */}
         <TabsContent value="remuneration" className="mt-6">
@@ -544,6 +440,9 @@ export function SettingsPage() {
 
         {/* ── Tab: Descontos ── */}
         <TabsContent value="discounts" className="mt-6">
+          {isLoading && <LoadingState />}
+          {isError && <ErrorState message={t('settingsPage.loadError')} onRetry={refetch} />}
+          {!isLoading && !isError && (
           <Card>
             <CardHeader>
               <CardTitle>{t('settingsPage.discountTitle')}</CardTitle>
@@ -612,6 +511,7 @@ export function SettingsPage() {
               </Button>
             </CardFooter>
           </Card>
+          )}
         </TabsContent>
 
         {/* ── Tab: Componentes Salariais ── */}
@@ -637,24 +537,70 @@ export function SettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="grid gap-3 sm:grid-cols-2">
-                {REQUIRED_DOCUMENT_PRESETS.map((document) => (
-                  <label key={document.type} className="flex items-center gap-3 border border-border p-3 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={requiredDocuments.some((required) => required.type === document.type)}
-                      onChange={(event) => setRequiredDocuments((current) => event.target.checked
-                        ? [...current, document]
-                        : current.filter((required) => required.type !== document.type))}
-                      className="h-4 w-4 accent-primary"
-                    />
-                    <span>
-                      {REQUIRED_DOCUMENT_PRESETS.some((preset) => preset.type === document.type)
-                        ? t(`settingsPage.documentTypes.${document.type}`)
-                        : document.label}
-                    </span>
-                  </label>
-                ))}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRequiredDocuments((current) => {
+                    const existingByType = new Map(current.map((d) => [d.type, d]))
+                    const presets = REQUIRED_DOCUMENT_PRESETS.map((p) => existingByType.get(p.type) ?? { ...p, required: true })
+                    const customDocs = current.filter((d) => !REQUIRED_DOCUMENT_PRESETS.some((p) => p.type === d.type))
+                    return [...presets, ...customDocs]
+                  })}
+                >
+                  {t('settingsPage.selectAllDocuments', { defaultValue: 'Selecionar todos' })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setRequiredDocuments([])}
+                >
+                  {t('settingsPage.clearDocuments', { defaultValue: 'Limpar seleção' })}
+                </Button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {REQUIRED_DOCUMENT_PRESETS.map((document) => {
+                  const selectedDoc = requiredDocuments.find((required) => required.type === document.type)
+                  const isVisible = !!selectedDoc
+                  const isMandatory = selectedDoc ? (selectedDoc.required ?? true) : true
+                  return (
+                    <div key={document.type} className="flex flex-col justify-between gap-2 rounded-lg border border-border p-3 text-sm">
+                      <label className="flex items-center gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isVisible}
+                          onChange={(event) => setRequiredDocuments((current) => event.target.checked
+                            ? [...current, { ...document, required: true }]
+                            : current.filter((required) => required.type !== document.type))}
+                          className="h-4 w-4 accent-primary"
+                        />
+                        <span className="font-medium">
+                          {t(`settingsPage.documentTypes.${document.type}`)}
+                        </span>
+                      </label>
+                      {isVisible && (
+                        <div className="flex items-center justify-between border-t border-border/60 pt-2 text-xs">
+                          <span className={isMandatory ? 'text-destructive font-medium' : 'text-muted-foreground'}>
+                            {isMandatory
+                              ? t('settingsPage.documentMandatory', { defaultValue: 'Obrigatório' })
+                              : t('settingsPage.documentOptional', { defaultValue: 'Opcional' })}
+                          </span>
+                          <Switch
+                            checked={isMandatory}
+                            onCheckedChange={(checked) => setRequiredDocuments((current) =>
+                              current.map((item) => item.type === document.type ? { ...item, required: checked } : item),
+                            )}
+                            aria-label={t('settingsPage.toggleMandatoryAria', {
+                              defaultValue: 'Tornar obrigatório',
+                            })}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
 
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -669,9 +615,9 @@ export function SettingsPage() {
                   variant="outline"
                   onClick={() => {
                     const label = newDocumentName.trim()
-                    const type = `custom_${label.toLocaleLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`
+                    const type = `custom_${label.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`
                     if (!label || requiredDocuments.some((document) => document.type === type)) return
-                    setRequiredDocuments((current) => [...current, { type, label }])
+                    setRequiredDocuments((current) => [...current, { type, label, required: true }])
                     setNewDocumentName('')
                   }}
                 >
@@ -679,19 +625,37 @@ export function SettingsPage() {
                 </Button>
               </div>
 
-              {requiredDocuments.filter((document) => document.type.startsWith('custom_')).map((document) => (
-                <div key={document.type} className="flex items-center justify-between border border-border px-3 py-2 text-sm">
-                  <span>{document.label}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setRequiredDocuments((current) => current.filter((item) => item.type !== document.type))}
-                  >
-                    {t('settingsPage.remove')}
-                  </Button>
-                </div>
-              ))}
+              {requiredDocuments.filter((document) => document.type.startsWith('custom_')).map((document) => {
+                const isMandatory = document.required ?? true
+                return (
+                  <div key={document.type} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm">
+                    <span className="font-medium">{document.label}</span>
+                    <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-2 text-xs">
+                        <span className={isMandatory ? 'text-destructive font-medium' : 'text-muted-foreground'}>
+                          {isMandatory
+                            ? t('settingsPage.documentMandatory', { defaultValue: 'Obrigatório' })
+                            : t('settingsPage.documentOptional', { defaultValue: 'Opcional' })}
+                        </span>
+                        <Switch
+                          checked={isMandatory}
+                          onCheckedChange={(checked) => setRequiredDocuments((current) =>
+                            current.map((item) => item.type === document.type ? { ...item, required: checked } : item),
+                          )}
+                        />
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setRequiredDocuments((current) => current.filter((item) => item.type !== document.type))}
+                      >
+                        {t('settingsPage.remove')}
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
             </CardContent>
             <CardFooter className="justify-end border-t px-6 py-4">
               <Button onClick={() => saveRequiredDocuments.mutate()} disabled={saveRequiredDocuments.isPending}>
@@ -787,11 +751,13 @@ function humanize(key: string): string {
 function normalizeDocumentRequirements(values: unknown[]): DocumentRequirement[] {
   return values.flatMap((value) => {
     if (typeof value === 'string') {
-      return [{ type: value, label: REQUIRED_DOCUMENT_PRESETS.find((item) => item.type === value)?.label ?? value }]
+      return [{ type: value, label: REQUIRED_DOCUMENT_PRESETS.find((item) => item.type === value)?.label ?? value, required: true }]
     }
     if (value && typeof value === 'object' && 'type' in value && 'label' in value) {
-      const { type, label } = value as { type: unknown; label: unknown }
-      if (typeof type === 'string' && typeof label === 'string') return [{ type, label }]
+      const { type, label, required } = value as { type: unknown; label: unknown; required?: unknown }
+      if (typeof type === 'string' && typeof label === 'string') {
+        return [{ type, label, required: typeof required === 'boolean' ? required : true }]
+      }
     }
     return []
   })

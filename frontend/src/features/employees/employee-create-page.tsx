@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
@@ -49,16 +49,24 @@ import {
 import { PageHeader, ErrorState } from '@/components/shared/page-header'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasPermission } from '@/stores/auth-store'
+import {
+  ANGOLA_DOCUMENT_LABELS,
+  ANGOLA_DOCUMENT_PRESETS,
+  ANGOLA_DOCUMENT_TYPE_KEYS,
+} from '@/lib/document-presets'
+import { ANGOLA_PROVINCES } from '@/lib/angola-provinces'
 import { toast } from 'sonner'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { DocumentRequirement, Paginated, SettingGroups } from '@/types'
 
-interface UploadedDoc {
+interface DocumentRow {
   id: string
-  file: File
+  file: File | null
   name: string
   document_type: string
   previewUrl?: string
+  isRequired: boolean
+  isConfigured: boolean
 }
 
 interface IdentityOcrFields {
@@ -71,29 +79,21 @@ interface IdentityOcrFields {
   id_document_expiry?: string
 }
 
-const DOCUMENT_TYPE_OPTIONS: DocumentRequirement[] = [
-  { type: 'contract', label: 'Contrato de Trabalho' },
-  { type: 'id_card', label: 'Documento de Identificação' },
-  { type: 'cv', label: 'Currículo (CV)' },
-  { type: 'certificate', label: 'Certificado / Diploma' },
-  { type: 'bank_proof', label: 'Comprovativo Bancário' },
-  { type: 'medical', label: 'Atestado Médico' },
-  { type: 'other', label: 'Outro Documento' },
-]
-
 export function EmployeeCreatePage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const currency = user?.tenant?.currency ?? 'AOA'
   const canCreate = hasPermission(user, 'create_employee')
+  const canUpdateDocumentSettings = hasPermission(user, 'update_setting') || hasPermission(user, 'configure_setting')
 
   const [activeTab, setActiveTab] = useState<'dados-basicos' | 'contrato'>('dados-basicos')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
 
   // Preview Dialog state for uploaded files
-  const [previewDoc, setPreviewDoc] = useState<UploadedDoc | null>(null)
+  const [previewDoc, setPreviewDoc] = useState<DocumentRow | null>(null)
 
   // Photo
   const [photoFile, setPhotoFile] = useState<File | null>(null)
@@ -145,8 +145,12 @@ export function EmployeeCreatePage() {
     contract_notes: '',
   })
 
-  // Tab 2: Documentos do Funcionário (PDFs ou Imagens)
-  const [documents, setDocuments] = useState<UploadedDoc[]>([])
+  // Tab 2: Documentos do Funcionário (linhas unificadas: input à esquerda + tipo à direita)
+  const [documentRows, setDocumentRows] = useState<DocumentRow[]>([])
+  const [customDocumentTypes, setCustomDocumentTypes] = useState<DocumentRequirement[]>([])
+  const [newDocumentTypeName, setNewDocumentTypeName] = useState('')
+  const [newDocumentRequired, setNewDocumentRequired] = useState(false)
+  const [hasInitializedConfiguredDocs, setHasInitializedConfiguredDocs] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Fetch Departments, Positions, and Managers
@@ -179,22 +183,77 @@ export function EmployeeCreatePage() {
     queryFn: () => api.get<SettingGroups>('settings', { group: 'documents' }),
     enabled: canCreate,
   })
-  const requiredDocuments = normalizeDocumentRequirements(
-    documentSettings?.documents?.find((setting) => setting.key === 'required')?.value,
+  const getDocumentTypeLabel = (type: string, fallback?: string) =>
+    ANGOLA_DOCUMENT_TYPE_KEYS.has(type) || type === 'other'
+      ? t(`settingsPage.documentTypes.${type}`, {
+          defaultValue: fallback || ANGOLA_DOCUMENT_LABELS[type] || type,
+        })
+      : (fallback || type)
+
+  const configuredDocuments = useMemo(
+    () =>
+      normalizeDocumentRequirements(
+        documentSettings?.documents?.find((setting) => setting.key === 'required')?.value,
+      ).map((document) => ({
+        ...document,
+        label: getDocumentTypeLabel(document.type, document.label),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [documentSettings, t],
   )
+
+  useEffect(() => {
+    if (hasInitializedConfiguredDocs || !documentSettings) return
+    setHasInitializedConfiguredDocs(true)
+    if (configuredDocuments.length === 0) return
+
+    setDocumentRows((current) => {
+      const existingTypes = new Set(current.map((row) => row.document_type).filter(Boolean))
+      const initialRows: DocumentRow[] = configuredDocuments
+        .filter((doc) => !existingTypes.has(doc.type))
+        .map((doc) => ({
+          id: `cfg-${doc.type}`,
+          file: null,
+          name: doc.label,
+          document_type: doc.type,
+          isRequired: doc.required !== false,
+          isConfigured: true,
+        }))
+      return [...initialRows, ...current]
+    })
+  }, [documentSettings, configuredDocuments, hasInitializedConfiguredDocs])
+
   const documentTypeOptions = [...new Map(
-    [...DOCUMENT_TYPE_OPTIONS, ...requiredDocuments].map((document) => [document.type, document]),
+    [
+      ...ANGOLA_DOCUMENT_PRESETS.map((document) => ({
+        type: document.type,
+        label: getDocumentTypeLabel(document.type, document.label),
+      })),
+      ...configuredDocuments,
+      ...customDocumentTypes,
+      { type: 'other', label: getDocumentTypeLabel('other', 'Outro Documento') },
+    ].map((document) => [document.type, document]),
   ).values()]
-  const missingRequiredDocuments = requiredDocuments.filter(
-    (requirement) => !documents.some((document) => document.document_type === requirement.type),
-  )
+
+  const uploadedDocuments = documentRows.filter((row): row is DocumentRow & { file: File } => row.file !== null)
+  const documents = uploadedDocuments
+
+  const missingRequiredDocuments = documentRows
+    .filter((row) => row.isRequired && row.file === null)
+    .map((row) => ({
+      type: row.document_type,
+      label: row.name || getDocumentTypeLabel(row.document_type, row.document_type),
+      required: true,
+    }))
+  const totalRequiredCount = documentRows.filter((row) => row.isRequired).length
+  const requiredDoneCount = Math.max(0, totalRequiredCount - missingRequiredDocuments.length)
   const isCreateDisabled = isSubmitting
     || isLoadingDocumentSettings
     || hasDocumentSettingsError
     || missingRequiredDocuments.length > 0
 
   if (!canCreate) {
-    return <ErrorState message="Não tem permissão para criar funcionários." />
+    return <ErrorState message={t('employeeCreate.noPermission')} />
   }
 
   // Handle Photo selection
@@ -202,7 +261,7 @@ export function EmployeeCreatePage() {
     const file = e.target.files?.[0]
     if (file) {
       if (!file.type.startsWith('image/')) {
-        toast.error('Por favor selecione uma imagem válida (JPG, PNG, WebP).')
+        toast.error(t('employeeCreate.errors.invalidPhoto'))
         return
       }
       setPhotoFile(file)
@@ -237,36 +296,143 @@ export function EmployeeCreatePage() {
         ...(fields.id_document_number ? { id_document_number: fields.id_document_number } : {}),
         ...(fields.id_document_expiry ? { id_document_expiry: fields.id_document_expiry } : {}),
       }))
-      toast.success('Dados lidos. Confirme e corrija os campos antes de continuar.')
+      toast.success(t('employeeCreate.ocr.success'))
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Não foi possível ler o documento.'))
+      toast.error(getApiErrorMessage(err, t('employeeCreate.ocr.error')))
     } finally {
       setIsReadingIdentity(false)
     }
   }
 
-  // Handle Document uploads (PDFs / Images)
+  const handleAddEmptyDocumentRow = () => {
+    setDocumentRows((prev) => [
+      ...prev,
+      {
+        id: `row-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+        file: null,
+        name: '',
+        document_type: '',
+        isRequired: false,
+        isConfigured: false,
+      },
+    ])
+  }
+
+  const syncDocumentSettings = (nextRows: DocumentRow[]) => {
+    if (!canUpdateDocumentSettings) return
+
+    const syncedMap = new Map<string, DocumentRequirement>()
+    configuredDocuments.forEach((doc) => {
+      syncedMap.set(doc.type, { ...doc })
+    })
+    nextRows.forEach((row) => {
+      if (!row.document_type) return
+      if (row.isConfigured || syncedMap.has(row.document_type) || row.document_type.startsWith('custom_')) {
+        syncedMap.set(row.document_type, {
+          type: row.document_type,
+          label: row.name.trim() || getDocumentTypeLabel(row.document_type, row.document_type),
+          required: row.isRequired,
+        })
+      }
+    })
+
+    const payload = [...syncedMap.values()]
+    api.put('settings/bulk', {
+      group: 'documents',
+      values: { required: payload },
+    })
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ['settings'] })
+      })
+      .catch(() => {
+        // Silencioso para não interromper o preenchimento; a criação usa override explícito por pedido.
+      })
+  }
+
+  const handleAddCustomDocumentType = () => {
+    const label = newDocumentTypeName.trim()
+    if (!label) return
+    const type = `custom_${label.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`
+    if (!type || type === 'custom_') return
+
+    if (!documentTypeOptions.some((opt) => opt.type === type)) {
+      setCustomDocumentTypes((prev) => [...prev, { type, label, required: newDocumentRequired }])
+    }
+
+    const nextRows: DocumentRow[] = [
+      ...documentRows,
+      {
+        id: `custom-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+        file: null,
+        name: label,
+        document_type: type,
+        isRequired: newDocumentRequired,
+        isConfigured: true,
+      },
+    ]
+    setDocumentRows(nextRows)
+    syncDocumentSettings(nextRows)
+    setNewDocumentTypeName('')
+    setNewDocumentRequired(false)
+  }
+
+  const handleRowFileChange = (rowId: string, file: File | undefined) => {
+    if (!file) return
+    const isImg = file.type.startsWith('image/')
+    const isPdf = file.type === 'application/pdf'
+    const isDoc = /\.docx?$/i.test(file.name)
+    if (!isImg && !isPdf && !isDoc) {
+      toast.error(t('employeeCreate.errors.unsupportedFile', { name: file.name }))
+      return
+    }
+
+    setDocumentRows((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row
+        if (row.previewUrl) URL.revokeObjectURL(row.previewUrl)
+        return {
+          ...row,
+          file,
+          name: row.name || file.name.replace(/\.[^/.]+$/, ''),
+          previewUrl: isImg || isPdf ? URL.createObjectURL(file) : undefined,
+        }
+      }),
+    )
+  }
+
+  // Handle Document uploads (PDFs / Images via dropzone)
   const handleFilesAdded = (files: FileList | null) => {
     if (!files || files.length === 0) return
 
-    const newDocs: UploadedDoc[] = []
+    const newDocs: DocumentRow[] = []
     Array.from(files).forEach((file) => {
       const isImg = file.type.startsWith('image/')
       const isPdf = file.type === 'application/pdf'
       const isDoc = file.name.endsWith('.doc') || file.name.endsWith('.docx')
 
       if (!isImg && !isPdf && !isDoc) {
-        toast.error(`O ficheiro ${file.name} não é suportado. Use PDF, imagens ou documentos.`)
+        toast.error(t('employeeCreate.errors.unsupportedFile', { name: file.name }))
         return
       }
 
       let defaultType = 'other'
       const lower = file.name.toLowerCase()
       if (lower.includes('contrat') || lower.includes('contract')) defaultType = 'contract'
-      else if (lower.includes('bi') || lower.includes('passaport') || lower.includes('identidad')) defaultType = 'id_card'
+      else if (lower.includes('passaport')) defaultType = 'passport'
+      else if (lower.includes('visto')) defaultType = 'work_visa'
+      else if (lower.includes('bi') || lower.includes('identidad')) defaultType = 'id_card'
+      else if (lower.includes('nif')) defaultType = 'nif_card'
+      else if (lower.includes('inss')) defaultType = 'inss_card'
       else if (lower.includes('cv') || lower.includes('curriculo')) defaultType = 'cv'
       else if (lower.includes('diploma') || lower.includes('certificad')) defaultType = 'certificate'
+      else if (lower.includes('criminal') || lower.includes('registo')) defaultType = 'criminal_record'
+      else if (lower.includes('medic') || lower.includes('atestado')) defaultType = 'medical'
+      else if (lower.includes('vacin')) defaultType = 'vaccination_card'
+      else if (lower.includes('resid')) defaultType = 'residence_proof'
       else if (lower.includes('iban') || lower.includes('nib') || lower.includes('banc')) defaultType = 'bank_proof'
+      else if (lower.includes('termo')) defaultType = 'term'
+      else if (lower.includes('conduc')) defaultType = 'driver_license'
+      else if (lower.includes('militar')) defaultType = 'military_record'
 
       newDocs.push({
         id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
@@ -274,54 +440,54 @@ export function EmployeeCreatePage() {
         name: file.name.replace(/\.[^/.]+$/, ''),
         document_type: defaultType,
         previewUrl: isImg || isPdf ? URL.createObjectURL(file) : undefined,
+        isRequired: false,
+        isConfigured: false,
       })
     })
 
     if (newDocs.length > 0) {
-      setDocuments((prev) => [...prev, ...newDocs])
-      toast.success(`${newDocs.length} documento(s) adicionado(s).`)
+      setDocumentRows((prev) => [...prev, ...newDocs])
+      toast.success(t('employeeCreate.documents.addedCount', { count: newDocs.length }))
     }
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   const handleRemoveDocument = (id: string) => {
-    setDocuments((prev) => {
-      const doc = prev.find((d) => d.id === id)
-      if (doc?.previewUrl) URL.revokeObjectURL(doc.previewUrl)
-      return prev.filter((d) => d.id !== id)
-    })
+    setDocumentRows((prev) =>
+      prev.flatMap((row) => {
+        if (row.id !== id) return [row]
+        if (row.previewUrl) URL.revokeObjectURL(row.previewUrl)
+        if (row.isConfigured) {
+          return [{ ...row, file: null, previewUrl: undefined }]
+        }
+        return []
+      }),
+    )
     if (previewDoc?.id === id) setPreviewDoc(null)
   }
 
-  const handleRequiredDocumentChange = (requirement: DocumentRequirement, file: File | undefined) => {
-    if (!file) return
-    const isImg = file.type.startsWith('image/')
-    const isPdf = file.type === 'application/pdf'
-    const isDoc = /\.docx?$/i.test(file.name)
-    if (!isImg && !isPdf && !isDoc) {
-      toast.error(`O ficheiro ${file.name} não é suportado. Use PDF, imagens ou documentos.`)
-      return
-    }
-
-    setDocuments((current) => {
-      const previous = current.filter((document) => document.document_type !== requirement.type)
-      current.filter((document) => document.document_type === requirement.type).forEach((document) => {
-        if (document.previewUrl) URL.revokeObjectURL(document.previewUrl)
-      })
-      return [...previous, {
-        id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-        file,
-        name: requirement.label,
-        document_type: requirement.type,
-        previewUrl: isImg || isPdf ? URL.createObjectURL(file) : undefined,
-      }]
-    })
+  const handleUpdateDocumentMeta = (id: string, field: 'name' | 'document_type', val: string) => {
+    setDocumentRows((prev) =>
+      prev.map((d) => {
+        if (d.id !== id) return d
+        if (field === 'document_type') {
+          const optLabel = documentTypeOptions.find((o) => o.type === val)?.label
+          return { ...d, document_type: val, name: d.name || optLabel || '' }
+        }
+        return { ...d, [field]: val }
+      }),
+    )
   }
 
-  const handleUpdateDocumentMeta = (id: string, field: 'name' | 'document_type', val: string) => {
-    setDocuments((prev) =>
-      prev.map((d) => (d.id === id ? { ...d, [field]: val } : d)),
+  const handleToggleRowRequired = (id: string) => {
+    const nextRows = documentRows.map((row) =>
+      row.id === id ? { ...row, isRequired: !row.isRequired } : row,
     )
+    setDocumentRows(nextRows)
+    const changed = nextRows.find((row) => row.id === id)
+    if (changed && (changed.isConfigured || changed.document_type.startsWith('custom_'))) {
+      syncDocumentSettings(nextRows)
+    }
   }
 
   // Filter positions by selected department
@@ -336,12 +502,14 @@ export function EmployeeCreatePage() {
     const errors: Record<string, string> = {}
 
     // Validation - Tab 1
-    if (!basicData.first_name.trim()) errors.first_name = 'O nome próprio é obrigatório.'
-    if (!basicData.last_name.trim()) errors.last_name = 'O apelido é obrigatório.'
-    if (!basicData.email.trim()) {
-      errors.email = 'O email é obrigatório.'
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(basicData.email)) {
-      errors.email = 'Insira um email válido.'
+    if (!basicData.first_name.trim()) errors.first_name = t('employeeCreate.validation.firstNameRequired')
+    if (basicData.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(basicData.email)) {
+      errors.email = t('employeeCreate.validation.emailInvalid')
+    }
+    if (!basicData.phone.trim() && !basicData.alternative_phone.trim()) {
+      errors.phone = t('employeeCreate.validation.phoneRequired', {
+        defaultValue: 'Indique pelo menos um número de telefone (principal ou alternativo).',
+      })
     }
 
     // Validation - Tab 2 (Dates)
@@ -350,24 +518,26 @@ export function EmployeeCreatePage() {
       contractData.contract_end_date &&
       contractData.contract_end_date < contractData.contract_start_date
     ) {
-      errors.contract_end_date = 'A data de término deve ser posterior ou igual à data de início.'
+      errors.contract_end_date = t('employeeCreate.validation.contractEndBeforeStart')
     }
 
     if (missingRequiredDocuments.length > 0) {
-      errors.documents = `Anexe os documentos obrigatórios: ${missingRequiredDocuments.map((document) => document.label).join(', ')}.`
+      errors.documents = t('employeeCreate.validation.missingRequiredDocuments', {
+        documents: missingRequiredDocuments.map((document) => document.label).join(', '),
+      })
     }
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors)
       // Switch to the tab with errors
-      if (errors.first_name || errors.last_name || errors.email) {
-        setActiveTab('dados-basicos')
-        toast.error('Preencha os campos obrigatórios na aba Dados Básicos.')
+      if (errors.first_name || errors.email || errors.phone) {
+        switchTab('dados-basicos')
+        toast.error(t('employeeCreate.validation.fillRequiredBasicFields'))
       } else if (errors.contract_end_date) {
-        setActiveTab('contrato')
+        switchTab('contrato')
         toast.error(errors.contract_end_date)
       } else if (errors.documents) {
-        setActiveTab('contrato')
+        switchTab('contrato')
         toast.error(errors.documents)
       }
       return
@@ -401,22 +571,39 @@ export function EmployeeCreatePage() {
       if (contractData.contract_signed_at) formData.append('contract_signed_at', contractData.contract_signed_at)
       if (contractData.contract_notes) formData.append('contract_notes', contractData.contract_notes)
 
-      // Documents List (PDFs or Images)
+      // Documents List (PDFs or Images) + overrides bilaterais de obrigatoriedade
       documents.forEach((doc) => {
         formData.append('documents[]', doc.file)
         formData.append('document_names[]', doc.name || doc.file.name)
         formData.append('document_types[]', doc.document_type || 'other')
       })
+      documentRows
+        .filter((row) => row.document_type && !row.isRequired)
+        .forEach((row) => {
+          formData.append('optional_document_types[]', row.document_type)
+        })
+      documentRows
+        .filter((row) => row.document_type && row.isRequired)
+        .forEach((row) => {
+          formData.append('required_document_types[]', row.document_type)
+        })
 
       await api.upload('employees', formData)
 
-      toast.success('Funcionário, contrato e documentos registados com sucesso!')
+      toast.success(t('employeeCreate.saveSuccess'))
       navigate('/employees')
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Erro ao criar registo de funcionário.'))
+      toast.error(getApiErrorMessage(err, t('employeeCreate.saveError')))
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  const switchTab = (tab: 'dados-basicos' | 'contrato') => {
+    setActiveTab(tab)
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    })
   }
 
   const formatFileSize = (bytes: number) => {
@@ -434,30 +621,30 @@ export function EmployeeCreatePage() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
         </Button>
-        <span>{t('employees.title', { defaultValue: 'Funcionários' })}</span>
+        <span>{t('employees.title')}</span>
         <span>/</span>
-        <span className="text-foreground font-medium">Novo Cadastro</span>
+        <span className="text-foreground font-medium">{t('employeeCreate.breadcrumb')}</span>
       </div>
 
       <PageHeader
-        title={t('employees.add', { defaultValue: 'Registar Funcionário' })}
-        description="Formulário completo de admissão: dados pessoais, organizacionais, contrato e documentos anexos."
+        title={t('employees.add')}
+        description={t('employeeCreate.pageDescription')}
       />
 
       {/* Main Two-Tab Form */}
       <form onSubmit={handleSaveAll} className="space-y-6">
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'dados-basicos' | 'contrato')}>
+        <Tabs value={activeTab} onValueChange={(v) => switchTab(v as 'dados-basicos' | 'contrato')}>
           <TabsList className="grid w-full grid-cols-2 max-w-md h-11 p-1 bg-muted">
             <TabsTrigger value="dados-basicos" className="gap-2 text-sm font-medium">
               <User className="h-4 w-4" />
-              1. Dados Básicos
-              {Object.keys(formErrors).some((k) => ['first_name', 'last_name', 'email'].includes(k)) && (
+              {t('employeeCreate.tabs.basicData')}
+              {Object.keys(formErrors).some((k) => ['first_name', 'email', 'phone'].includes(k)) && (
                 <span className="h-2 w-2 rounded-full bg-destructive" />
               )}
             </TabsTrigger>
             <TabsTrigger value="contrato" className="gap-2 text-sm font-medium">
               <FileText className="h-4 w-4" />
-              2. Contrato & Documentos
+              {t('employeeCreate.tabs.contractDocuments')}
               {documents.length > 0 && (
                 <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[10px]">
                   {documents.length}
@@ -473,10 +660,10 @@ export function EmployeeCreatePage() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <User className="h-4 w-4 text-primary" />
-                  Identificação Pessoal
+                  {t('employeeCreate.sections.personalId.title')}
                 </CardTitle>
                 <CardDescription>
-                  Dados de identificação civil, nascimento e fotografia de perfil.
+                  {t('employeeCreate.sections.personalId.description')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
@@ -489,9 +676,9 @@ export function EmployeeCreatePage() {
                     </AvatarFallback>
                   </Avatar>
                   <div className="space-y-1.5 text-center sm:text-left flex-1">
-                    <div className="text-sm font-medium">Fotografia do Funcionário</div>
+                    <div className="text-sm font-medium">{t('employeeCreate.photo.title')}</div>
                     <p className="text-xs text-muted-foreground">
-                      Formatos suportados: JPG, PNG ou WebP. Máximo de 2MB.
+                      {t('employeeCreate.photo.hint')}
                     </p>
                     <div className="flex items-center justify-center sm:justify-start gap-2 pt-1">
                       <input
@@ -508,7 +695,7 @@ export function EmployeeCreatePage() {
                         onClick={() => photoInputRef.current?.click()}
                       >
                         <Upload className="mr-1.5 h-3.5 w-3.5" />
-                        {photoFile ? 'Alterar Foto' : 'Carregar Foto'}
+                        {photoFile ? t('employeeCreate.photo.change') : t('employeeCreate.photo.upload')}
                       </Button>
                       {photoFile && (
                         <Button
@@ -518,7 +705,7 @@ export function EmployeeCreatePage() {
                           onClick={handleRemovePhoto}
                           className="text-destructive hover:text-destructive"
                         >
-                          <X className="mr-1 h-3.5 w-3.5" /> Remover
+                          <X className="mr-1 h-3.5 w-3.5" /> {t('employeeCreate.photo.remove')}
                         </Button>
                       )}
                     </div>
@@ -529,11 +716,10 @@ export function EmployeeCreatePage() {
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-sm font-medium">
                       <FileSearch className="h-4 w-4 text-primary" />
-                      Preencher a partir do BI
+                      {t('employeeCreate.ocr.title')}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Carregue uma imagem ou um PDF digitalizado (máximo 5 MB). Os dados reconhecidos serão
-                      apenas sugestões e devem ser confirmados antes de guardar.
+                      {t('employeeCreate.ocr.description')}
                     </p>
                   </div>
                   <input
@@ -544,7 +730,7 @@ export function EmployeeCreatePage() {
                     onChange={(event) => {
                       const file = event.target.files?.[0]
                       if (file && file.size > 5 * 1024 * 1024) {
-                        toast.error('O documento não pode exceder 5 MB.')
+                        toast.error(t('employeeCreate.ocr.maxSizeError'))
                         setIdentityImage(null)
                         event.target.value = ''
                         return
@@ -561,7 +747,7 @@ export function EmployeeCreatePage() {
                       onClick={() => identityInputRef.current?.click()}
                     >
                       <Upload className="mr-1.5 h-3.5 w-3.5" />
-                      {identityImage ? 'Alterar documento do BI' : 'Selecionar imagem ou PDF do BI'}
+                      {identityImage ? t('employeeCreate.ocr.changeFile') : t('employeeCreate.ocr.selectFile')}
                     </Button>
                     {identityImage && (
                       <span className="text-xs text-muted-foreground">{identityImage.name}</span>
@@ -575,8 +761,7 @@ export function EmployeeCreatePage() {
                       onCheckedChange={(checked) => setIdentityOcrConsent(checked === true)}
                     />
                     <label htmlFor="identity-ocr-consent" className="text-xs leading-relaxed cursor-pointer">
-                      Confirmo que tenho autorização do titular para processar o BI. A imagem será enviada
-                      ao OCR.space, um serviço externo, para leitura.
+                      {t('employeeCreate.ocr.consent')}
                     </label>
                   </div>
                   <Button
@@ -590,13 +775,13 @@ export function EmployeeCreatePage() {
                     ) : (
                       <FileSearch className="mr-1.5 h-3.5 w-3.5" />
                     )}
-                    {isReadingIdentity ? 'A ler documento…' : 'Ler dados do BI'}
+                    {isReadingIdentity ? t('employeeCreate.ocr.reading') : t('employeeCreate.ocr.readButton')}
                   </Button>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <div className="space-y-2">
-                    <Label htmlFor="first_name">Nome Próprio *</Label>
+                    <Label htmlFor="first_name">{t('employeeCreate.fields.firstName')} *</Label>
                     <Input
                       id="first_name"
                       value={basicData.first_name}
@@ -604,7 +789,7 @@ export function EmployeeCreatePage() {
                         setBasicData((p) => ({ ...p, first_name: e.target.value }))
                         if (formErrors.first_name) setFormErrors((p) => ({ ...p, first_name: '' }))
                       }}
-                      placeholder="Ex: João"
+                      placeholder={t('employeeCreate.placeholders.firstName')}
                     />
                     {formErrors.first_name && (
                       <p className="text-xs text-destructive">{formErrors.first_name}</p>
@@ -612,7 +797,7 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="last_name">Apelido (Sobrenome) *</Label>
+                    <Label htmlFor="last_name">{t('employeeCreate.fields.lastName')}</Label>
                     <Input
                       id="last_name"
                       value={basicData.last_name}
@@ -620,15 +805,12 @@ export function EmployeeCreatePage() {
                         setBasicData((p) => ({ ...p, last_name: e.target.value }))
                         if (formErrors.last_name) setFormErrors((p) => ({ ...p, last_name: '' }))
                       }}
-                      placeholder="Ex: Silva"
+                      placeholder={t('employeeCreate.placeholders.lastName')}
                     />
-                    {formErrors.last_name && (
-                      <p className="text-xs text-destructive">{formErrors.last_name}</p>
-                    )}
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="gender">Género</Label>
+                    <Label htmlFor="gender">{t('employeeCreate.fields.gender')}</Label>
                     <Select
                       value={basicData.gender}
                       onValueChange={(val: 'male' | 'female' | 'other') =>
@@ -639,15 +821,15 @@ export function EmployeeCreatePage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="male">Masculino</SelectItem>
-                        <SelectItem value="female">Feminino</SelectItem>
-                        <SelectItem value="other">Outro</SelectItem>
+                        <SelectItem value="male">{t('employeeCreate.options.gender.male')}</SelectItem>
+                        <SelectItem value="female">{t('employeeCreate.options.gender.female')}</SelectItem>
+                        <SelectItem value="other">{t('employeeCreate.options.gender.other')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="birth_date">Data de Nascimento</Label>
+                    <Label htmlFor="birth_date">{t('employeeCreate.fields.birthDate')}</Label>
                     <Input
                       id="birth_date"
                       type="date"
@@ -657,7 +839,7 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="marital_status">Estado Civil</Label>
+                    <Label htmlFor="marital_status">{t('employeeCreate.fields.maritalStatus')}</Label>
                     <Select
                       value={basicData.marital_status}
                       onValueChange={(val: 'single' | 'married' | 'divorced' | 'widowed') =>
@@ -668,26 +850,26 @@ export function EmployeeCreatePage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="single">Solteiro(a)</SelectItem>
-                        <SelectItem value="married">Casado(a)</SelectItem>
-                        <SelectItem value="divorced">Divorciado(a)</SelectItem>
-                        <SelectItem value="widowed">Viúvo(a)</SelectItem>
+                        <SelectItem value="single">{t('employeeCreate.options.maritalStatus.single')}</SelectItem>
+                        <SelectItem value="married">{t('employeeCreate.options.maritalStatus.married')}</SelectItem>
+                        <SelectItem value="divorced">{t('employeeCreate.options.maritalStatus.divorced')}</SelectItem>
+                        <SelectItem value="widowed">{t('employeeCreate.options.maritalStatus.widowed')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="nationality">Nacionalidade</Label>
+                    <Label htmlFor="nationality">{t('employeeCreate.fields.nationality')}</Label>
                     <Input
                       id="nationality"
                       value={basicData.nationality}
                       onChange={(e) => setBasicData((p) => ({ ...p, nationality: e.target.value }))}
-                      placeholder="Ex: Angolana"
+                      placeholder={t('employeeCreate.placeholders.nationality')}
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="id_document_type">Tipo de Documento</Label>
+                    <Label htmlFor="id_document_type">{t('employeeCreate.fields.idDocumentType')}</Label>
                     <Select
                       value={basicData.id_document_type}
                       onValueChange={(val) => setBasicData((p) => ({ ...p, id_document_type: val }))}
@@ -696,28 +878,28 @@ export function EmployeeCreatePage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="BI">Bilhete de Identidade (BI)</SelectItem>
-                        <SelectItem value="Passaporte">Passaporte</SelectItem>
-                        <SelectItem value="Cartão de Residente">Cartão de Residente</SelectItem>
-                        <SelectItem value="Outro">Outro</SelectItem>
+                        <SelectItem value="BI">{t('employeeCreate.options.idDocumentType.BI')}</SelectItem>
+                        <SelectItem value="Passaporte">{t('employeeCreate.options.idDocumentType.passport')}</SelectItem>
+                        <SelectItem value="Cartão de Residente">{t('employeeCreate.options.idDocumentType.residentCard')}</SelectItem>
+                        <SelectItem value="Outro">{t('employeeCreate.options.idDocumentType.other')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="id_document_number">Número do Documento</Label>
+                    <Label htmlFor="id_document_number">{t('employeeCreate.fields.idDocumentNumber')}</Label>
                     <Input
                       id="id_document_number"
                       value={basicData.id_document_number}
                       onChange={(e) =>
                         setBasicData((p) => ({ ...p, id_document_number: e.target.value }))
                       }
-                      placeholder="Ex: 004928123LA042"
+                      placeholder={t('employeeCreate.placeholders.idDocumentNumber')}
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="id_document_expiry">Validade do Documento</Label>
+                    <Label htmlFor="id_document_expiry">{t('employeeCreate.fields.idDocumentExpiry')}</Label>
                     <Input
                       id="id_document_expiry"
                       type="date"
@@ -729,24 +911,24 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="tax_id">NIF (Número de Identificação Fiscal)</Label>
+                    <Label htmlFor="tax_id">{t('employeeCreate.fields.taxId')}</Label>
                     <Input
                       id="tax_id"
                       value={basicData.tax_id}
                       onChange={(e) => setBasicData((p) => ({ ...p, tax_id: e.target.value }))}
-                      placeholder="Ex: 5418291024"
+                      placeholder={t('employeeCreate.placeholders.taxId')}
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="social_security_id">Nº da Segurança Social (INSS)</Label>
+                    <Label htmlFor="social_security_id">{t('employeeCreate.fields.socialSecurityId')}</Label>
                     <Input
                       id="social_security_id"
                       value={basicData.social_security_id}
                       onChange={(e) =>
                         setBasicData((p) => ({ ...p, social_security_id: e.target.value }))
                       }
-                      placeholder="Ex: 92837192"
+                      placeholder={t('employeeCreate.placeholders.socialSecurityId')}
                     />
                   </div>
                 </div>
@@ -758,15 +940,15 @@ export function EmployeeCreatePage() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-primary" />
-                  Contacto & Residência
+                  {t('employeeCreate.sections.contactAddress.title')}
                 </CardTitle>
                 <CardDescription>
-                  Meios de comunicação e localização geográfica do colaborador.
+                  {t('employeeCreate.sections.contactAddress.description')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="space-y-2">
-                  <Label htmlFor="email">Email Profissional / Principal *</Label>
+                  <Label htmlFor="email">{t('employeeCreate.fields.email')}</Label>
                   <div className="relative">
                     <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
@@ -778,7 +960,7 @@ export function EmployeeCreatePage() {
                         if (formErrors.email) setFormErrors((p) => ({ ...p, email: '' }))
                       }}
                       className="pl-9"
-                      placeholder="funcionario@empresa.co.ao"
+                      placeholder={t('employeeCreate.placeholders.email')}
                     />
                   </div>
                   {formErrors.email && (
@@ -787,78 +969,110 @@ export function EmployeeCreatePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="phone">Telefone Principal</Label>
+                  <Label htmlFor="phone">
+                    {t('employeeCreate.fields.phone')} *
+                    <span className="ml-1 text-[11px] font-normal text-muted-foreground">
+                      ({t('employeeCreate.fields.phoneAtLeastOneHint', { defaultValue: 'mín. 1 telefone' })})
+                    </span>
+                  </Label>
                   <div className="relative">
                     <Phone className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="phone"
                       value={basicData.phone}
-                      onChange={(e) => setBasicData((p) => ({ ...p, phone: e.target.value }))}
+                      onChange={(e) => {
+                        setBasicData((p) => ({ ...p, phone: e.target.value }))
+                        if (formErrors.phone) setFormErrors((p) => ({ ...p, phone: '' }))
+                      }}
                       className="pl-9"
-                      placeholder="+244 9..."
+                      placeholder={t('employeeCreate.placeholders.phone')}
                     />
                   </div>
+                  {formErrors.phone && (
+                    <p className="text-xs text-destructive">{formErrors.phone}</p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="alternative_phone">Telefone Alternativo / Emergência</Label>
+                  <Label htmlFor="alternative_phone">{t('employeeCreate.fields.alternativePhone')}</Label>
                   <Input
                     id="alternative_phone"
                     value={basicData.alternative_phone}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setBasicData((p) => ({ ...p, alternative_phone: e.target.value }))
-                    }
-                    placeholder="+244 9..."
+                      if (formErrors.phone) setFormErrors((p) => ({ ...p, phone: '' }))
+                    }}
+                    placeholder={t('employeeCreate.placeholders.phone')}
                   />
                 </div>
 
                 <div className="space-y-2 sm:col-span-2">
-                  <Label htmlFor="address">Endereço Residencial</Label>
+                  <Label htmlFor="address">{t('employeeCreate.fields.address')}</Label>
                   <Input
                     id="address"
                     value={basicData.address}
                     onChange={(e) => setBasicData((p) => ({ ...p, address: e.target.value }))}
-                    placeholder="Rua, Número, Edifício, Bairro..."
+                    placeholder={t('employeeCreate.placeholders.address')}
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="city">Cidade</Label>
+                  <Label htmlFor="city">{t('employeeCreate.fields.city')}</Label>
                   <Input
                     id="city"
                     value={basicData.city}
                     onChange={(e) => setBasicData((p) => ({ ...p, city: e.target.value }))}
-                    placeholder="Ex: Luanda"
+                    placeholder={t('employeeCreate.placeholders.city')}
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="state">Província / Estado</Label>
-                  <Input
-                    id="state"
-                    value={basicData.state}
-                    onChange={(e) => setBasicData((p) => ({ ...p, state: e.target.value }))}
-                    placeholder="Ex: Luanda, Benguela..."
-                  />
+                  <Label htmlFor="state">{t('employeeCreate.fields.state')}</Label>
+                  <Select
+                    value={basicData.state || 'none'}
+                    onValueChange={(val) =>
+                      setBasicData((p) => ({ ...p, state: val === 'none' ? '' : val }))
+                    }
+                  >
+                    <SelectTrigger id="state">
+                      <SelectValue
+                        placeholder={t('employeeCreate.placeholders.selectProvince', {
+                          defaultValue: 'Selecionar província',
+                        })}
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">
+                        {t('employeeCreate.placeholders.selectProvince', {
+                          defaultValue: 'Selecionar província',
+                        })}
+                      </SelectItem>
+                      {ANGOLA_PROVINCES.map((province) => (
+                        <SelectItem key={province} value={province}>
+                          {province}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="country">País</Label>
+                  <Label htmlFor="country">{t('employeeCreate.fields.country')}</Label>
                   <Input
                     id="country"
                     value={basicData.country}
                     onChange={(e) => setBasicData((p) => ({ ...p, country: e.target.value }))}
-                    placeholder="Ex: Angola"
+                    placeholder={t('employeeCreate.placeholders.country')}
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="postal_code">Código Postal</Label>
+                  <Label htmlFor="postal_code">{t('employeeCreate.fields.postalCode')}</Label>
                   <Input
                     id="postal_code"
                     value={basicData.postal_code}
                     onChange={(e) => setBasicData((p) => ({ ...p, postal_code: e.target.value }))}
-                    placeholder="Ex: 1000"
+                    placeholder={t('employeeCreate.placeholders.postalCode')}
                   />
                 </div>
               </CardContent>
@@ -869,15 +1083,15 @@ export function EmployeeCreatePage() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-primary" />
-                  Enquadramento Organizacional
+                  {t('employeeCreate.sections.organization.title')}
                 </CardTitle>
                 <CardDescription>
-                  Alocação de departamento, cargo, superior hierárquico e estado na empresa.
+                  {t('employeeCreate.sections.organization.description')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="space-y-2">
-                  <Label htmlFor="department_id">Departamento</Label>
+                  <Label htmlFor="department_id">{t('employeeCreate.fields.department')}</Label>
                   <Select
                     value={basicData.department_id || 'none'}
                     onValueChange={(val) =>
@@ -889,10 +1103,10 @@ export function EmployeeCreatePage() {
                     }
                   >
                     <SelectTrigger id="department_id">
-                      <SelectValue placeholder="Selecionar departamento" />
+                      <SelectValue placeholder={t('employeeCreate.placeholders.selectDepartment')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">Nenhum</SelectItem>
+                      <SelectItem value="none">{t('employeeCreate.options.none')}</SelectItem>
                       {departments?.map((d) => (
                         <SelectItem key={d.id} value={String(d.id)}>
                           {d.name}
@@ -903,7 +1117,7 @@ export function EmployeeCreatePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="position_id">Cargo</Label>
+                  <Label htmlFor="position_id">{t('employeeCreate.fields.position')}</Label>
                   <Select
                     value={basicData.position_id || 'none'}
                     onValueChange={(val) =>
@@ -911,10 +1125,10 @@ export function EmployeeCreatePage() {
                     }
                   >
                     <SelectTrigger id="position_id">
-                      <SelectValue placeholder="Selecionar cargo" />
+                      <SelectValue placeholder={t('employeeCreate.placeholders.selectPosition')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">Nenhum</SelectItem>
+                      <SelectItem value="none">{t('employeeCreate.options.none')}</SelectItem>
                       {filteredPositions?.map((pos) => (
                         <SelectItem key={pos.id} value={String(pos.id)}>
                           {pos.title}
@@ -925,7 +1139,7 @@ export function EmployeeCreatePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="manager_id">Superior Hierárquico / Gestor</Label>
+                  <Label htmlFor="manager_id">{t('employeeCreate.fields.manager')}</Label>
                   <Select
                     value={basicData.manager_id || 'none'}
                     onValueChange={(val) =>
@@ -933,10 +1147,10 @@ export function EmployeeCreatePage() {
                     }
                   >
                     <SelectTrigger id="manager_id">
-                      <SelectValue placeholder="Selecionar gestor" />
+                      <SelectValue placeholder={t('employeeCreate.placeholders.selectManager')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">Nenhum</SelectItem>
+                      <SelectItem value="none">{t('employeeCreate.options.none')}</SelectItem>
                       {managers.map((m) => (
                         <SelectItem key={m.id} value={String(m.id)}>
                           {m.full_name}
@@ -947,7 +1161,7 @@ export function EmployeeCreatePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="hired_at">Data de Admissão</Label>
+                  <Label htmlFor="hired_at">{t('employeeCreate.fields.hiredAt')}</Label>
                   <Input
                     id="hired_at"
                     type="date"
@@ -964,7 +1178,7 @@ export function EmployeeCreatePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="probation_end">Fim do Período Probatório</Label>
+                  <Label htmlFor="probation_end">{t('employeeCreate.fields.probationEnd')}</Label>
                   <Input
                     id="probation_end"
                     type="date"
@@ -974,7 +1188,7 @@ export function EmployeeCreatePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="status">Estado Inicial *</Label>
+                  <Label htmlFor="status">{t('employeeCreate.fields.status')} *</Label>
                   <Select
                     value={basicData.status}
                     onValueChange={(val: 'active' | 'inactive' | 'suspended' | 'terminated') =>
@@ -985,10 +1199,10 @@ export function EmployeeCreatePage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="active">Ativo</SelectItem>
-                      <SelectItem value="inactive">Inativo</SelectItem>
-                      <SelectItem value="suspended">Suspenso</SelectItem>
-                      <SelectItem value="terminated">Desligado</SelectItem>
+                      <SelectItem value="active">{t('employeeCreate.options.status.active')}</SelectItem>
+                      <SelectItem value="inactive">{t('employeeCreate.options.status.inactive')}</SelectItem>
+                      <SelectItem value="suspended">{t('employeeCreate.options.status.suspended')}</SelectItem>
+                      <SelectItem value="terminated">{t('employeeCreate.options.status.terminated')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1003,16 +1217,16 @@ export function EmployeeCreatePage() {
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
                   <Briefcase className="h-4 w-4 text-primary" />
-                  Informações Contratuais
+                  {t('employeeCreate.sections.contract.title')}
                 </CardTitle>
                 <CardDescription>
-                  Configuração do contrato de trabalho, vencimento base e periodicidade.
+                  {t('employeeCreate.sections.contract.description')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <div className="space-y-2">
-                    <Label htmlFor="contract_type">Tipo de Contrato</Label>
+                    <Label htmlFor="contract_type">{t('employeeCreate.fields.contractType')}</Label>
                     <Select
                       value={contractData.contract_type}
                       onValueChange={(val) => setContractData((c) => ({ ...c, contract_type: val }))}
@@ -1021,18 +1235,18 @@ export function EmployeeCreatePage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="permanent">Tempo Indeterminado (Efetivo / Sem Termo)</SelectItem>
-                        <SelectItem value="fixed_term">Termo Certo</SelectItem>
-                        <SelectItem value="temporary">Temporário</SelectItem>
-                        <SelectItem value="probation">Período de Experiência</SelectItem>
-                        <SelectItem value="internship">Estágio Profissional</SelectItem>
-                        <SelectItem value="outsourced">Prestação de Serviços / Outsourced</SelectItem>
+                        <SelectItem value="permanent">{t('employeeDetail.contractType.permanent')}</SelectItem>
+                        <SelectItem value="fixed_term">{t('employeeDetail.contractType.fixed_term')}</SelectItem>
+                        <SelectItem value="temporary">{t('employeeDetail.contractType.temporary')}</SelectItem>
+                        <SelectItem value="probation">{t('employeeDetail.contractType.probation')}</SelectItem>
+                        <SelectItem value="internship">{t('employeeDetail.contractType.internship')}</SelectItem>
+                        <SelectItem value="outsourced">{t('employeeDetail.contractType.outsourced')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="base_salary">Salário Base ({currency})</Label>
+                    <Label htmlFor="base_salary">{t('employeeCreate.fields.baseSalary', { currency })}</Label>
                     <div className="relative">
                       <DollarSign className="absolute left-3 top-2.5 h-4 w-4 text-success" />
                       <Input
@@ -1051,7 +1265,7 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="salary_frequency">Periodicidade de Pagamento</Label>
+                    <Label htmlFor="salary_frequency">{t('employeeCreate.fields.salaryFrequency')}</Label>
                     <Select
                       value={contractData.salary_frequency}
                       onValueChange={(val) =>
@@ -1062,16 +1276,16 @@ export function EmployeeCreatePage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="monthly">Mensal</SelectItem>
-                        <SelectItem value="biweekly">Quinzenal</SelectItem>
-                        <SelectItem value="weekly">Semanal</SelectItem>
-                        <SelectItem value="hourly">À Hora</SelectItem>
+                        <SelectItem value="monthly">{t('employeeCreate.options.salaryFrequency.monthly')}</SelectItem>
+                        <SelectItem value="biweekly">{t('employeeCreate.options.salaryFrequency.biweekly')}</SelectItem>
+                        <SelectItem value="weekly">{t('employeeCreate.options.salaryFrequency.weekly')}</SelectItem>
+                        <SelectItem value="hourly">{t('employeeCreate.options.salaryFrequency.hourly')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="work_hours">Carga Horária Semanal (Horas)</Label>
+                    <Label htmlFor="work_hours">{t('employeeCreate.fields.workHoursPerWeek')}</Label>
                     <Input
                       id="work_hours"
                       type="number"
@@ -1086,7 +1300,7 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="contract_start_date">Data de Início do Contrato</Label>
+                    <Label htmlFor="contract_start_date">{t('employeeCreate.fields.contractStartDate')}</Label>
                     <Input
                       id="contract_start_date"
                       type="date"
@@ -1098,7 +1312,7 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="contract_end_date">Data de Término (se aplicável)</Label>
+                    <Label htmlFor="contract_end_date">{t('employeeCreate.fields.contractEndDate')}</Label>
                     <Input
                       id="contract_end_date"
                       type="date"
@@ -1116,7 +1330,7 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="contract_signed_at">Data de Assinatura</Label>
+                    <Label htmlFor="contract_signed_at">{t('employeeCreate.fields.contractSignedAt')}</Label>
                     <Input
                       id="contract_signed_at"
                       type="date"
@@ -1129,7 +1343,7 @@ export function EmployeeCreatePage() {
                 </div>
 
                 <div className="space-y-2 pt-2">
-                  <Label htmlFor="contract_notes">Observações e Cláusulas Especiais</Label>
+                  <Label htmlFor="contract_notes">{t('employeeCreate.fields.contractNotes')}</Label>
                   <Textarea
                     id="contract_notes"
                     value={contractData.contract_notes}
@@ -1137,7 +1351,7 @@ export function EmployeeCreatePage() {
                       setContractData((c) => ({ ...c, contract_notes: e.target.value }))
                     }
                     rows={2}
-                    placeholder="Detalhes adicionais, subsídios acordados, cláusulas de confidencialidade..."
+                    placeholder={t('employeeCreate.placeholders.contractNotes')}
                   />
                 </div>
               </CardContent>
@@ -1145,201 +1359,320 @@ export function EmployeeCreatePage() {
 
             {/* Card 2: Upload de Documentos (PDFs ou Imagens) */}
             <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
+              <CardHeader className="border-b border-border/60 pb-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <CardTitle className="text-base flex items-center gap-2">
                       <FileCheck className="h-4 w-4 text-primary" />
-                      Documentos Anexados (Imagens ou PDFs)
+                      {t('employeeCreate.documents.title')}
                     </CardTitle>
-                    <CardDescription>
-                      Anexe o contrato assinado, cópia do BI, CV, certificados ou comprovativos. Ficheiros são armazenados com URL direta.
+                    <CardDescription className="mt-1">
+                      {t('employeeCreate.documents.description')}
                     </CardDescription>
                   </div>
-                  <Badge variant="outline" className="font-mono">
-                    {documents.length} ficheiro{documents.length !== 1 ? 's' : ''}
-                  </Badge>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {totalRequiredCount > 0 && (
+                      <Badge
+                        variant={missingRequiredDocuments.length === 0 ? 'outline' : 'secondary'}
+                        className={`font-mono text-xs ${
+                          missingRequiredDocuments.length === 0
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                            : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {t('employeeCreate.documents.requiredProgress', {
+                          done: requiredDoneCount,
+                          total: totalRequiredCount,
+                          defaultValue: 'Obrigatórios: {{done}}/{{total}}',
+                        })}
+                      </Badge>
+                    )}
+                    <Badge variant="outline" className="font-mono text-xs">
+                      {t('employeeCreate.documents.fileCount', { count: uploadedDocuments.length })}
+                    </Badge>
+                  </div>
                 </div>
               </CardHeader>
 
-              <CardContent className="space-y-4">
+              <CardContent className="pt-5 space-y-5">
                 {isLoadingDocumentSettings && (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    A carregar a lista de documentos obrigatórios...
-                  </p>
+                  <div role="status" className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>{t('employeeCreate.documents.loadingRequired')}</span>
+                  </div>
                 )}
                 {hasDocumentSettingsError && (
-                  <div role="alert" className="flex items-center justify-between gap-3 text-sm text-destructive">
-                    <span>Não foi possível carregar os documentos obrigatórios. O registo fica bloqueado até a configuração ser carregada.</span>
+                  <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+                    <span>{t('employeeCreate.documents.loadError')}</span>
                     <Button type="button" size="sm" variant="outline" onClick={() => void refetchDocumentSettings()}>
-                      Tentar novamente
+                      {t('employeeCreate.documents.retry')}
                     </Button>
                   </div>
                 )}
-                {!isLoadingDocumentSettings && !hasDocumentSettingsError && missingRequiredDocuments.length > 0 && (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    Anexe todos os documentos obrigatórios para poder criar o funcionário.
-                  </p>
-                )}
-                {requiredDocuments.length > 0 && (
-                  <section className="space-y-3" aria-labelledby="required-documents-heading">
-                    <div>
-                      <h4 id="required-documents-heading" className="text-sm font-semibold">Documentos obrigatórios</h4>
-                      <p className="text-xs text-muted-foreground">Todos os documentos abaixo devem ser anexados para registar o funcionário.</p>
+
+                {/* Tabela / Lista alinhada: Input de documento à Esquerda | Exigência | Tipo à Direita | Ações */}
+                <div className="rounded-xl border border-border overflow-hidden bg-card">
+                  <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_124px_225px_76px] items-center gap-3 border-b border-border bg-muted/40 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span>{t('employeeCreate.documents.colFileInput', { defaultValue: 'Ficheiro / Documento' })}</span>
+                    <span className="text-center">{t('employeeCreate.documents.colRequirement', { defaultValue: 'Exigência' })}</span>
+                    <span>{t('employeeCreate.documents.colDocumentType', { defaultValue: 'Tipo de Documento' })}</span>
+                    <span className="text-right">{t('common.actions')}</span>
+                  </div>
+
+                  {documentRows.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-8 px-4 text-center text-sm text-muted-foreground">
+                      <FileText className="h-8 w-8 mb-2 opacity-40" />
+                      <p>{t('employeeCreate.documents.noRowsYet', { defaultValue: 'Nenhum documento na lista. Adicione um abaixo.' })}</p>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {requiredDocuments.map((requirement) => {
-                        const uploaded = documents.find((document) => document.document_type === requirement.type)
+                  ) : (
+                    <div className="divide-y divide-border/70">
+                      {documentRows.map((row) => {
+                        const hasType = row.document_type.trim() !== ''
+                        const isImg = row.file?.type.startsWith('image/') ?? false
+                        const isPdf = row.file?.type === 'application/pdf'
+                        const fileInputId = `emp-create-doc-${row.id}`
+
                         return (
-                          <label key={requirement.type} className="flex min-w-0 flex-col gap-2 border border-border p-3">
-                            <span className="text-sm font-medium">{requirement.label} <span className="text-destructive">*</span></span>
-                            <input
-                              type="file"
-                              accept=".pdf,image/jpeg,image/png,image/webp,.doc,.docx"
-                              onChange={(event) => handleRequiredDocumentChange(requirement, event.target.files?.[0])}
-                              className="w-full text-xs file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-xs file:font-medium"
-                              aria-label={`Anexar ${requirement.label}`}
-                            />
-                            <span className={`truncate text-xs ${uploaded ? 'text-success' : 'text-muted-foreground'}`}>
-                              {uploaded ? `Anexado: ${uploaded.file.name}` : 'Ainda não anexado'}
-                            </span>
-                          </label>
+                          <div
+                            key={row.id}
+                            className={`grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_124px_225px_76px] items-center gap-3 px-4 py-3 transition-colors ${
+                              row.file
+                                ? 'bg-emerald-500/[0.03]'
+                                : row.isRequired
+                                  ? 'bg-amber-500/[0.02]'
+                                  : 'hover:bg-muted/20'
+                            }`}
+                          >
+                            {/* Coluna 1 (Esquerda): Controlo de Upload Limpo + Nome/Estado */}
+                            <div className="flex items-center gap-3 min-w-0">
+                              {/* Miniatura / Ícone */}
+                              {row.previewUrl && isImg ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewDoc(row)}
+                                  title={t('employeeCreate.documents.zoomTitle')}
+                                  className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-muted hover:opacity-85 transition-opacity"
+                                >
+                                  <img src={row.previewUrl} alt={row.name} className="h-full w-full object-cover" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={!row.previewUrl}
+                                  onClick={() => row.previewUrl && setPreviewDoc(row)}
+                                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                                    row.file
+                                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                      : 'border-border bg-muted/40 text-muted-foreground'
+                                  } ${row.previewUrl ? 'cursor-pointer hover:bg-primary/10' : 'cursor-default'}`}
+                                >
+                                  {isPdf ? (
+                                    <FileText className="h-5 w-5 text-red-500" />
+                                  ) : row.file ? (
+                                    <CheckCircle2 className="h-5 w-5" />
+                                  ) : (
+                                    <FileCheck className="h-5 w-5" />
+                                  )}
+                                </button>
+                              )}
+
+                              {/* Input Box integrado */}
+                              <div className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border border-input bg-background px-3 py-2 shadow-2xs">
+                                <div className="min-w-0 flex-1">
+                                  <input
+                                    type="text"
+                                    value={row.name}
+                                    onChange={(e) => handleUpdateDocumentMeta(row.id, 'name', e.target.value)}
+                                    placeholder={t('employeeCreate.documents.namePlaceholder')}
+                                    className="w-full min-w-0 bg-transparent text-xs font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none truncate"
+                                  />
+                                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                    {row.file ? (
+                                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                        {row.file.name} · {formatFileSize(row.file.size)}
+                                      </span>
+                                    ) : !hasType ? (
+                                      <span className="text-amber-600 dark:text-amber-400">
+                                        {t('employeeCreate.documents.selectTypeFirst')}
+                                      </span>
+                                    ) : (
+                                      <span>{t('employeeCreate.documents.notAttached')}</span>
+                                    )}
+                                  </p>
+                                </div>
+
+                                <input
+                                  id={fileInputId}
+                                  type="file"
+                                  disabled={!hasType}
+                                  accept=".pdf,image/jpeg,image/png,image/webp,.doc,.docx"
+                                  onChange={(e) => handleRowFileChange(row.id, e.target.files?.[0])}
+                                  aria-label={t('employeeCreate.documents.attachAria', { label: row.name || row.document_type || 'documento' })}
+                                  className="sr-only"
+                                />
+                                <label
+                                  htmlFor={hasType ? fileInputId : undefined}
+                                  className={`shrink-0 inline-flex h-9 min-w-[132px] items-center justify-center gap-2 rounded-md px-4 text-xs font-semibold transition-all ${
+                                    !hasType
+                                      ? 'cursor-not-allowed bg-muted text-muted-foreground/60 border border-border/60'
+                                      : row.file
+                                        ? 'cursor-pointer border border-border bg-secondary text-foreground hover:bg-secondary/80'
+                                        : 'cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs ring-1 ring-primary/20'
+                                  }`}
+                                >
+                                  <Upload className="h-3.5 w-3.5" />
+                                  {row.file
+                                    ? t('employeeCreate.documents.replaceFile', { defaultValue: 'Alterar' })
+                                    : t('employeeCreate.documents.uploadButton', { defaultValue: 'Carregar' })}
+                                </label>
+                              </div>
+                            </div>
+
+                            {/* Coluna 2: Badge Alinhado de Obrigatoriedade (bilateral em qualquer linha) */}
+                            <div className="flex items-center md:justify-center">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleRowRequired(row.id)}
+                                title={t('employeeCreate.documents.toggleRequiredHint', {
+                                  defaultValue: 'Clique para alternar entre Obrigatório e Opcional',
+                                })}
+                                className={`inline-flex h-7 w-[110px] items-center justify-center gap-1 rounded-md border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                                  row.isRequired
+                                    ? 'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15'
+                                    : 'border-border bg-muted/60 text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                                }`}
+                              >
+                                {row.isRequired
+                                  ? t('settingsPage.documentMandatory', { defaultValue: 'Obrigatório' })
+                                  : t('settingsPage.documentOptional', { defaultValue: 'Opcional' })}
+                              </button>
+                            </div>
+
+                            {/* Coluna 3 (Direita): Select de Tipo de Documento */}
+                            <div className="w-full">
+                              <Select
+                                value={row.document_type || '__unset'}
+                                onValueChange={(val) =>
+                                  handleUpdateDocumentMeta(row.id, 'document_type', val === '__unset' ? '' : val)
+                                }
+                              >
+                                <SelectTrigger className={`h-11 w-full text-xs ${!hasType ? 'border-amber-500/60 ring-1 ring-amber-500/20' : ''}`}>
+                                  <SelectValue placeholder={t('employeeCreate.documents.selectTypePlaceholder')} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__unset" disabled>
+                                    {t('employeeCreate.documents.selectTypePlaceholder')}
+                                  </SelectItem>
+                                  {documentTypeOptions.map((option) => (
+                                    <SelectItem key={option.type} value={option.type}>
+                                      {option.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+
+                            {/* Coluna Ações */}
+                            <div className="flex items-center justify-end gap-1">
+                              {row.previewUrl ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  onClick={() => setPreviewDoc(row)}
+                                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                  title={t('employeeCreate.documents.previewTitle')}
+                                >
+                                  <Eye className="h-4 w-4" />
+                                </Button>
+                              ) : (
+                                <span className="w-8" />
+                              )}
+
+                              {(!row.isConfigured || row.file !== null) ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  onClick={() => handleRemoveDocument(row.id)}
+                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                  title={t('employeeCreate.documents.deleteTitle')}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              ) : (
+                                <span className="w-8" />
+                              )}
+                            </div>
+                          </div>
                         )
                       })}
                     </div>
-                  </section>
-                )}
+                  )}
 
-                {/* Drag & Drop Upload Zone */}
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center border-2 border-dashed border-border/80 hover:border-primary/60 rounded-xl p-6 text-center cursor-pointer transition-colors bg-muted/20 hover:bg-muted/40"
-                >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary mb-3">
-                    <Upload className="h-6 w-6" />
+                  {/* Rodapé da tabela: Adicionar nova linha + Carregar múltiplos */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="button" variant="secondary" size="sm" onClick={handleAddEmptyDocumentRow}>
+                        <Plus className="mr-1.5 h-3.5 w-3.5" />
+                        {t('employeeCreate.documents.addDocumentRow')}
+                      </Button>
+                      <input
+                        type="file"
+                        ref={fileInputRef}
+                        multiple
+                        accept=".pdf,image/jpeg,image/png,image/webp,.doc,.docx"
+                        onChange={(e) => handleFilesAdded(e.target.files)}
+                        className="hidden"
+                      />
+                      <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                        <Upload className="mr-1.5 h-3.5 w-3.5" />
+                        {t('employeeCreate.documents.chooseFiles')}
+                      </Button>
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                      PDF, JPG, PNG, WebP, DOCX (máx. 10 MB)
+                    </span>
                   </div>
-                  <p className="text-sm font-medium text-foreground">
-                    Clique aqui para carregar ou arraste os ficheiros
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Suporta ficheiros PDF, JPG, PNG, WebP e DOCX (até 10MB cada)
-                  </p>
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    multiple
-                    accept=".pdf,image/jpeg,image/png,image/webp,.doc,.docx"
-                    onChange={(e) => handleFilesAdded(e.target.files)}
-                    className="hidden"
-                  />
-                  <Button type="button" variant="secondary" size="sm" className="mt-3">
-                    <Plus className="mr-1.5 h-3.5 w-3.5" /> Escolher Ficheiros
-                  </Button>
                 </div>
 
-                {/* Uploaded Documents List */}
-                {documents.length > 0 && (
-                  <div className="space-y-3 pt-2">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Ficheiros a anexar ({documents.length}) — clique em pré-visualizar ou eliminar para substituir
-                    </h4>
-
-                    <div className="space-y-2.5">
-                      {documents.map((doc) => (
-                        <div
-                          key={doc.id}
-                          className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3 rounded-lg border border-border bg-card shadow-xs transition-all hover:border-border/80"
-                        >
-                          {/* File Icon / Preview & Title */}
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            {doc.previewUrl && doc.file.type.startsWith('image/') ? (
-                              <img
-                                src={doc.previewUrl}
-                                alt={doc.name}
-                                className="h-10 w-10 shrink-0 rounded object-cover border border-border cursor-pointer hover:opacity-80"
-                                onClick={() => setPreviewDoc(doc)}
-                                title="Clique para ampliar"
-                              />
-                            ) : (
-                              <div
-                                className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-primary/10 text-primary cursor-pointer hover:bg-primary/20"
-                                onClick={() => setPreviewDoc(doc)}
-                                title="Clique para pré-visualizar"
-                              >
-                                {doc.file.type === 'application/pdf' ? (
-                                  <FileText className="h-5 w-5 text-red-500" />
-                                ) : (
-                                  <FileCheck className="h-5 w-5 text-primary" />
-                                )}
-                              </div>
-                            )}
-
-                            <div className="space-y-1 min-w-0 flex-1">
-                              <Input
-                                value={doc.name}
-                                onChange={(e) =>
-                                  handleUpdateDocumentMeta(doc.id, 'name', e.target.value)
-                                }
-                                placeholder="Nome do documento"
-                                className="h-8 text-xs font-medium"
-                              />
-                              <div className="flex items-center gap-2 text-[11px] text-muted-foreground truncate">
-                                <span>{doc.file.name}</span>
-                                <span>•</span>
-                                <span className="font-mono">{formatFileSize(doc.file.size)}</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Document Type Select, Preview & Delete Buttons */}
-                          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0 justify-end">
-                            <Select
-                              value={doc.document_type}
-                              onValueChange={(val) =>
-                                handleUpdateDocumentMeta(doc.id, 'document_type', val)
-                              }
-                            >
-                              <SelectTrigger className="h-8 text-xs w-[160px]">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {documentTypeOptions.map((option) => (
-                                  <SelectItem key={option.type} value={option.type}>{option.label}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-
-                            {/* Preview Button */}
-                            {doc.previewUrl && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon-sm"
-                                onClick={() => setPreviewDoc(doc)}
-                                className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                                title="Pré-visualizar documento"
-                              >
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                            )}
-
-                            {/* Delete Button to allow replacing with another file */}
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => handleRemoveDocument(doc.id)}
-                              className="text-muted-foreground hover:text-destructive h-8 w-8"
-                              title="Eliminar este ficheiro para substituir por outro"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                {/* Barra compacta: Criar novo tipo de documento */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-xl border border-dashed border-border bg-muted/15 px-4 py-3">
+                  <span className="text-xs font-medium text-muted-foreground shrink-0">
+                    {t('employeeCreate.documents.addCustomTypeTitle')}:
+                  </span>
+                  <Input
+                    value={newDocumentTypeName}
+                    onChange={(e) => setNewDocumentTypeName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        handleAddCustomDocumentType()
+                      }
+                    }}
+                    placeholder={t('settingsPage.customDocumentPlaceholder')}
+                    aria-label={t('settingsPage.customDocumentAriaLabel')}
+                    className="h-8 text-xs flex-1 bg-background"
+                  />
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground shrink-0 cursor-pointer">
+                    <Checkbox
+                      checked={newDocumentRequired}
+                      onCheckedChange={(checked) => setNewDocumentRequired(checked === true)}
+                    />
+                    <span>{t('settingsPage.documentMandatory')}</span>
+                  </label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddCustomDocumentType}
+                    disabled={!newDocumentTypeName.trim()}
+                    className="h-8 shrink-0"
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    {t('settingsPage.add')}
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           </TabsContent>
@@ -1349,32 +1682,32 @@ export function EmployeeCreatePage() {
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl border border-border bg-card shadow-sm mt-8">
           <div className="text-xs text-muted-foreground">
             {activeTab === 'dados-basicos' ? (
-              <span>Passo 1 de 2: Dados Básicos</span>
+              <span>{t('employeeCreate.footer.step1')}</span>
             ) : (
-              <span>Passo 2 de 2: Contrato e Documentos ({documents.length} anexo{documents.length !== 1 ? 's' : ''})</span>
+              <span>{t('employeeCreate.footer.step2', { count: documents.length })}</span>
             )}
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
             <Button type="button" variant="outline" asChild disabled={isSubmitting}>
-              <Link to="/employees">{t('common.cancel', { defaultValue: 'Cancelar' })}</Link>
+              <Link to="/employees">{t('common.cancel')}</Link>
             </Button>
 
             {activeTab === 'dados-basicos' ? (
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setActiveTab('contrato')}
+                onClick={() => switchTab('contrato')}
               >
-                Avançar para Contrato →
+                {t('employeeCreate.footer.nextStep')}
               </Button>
             ) : (
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setActiveTab('dados-basicos')}
+                onClick={() => switchTab('dados-basicos')}
               >
-                ← Voltar a Dados Básicos
+                {t('employeeCreate.footer.prevStep')}
               </Button>
             )}
 
@@ -1383,23 +1716,25 @@ export function EmployeeCreatePage() {
               type="submit"
               disabled={isCreateDisabled}
               title={hasDocumentSettingsError
-                ? 'Não foi possível carregar os documentos obrigatórios.'
+                ? t('employeeCreate.documents.loadErrorShort')
                 : isLoadingDocumentSettings
-                  ? 'A carregar os documentos obrigatórios.'
+                  ? t('employeeCreate.documents.loadingRequired')
                   : missingRequiredDocuments.length > 0
-                    ? `Faltam documentos obrigatórios: ${missingRequiredDocuments.map((document) => document.label).join(', ')}.`
+                    ? t('employeeCreate.validation.missingRequiredDocuments', {
+                        documents: missingRequiredDocuments.map((document) => document.label).join(', '),
+                      })
                     : undefined}
               className="min-w-[160px] shadow-sm bg-primary text-primary-foreground font-medium"
             >
               {isSubmitting ? (
                 <>
                   <div className="h-4 w-4 mr-2 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
-                  A guardar tudo...
+                  {t('employeeCreate.footer.saving')}
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="mr-2 h-4 w-4" />
-                  Guardar Funcionário
+                  {t('employeeCreate.footer.submit')}
                 </>
               )}
             </Button>
@@ -1413,16 +1748,16 @@ export function EmployeeCreatePage() {
           <DialogHeader>
             <div className="flex items-center justify-between pr-6">
               <DialogTitle className="truncate">
-                {previewDoc?.name || previewDoc?.file.name}
+                {previewDoc?.name || previewDoc?.file?.name}
               </DialogTitle>
             </div>
             <DialogDescription>
-              {previewDoc?.file.name} • {previewDoc && formatFileSize(previewDoc.file.size)}
+              {previewDoc?.file?.name} • {previewDoc?.file && formatFileSize(previewDoc.file.size)}
             </DialogDescription>
           </DialogHeader>
 
           <div className="py-2">
-            {previewDoc?.file.type.startsWith('image/') && previewDoc.previewUrl && (
+            {previewDoc?.file?.type.startsWith('image/') && previewDoc.previewUrl && (
               <div className="flex items-center justify-center rounded-lg bg-black/5 dark:bg-black/40 p-2 overflow-hidden max-h-[65vh]">
                 <img
                   src={previewDoc.previewUrl}
@@ -1432,7 +1767,7 @@ export function EmployeeCreatePage() {
               </div>
             )}
 
-            {previewDoc?.file.type === 'application/pdf' && previewDoc.previewUrl && (
+            {previewDoc?.file?.type === 'application/pdf' && previewDoc.previewUrl && (
               <div className="rounded-lg overflow-hidden border border-border h-[65vh] w-full bg-muted/20">
                 <iframe
                   src={previewDoc.previewUrl}
@@ -1442,12 +1777,14 @@ export function EmployeeCreatePage() {
               </div>
             )}
 
-            {!previewDoc?.file.type.startsWith('image/') && previewDoc?.file.type !== 'application/pdf' && (
+            {!previewDoc?.file?.type.startsWith('image/') && previewDoc?.file?.type !== 'application/pdf' && (
               <div className="flex flex-col items-center justify-center p-8 text-center bg-muted/20 rounded-lg">
                 <FileCheck className="h-16 w-16 text-primary mb-3" />
-                <p className="text-sm font-medium">{previewDoc?.file.name}</p>
+                <p className="text-sm font-medium">{previewDoc?.file?.name}</p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Documento pronto para envio ({previewDoc && formatFileSize(previewDoc.file.size)})
+                  {t('employeeCreate.preview.readyToUpload', {
+                    size: previewDoc?.file ? formatFileSize(previewDoc.file.size) : '',
+                  })}
                 </p>
               </div>
             )}
@@ -1463,7 +1800,7 @@ export function EmployeeCreatePage() {
               }}
             >
               <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-              Eliminar para substituir
+              {t('employeeCreate.preview.deleteToReplace')}
             </Button>
 
             <div className="flex items-center gap-2">
@@ -1476,7 +1813,7 @@ export function EmployeeCreatePage() {
                 >
                   <a href={previewDoc.previewUrl} target="_blank" rel="noreferrer">
                     <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                    Abrir em nova aba
+                    {t('employeeCreate.preview.openInNewTab')}
                   </a>
                 </Button>
               )}
@@ -1486,7 +1823,7 @@ export function EmployeeCreatePage() {
                 size="sm"
                 onClick={() => setPreviewDoc(null)}
               >
-                Fechar
+                {t('employeeCreate.preview.close')}
               </Button>
             </div>
           </DialogFooter>
@@ -1500,24 +1837,18 @@ function normalizeDocumentRequirements(value: unknown): DocumentRequirement[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item) => {
     if (typeof item === 'string') {
-      return [{ type: item, label: REQUIRED_DOCUMENT_LABELS[item] ?? item }]
+      return [{ type: item, label: ANGOLA_DOCUMENT_LABELS[item] ?? item, required: true }]
     }
     if (item && typeof item === 'object' && 'type' in item && 'label' in item) {
-      const requirement = item as { type: unknown; label: unknown }
+      const requirement = item as { type: unknown; label: unknown; required?: unknown }
       if (typeof requirement.type === 'string' && typeof requirement.label === 'string') {
-        return [{ type: requirement.type, label: requirement.label }]
+        return [{
+          type: requirement.type,
+          label: requirement.label,
+          required: typeof requirement.required === 'boolean' ? requirement.required : true,
+        }]
       }
     }
     return []
   })
-}
-
-const REQUIRED_DOCUMENT_LABELS: Record<string, string> = {
-  cv: 'Currículo (CV)',
-  criminal_record: 'Registo criminal',
-  term: 'Termo de responsabilidade',
-  contract: 'Contrato de trabalho',
-  medical: 'Atestado médico',
-  bank_proof: 'Comprovativo bancário',
-  id_card: 'Bilhete de identidade (BI)',
 }

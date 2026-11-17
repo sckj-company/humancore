@@ -10,6 +10,7 @@ use App\Models\EmployeeSchedule;
 use App\Models\Shift;
 use App\Models\Setting;
 use App\Services\Attendance\OvertimePayCalculator;
+use App\Services\Attendance\WorkedHoursCalculator;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,6 +29,9 @@ class AttendanceController extends BaseController
         $employee = Employee::find($employeeId);
         if (! $employee) {
             return $this->error('Funcionário não encontrado.', 422);
+        }
+        if (! $employee->isApproved()) {
+            return $this->error('Funcionário aguarda aprovação e verificação dos documentos.', 422);
         }
 
         $today = $validated['date'] ?? now()->toDateString();
@@ -55,10 +59,16 @@ class AttendanceController extends BaseController
 
         if ($record->clock_in && ! $record->clock_out) {
             $record->clock_out = now();
-            $record->total_worked = (int) Carbon::parse($record->clock_in)->diffInMinutes($record->clock_out);
+            $record->total_worked = $this->workedMinutes(
+                Carbon::parse($record->clock_in),
+                $record->clock_out,
+                $schedule?->shift,
+                $record->break_start ? Carbon::parse($record->break_start) : null,
+                $record->break_end ? Carbon::parse($record->break_end) : null,
+            );
             $record->overtime_minutes = $this->overtimeMinutes($today, $record->clock_out, $employee, $schedule?->shift);
             $record->overtime_amount = app(OvertimePayCalculator::class)->amount($employee, $record->overtime_minutes);
-            $record->status = $this->resolveStatus($record);
+            $record->status = $this->resolveStatus($record, $schedule?->shift);
             $record->save();
 
             return $this->success(new AttendanceResource($record->load('shift')), 'Saída registada.');
@@ -114,6 +124,9 @@ class AttendanceController extends BaseController
         }
 
         $employee = Employee::findOrFail($validated['employee_id']);
+        if (! $employee->isApproved()) {
+            return $this->error('Funcionário aguarda aprovação e verificação dos documentos.', 422);
+        }
         $schedule = $this->scheduleForDate($employee, $validated['date'], $validated['shift_id'] ?? null);
         $shiftId = $schedule?->shift_id;
         $existing = $this->recordForShift($employee->id, $validated['date'], $shiftId)->first();
@@ -168,17 +181,21 @@ class AttendanceController extends BaseController
     public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', AttendanceRecord::class);
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
 
         $records = AttendanceRecord::query()
             ->with(['employee', 'shift'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->string('date')->toString(), fn ($q, $d) => $q->where('date', $d))
             ->when($request->string('status')->toString(), fn ($q, $s) => $q->where('status', $s))
             ->when($request->string('search')->toString(), function ($q, $s) {
                 $q->whereHas('employee', function ($e) use ($s) {
-                    $e->where('first_name', 'like', "%{$s}%")
-                        ->orWhere('last_name', 'like', "%{$s}%")
-                        ->orWhere('employee_code', 'like', "%{$s}%");
+                    $e->where(function ($inner) use ($s) {
+                        $inner->where('first_name', 'like', "%{$s}%")
+                            ->orWhere('last_name', 'like', "%{$s}%")
+                            ->orWhere('employee_code', 'like', "%{$s}%");
+                    });
                 });
             })
             ->orderByDesc('date')
@@ -309,10 +326,10 @@ class AttendanceController extends BaseController
         return (int) $expected->diffInMinutes($actual);
     }
 
-    protected function resolveStatus(AttendanceRecord $record): string
+    protected function resolveStatus(AttendanceRecord $record, ?Shift $shift = null): string
     {
-        $dailyHours = (int) ($this->setting('hr.daily_hours') ?? 8);
-        $threshold = $dailyHours * 30;
+        $dailyHours = (float) ($shift?->work_hours ?: ($this->setting('hr.daily_hours') ?? 8));
+        $threshold = (int) round($dailyHours * 30);
 
         if (($record->total_worked ?? 0) < $threshold) {
             return 'half_day';
@@ -366,14 +383,14 @@ class AttendanceController extends BaseController
         return $outDateTime;
     }
 
-    private function workedMinutes(Carbon $clockIn, Carbon $clockOut, ?Shift $shift): int
-    {
-        $end = $clockOut->copy();
-        if ($end->lessThanOrEqualTo($clockIn) && ($shift?->is_night_shift || ($shift?->start_time && $shift->end_time <= $shift->start_time))) {
-            $end->addDay();
-        }
-
-        return max(0, (int) $clockIn->diffInMinutes($end));
+    private function workedMinutes(
+        Carbon $clockIn,
+        Carbon $clockOut,
+        ?Shift $shift,
+        ?Carbon $breakStart = null,
+        ?Carbon $breakEnd = null,
+    ): int {
+        return app(WorkedHoursCalculator::class)->workedMinutes($clockIn, $clockOut, $shift, $breakStart, $breakEnd);
     }
 
     private function recordForShift(int $employeeId, string $date, ?int $shiftId)

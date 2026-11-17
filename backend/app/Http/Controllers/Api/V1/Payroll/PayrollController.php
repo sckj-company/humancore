@@ -30,6 +30,26 @@ class PayrollController extends BaseController
             ->withCount('records')
             ->withSum('records', 'gross_salary')
             ->withSum('records', 'net_salary')
+            ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', '%'.trim((string) $request->input('search')).'%'))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
+            ->when($request->filled('period_type'), fn ($q) => $q->where('period_type', $request->string('period_type')))
+            ->when($request->filled('year'), function ($q) use ($request): void {
+                $year = $request->integer('year');
+                if ($year >= 2000 && $year <= 2100) {
+                    $q->whereDate('period_start', '>=', "{$year}-01-01")
+                        ->whereDate('period_start', '<=', "{$year}-12-31");
+                }
+            })
+            ->when($request->filled('month'), function ($q) use ($request): void {
+                $month = trim((string) $request->input('month'));
+                if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+                    $start = Carbon::createFromFormat('Y-m', $month)->startOfMonth()->toDateString();
+                    $end = Carbon::createFromFormat('Y-m', $month)->endOfMonth()->toDateString();
+                    $q->whereDate('period_start', '<=', $end)->whereDate('period_end', '>=', $start);
+                }
+            })
+            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('period_end', '>=', $request->date('date_from')))
+            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('period_start', '<=', $request->date('date_to')))
             ->orderByDesc('period_start')
             ->paginate($request->integer('per_page', 15));
 
@@ -52,13 +72,19 @@ class PayrollController extends BaseController
         return $this->success(new PayrollPeriodResource($period), 'Período criado com sucesso.', 201);
     }
 
-    public function show(PayrollPeriod $period): JsonResponse
+    public function show(Request $request, PayrollPeriod $period): JsonResponse
     {
         $this->authorize('view', $period);
 
+        $allowedDeptIds = $request->user()?->allowedDepartmentIds();
+
         $period->load([
-            'records.employee',
-            'records.items',
+            'records' => function ($query) use ($allowedDeptIds) {
+                if ($allowedDeptIds !== null) {
+                    $query->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds));
+                }
+                $query->with(['employee.department', 'contract', 'items']);
+            },
             'events.actor:id,name',
             'processedBy:id,name',
             'approvedBy:id,name',
@@ -138,6 +164,28 @@ class PayrollController extends BaseController
             'records.*.extra_items.*.amount' => ['required', 'numeric', 'min:0'],
         ]);
 
+        $user = $request->user();
+        foreach ($data['records'] as $entry) {
+            $hasAttendanceEdit = array_key_exists('work_days', $entry)
+                || array_key_exists('absent_days', $entry)
+                || array_key_exists('overtime_hours', $entry)
+                || array_key_exists('late_minutes', $entry);
+            if ($hasAttendanceEdit && ! $user->hasFieldPermission('payroll', 'attendance_metrics', 'edit')) {
+                return $this->error('Sem permissão para alterar dias trabalhados, faltas, horas extras ou atrasos na folha.', 403);
+            }
+
+            $hasAllowancesEdit = ! empty($entry['components'])
+                || collect($entry['extra_items'] ?? [])->contains(fn ($item) => ($item['type'] ?? '') === 'earning');
+            if ($hasAllowancesEdit && ! $user->hasFieldPermission('payroll', 'allowances', 'edit')) {
+                return $this->error('Sem permissão para alterar subsídios e abonos na folha.', 403);
+            }
+
+            $hasDeductionsEdit = collect($entry['extra_items'] ?? [])->contains(fn ($item) => ($item['type'] ?? '') === 'deduction');
+            if ($hasDeductionsEdit && ! $user->hasFieldPermission('payroll', 'deductions', 'edit')) {
+                return $this->error('Sem permissão para alterar descontos na folha.', 403);
+            }
+        }
+
         try {
             $result = $engine->recalculatePeriodRecords($period, $data['records']);
         } catch (\Throwable $e) {
@@ -176,17 +224,25 @@ class PayrollController extends BaseController
         ]);
     }
 
-    public function processableEmployees(PayrollPeriod $period): JsonResponse
+    public function processableEmployees(Request $request, PayrollPeriod $period): JsonResponse
     {
         $this->authorize('process', $period);
+
+        $user = $request->user();
+        $allowedDeptIds = $user?->allowedDepartmentIds();
+        $canViewSalary = ! $user
+            || $user->hasFieldPermission('payroll', 'base_salary', 'view')
+            || $user->hasFieldPermission('employee', 'salary', 'view');
 
         $employees = Employee::query()
             ->where('tenant_id', $period->tenant_id)
             ->where('status', 'active')
+            ->where('approval_status', 'approved')
+            ->when($allowedDeptIds !== null, fn ($q) => $q->whereIn('department_id', $allowedDeptIds))
             ->with('activeContract')
             ->orderBy('first_name')
             ->get()
-            ->map(function (Employee $employee) {
+            ->map(function (Employee $employee) use ($canViewSalary) {
                 $contract = $employee->activeContract;
                 $isExpired = $contract?->end_date !== null
                     && $contract->end_date->lt(today());
@@ -196,7 +252,7 @@ class PayrollController extends BaseController
                     'employee_code' => $employee->employee_code,
                     'full_name' => $employee->full_name,
                     'position' => $employee->position?->title,
-                    'base_salary' => $contract?->base_salary,
+                    'base_salary' => $canViewSalary ? $contract?->base_salary : null,
                     'contract_end_date' => $contract?->end_date?->format('Y-m-d'),
                     'is_contract_expired' => $isExpired,
                     'eligible' => ! $isExpired,
@@ -367,9 +423,9 @@ class PayrollController extends BaseController
                     $record->update(['status' => 'paid', 'paid_at' => $paidAt]);
                 }
 
-                $deductionAmounts = $records
-                    ->flatMap(fn ($record) => $record->items)
-                    ->filter(fn (PayrollRecordItem $item) => $item->deduction_id !== null)
+                $periodMonth = Carbon::parse($period->period_start)->format('Y-m');
+                $deductionItems = $records->flatMap(fn ($record) => $record->items->filter(fn (PayrollRecordItem $item) => $item->deduction_id !== null));
+                $deductionAmounts = $deductionItems
                     ->groupBy('deduction_id')
                     ->map(fn ($items) => $items->sum(fn (PayrollRecordItem $item) => abs((float) $item->amount)));
 
@@ -379,9 +435,44 @@ class PayrollController extends BaseController
                         continue;
                     }
 
+                    $relatedRecordIds = $deductionItems
+                        ->where('deduction_id', $deductionId)
+                        ->pluck('payroll_record_id')
+                        ->unique()
+                        ->values();
+
+                    $installmentIds = $deductionItems
+                        ->where('deduction_id', $deductionId)
+                        ->pluck('deduction_installment_id')
+                        ->filter()
+                        ->unique()
+                        ->values();
+
+                    $installmentQuery = \App\Models\DeductionInstallment::query()
+                        ->where('deduction_id', $deductionId)
+                        ->where('status', 'pending');
+
+                    if ($installmentIds->isNotEmpty()) {
+                        $installmentQuery->where(function ($q) use ($installmentIds, $periodMonth): void {
+                            $q->whereIn('id', $installmentIds)
+                                ->orWhere('reference_month', $periodMonth);
+                        });
+                    } else {
+                        $installmentQuery->where('reference_month', $periodMonth);
+                    }
+
+                    $installmentQuery->update([
+                        'status' => 'paid',
+                        'payroll_period_id' => $period->id,
+                        'payroll_record_id' => $relatedRecordIds->first(),
+                        'paid_at' => $paidAt,
+                    ]);
+
                     $paidAmount = round((float) $deduction->paid_amount + $amount, 2);
                     $updates = ['paid_amount' => $paidAmount];
-                    $isComplete = ($deduction->total_amount !== null && $paidAmount >= (float) $deduction->total_amount)
+                    $hasRemainingInstallments = $deduction->installments()->where('status', 'pending')->exists();
+                    $isComplete = (! $hasRemainingInstallments && $deduction->installments()->exists())
+                        || ($deduction->total_amount !== null && $paidAmount >= (float) $deduction->total_amount)
                         || (! $deduction->is_recurring && $deduction->total_amount === null);
 
                     if ($isComplete && $deduction->status !== 'cancelled') {
@@ -411,11 +502,38 @@ class PayrollController extends BaseController
         return $this->success($events);
     }
 
-    public function records(PayrollPeriod $period): JsonResponse
+    public function records(Request $request, PayrollPeriod $period): JsonResponse
     {
         $this->authorize('viewAny', PayrollRecord::class);
 
-        $records = $period->records()->with(['employee', 'contract', 'items'])->get();
+        $allowedDeptIds = $request->user()?->allowedDepartmentIds();
+
+        $records = $period->records()
+            ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
+            ->when($request->filled('search'), function ($q) use ($request): void {
+                $term = trim((string) $request->input('search'));
+                $q->whereHas('employee', function ($eq) use ($term): void {
+                    $eq->where(function ($inner) use ($term): void {
+                        $inner->where('first_name', 'like', "%{$term}%")
+                            ->orWhere('last_name', 'like', "%{$term}%")
+                            ->orWhere('employee_code', 'like', "%{$term}%");
+                    });
+                });
+            })
+            ->when($request->filled('department_id'), fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->where('department_id', $request->integer('department_id'))))
+            ->when($request->filled('contract_type'), fn ($q) => $q->whereHas('contract', fn ($cq) => $cq->where('contract_type', $request->string('contract_type'))))
+            ->when($request->filled('status'), function ($q) use ($request): void {
+                $status = (string) $request->string('status');
+                if ($status === 'outdated') {
+                    $q->where('is_outdated', true);
+                } elseif ($status === 'with_errors') {
+                    $q->whereNotNull('validation_errors');
+                } else {
+                    $q->where('status', $status);
+                }
+            })
+            ->with(['employee.department', 'contract', 'items'])
+            ->get();
 
         return $this->success(PayrollRecordResource::collection($records));
     }

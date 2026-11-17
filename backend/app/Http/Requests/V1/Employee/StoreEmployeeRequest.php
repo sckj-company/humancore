@@ -18,17 +18,17 @@ class StoreEmployeeRequest extends FormRequest
     {
         return [
             'first_name' => ['required', 'string', 'max:150'],
-            'last_name' => ['required', 'string', 'max:150'],
+            'last_name' => ['nullable', 'string', 'max:150'],
             'employee_code' => ['nullable', 'string', 'max:50'],
             'email' => [
-                'required',
+                'nullable',
                 'email',
                 'max:255',
                 Rule::unique('employees', 'email')
                     ->where('tenant_id', tenant_id())
                     ->whereNull('deleted_at'),
             ],
-            'phone' => ['nullable', 'string', 'max:50'],
+            'phone' => ['nullable', 'required_without:alternative_phone', 'string', 'max:50'],
             'alternative_phone' => ['nullable', 'string', 'max:50'],
             'birth_date' => ['nullable', 'date', 'before:today'],
             'gender' => ['nullable', Rule::in(['male', 'female', 'other'])],
@@ -71,6 +71,10 @@ class StoreEmployeeRequest extends FormRequest
             'document_names.*' => ['nullable', 'string', 'max:255'],
             'document_types' => ['nullable', 'array'],
             'document_types.*' => ['nullable', 'string', 'max:50'],
+            'optional_document_types' => ['nullable', 'array'],
+            'optional_document_types.*' => ['nullable', 'string', 'max:50'],
+            'required_document_types' => ['nullable', 'array'],
+            'required_document_types.*' => ['nullable', 'string', 'max:50'],
         ];
     }
 
@@ -86,13 +90,22 @@ class StoreEmployeeRequest extends FormRequest
                 ->where('key', 'required')
                 ->first()?->value ?? [];
 
-            if (! is_array($requiredDocuments)) {
-                return;
-            }
+            $settingsRequiredTypes = is_array($requiredDocuments)
+                ? collect($requiredDocuments)
+                    ->filter(fn ($document) => is_array($document) ? (bool) ($document['required'] ?? true) : true)
+                    ->map(fn ($document) => is_array($document) ? ($document['type'] ?? null) : $document)
+                    ->filter(fn ($type) => is_string($type) && $type !== '')
+                : collect();
 
-            $requiredTypes = collect($requiredDocuments)
-                ->map(fn ($document) => is_array($document) ? ($document['type'] ?? null) : $document)
-                ->filter(fn ($type) => is_string($type) && $type !== '')
+            $optionalOverrides = collect($this->input('optional_document_types', []))
+                ->filter(fn ($type) => is_string($type) && $type !== '');
+            $requiredOverrides = collect($this->input('required_document_types', []))
+                ->filter(fn ($type) => is_string($type) && $type !== '');
+
+            $requiredTypes = $settingsRequiredTypes
+                ->reject(fn (string $type) => $optionalOverrides->contains($type))
+                ->merge($requiredOverrides)
+                ->unique()
                 ->values();
 
             if ($requiredTypes->isEmpty()) {
@@ -121,8 +134,8 @@ class StoreEmployeeRequest extends FormRequest
     {
         return [
             'first_name.required' => 'O nome é obrigatório.',
-            'last_name.required' => 'O apelido é obrigatório.',
-            'email.required' => 'O email é obrigatório.',
+            'phone.required_without' => 'Pelo menos um número de telefone (principal ou alternativo) é obrigatório.',
+            'email.email' => 'Insira um email válido.',
             'email.unique' => 'Já existe um funcionário com este email.',
             'status.required' => 'O estado é obrigatório.',
             'contract_end_date.after_or_equal' => 'A data de término do contrato deve ser posterior ou igual à data de início.',

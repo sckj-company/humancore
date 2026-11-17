@@ -6,9 +6,11 @@ import {
   ArrowLeft, Mail, Phone, MapPin, Calendar, FileText, Briefcase, Trash2, Eye,
   Download, Plus, Upload, ExternalLink, FileCheck, AlertCircle, Building2, User,
   CreditCard, Clock, CheckCircle2, DollarSign, Loader2, Sun, Moon, UserCheck,
-  Activity, RotateCcw, ChevronRight, Save, BedDouble, PowerOff, Pencil, UploadCloud, X,
+  Activity, RotateCcw, ChevronRight, Save, BedDouble, PowerOff, Pencil, UploadCloud, X, FileWarning, FileDown, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { compressImageIfNeeded } from '@/lib/file-upload'
+import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { formatMinutesToHours } from '@/lib/format'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -23,13 +25,14 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { LoadingState, ErrorState } from '@/components/shared/page-header'
-import { useAuthStore, hasAnyRole, hasPermission } from '@/stores/auth-store'
+import { useAuthStore, hasAnyRole, hasFieldPermission, hasPermission } from '@/stores/auth-store'
 import { toast } from 'sonner'
 import type { Department, Employee, EmployeeContract, EmployeeDocument, AttendanceRecord, LeaveRequest, Paginated, Position } from '@/types'
 import { LeaveDocumentActions } from '@/features/leave/leave-document-actions'
 import { LeaveTypeCreateDialog } from '@/features/leave/leave-type-create-dialog'
 import { EmployeeEditDialog } from '@/features/employees/employee-edit-dialog'
 import { EmployeePayrollTab } from '@/features/employees/employee-payroll-tab'
+import { EmployeeEducationTab } from '@/features/employees/components/employee-education-tab'
 
 const statusColors: Record<string, string> = { active: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20', inactive: 'bg-muted text-muted-foreground border-border', on_leave: 'bg-blue-500/10 text-blue-600 border-blue-500/20', probation: 'bg-amber-500/10 text-amber-600 border-amber-500/20', suspended: 'bg-rose-500/10 text-rose-600 border-rose-500/20', terminated: 'bg-red-500/10 text-red-600 border-red-500/20' }
 const attendanceStatusColors: Record<string, string> = { present: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20', late: 'bg-amber-500/10 text-amber-600 border-amber-500/20', absent: 'bg-red-500/10 text-red-600 border-red-500/20', half_day: 'bg-blue-500/10 text-blue-600 border-blue-500/20', excused: 'bg-gray-500/10 text-gray-600 border-gray-500/20', justified: 'bg-gray-500/10 text-gray-600 border-gray-500/20', vacation: 'bg-sky-500/10 text-sky-600 border-sky-500/20', sick: 'bg-rose-500/10 text-rose-600 border-rose-500/20' }
@@ -87,22 +90,29 @@ export function EmployeeDetailPage() {
   const activeTab = searchParams.get('tab') || 'personal'
   const user = useAuthStore((s) => s.user)
   const currency = user?.tenant?.currency ?? 'AOA'
+  const canViewEmployeeSalary = hasFieldPermission(user, 'employee', 'salary', 'view')
+    || hasFieldPermission(user, 'contract', 'base_salary', 'view')
+  const canEditEmployeeSalary = hasFieldPermission(user, 'employee', 'salary', 'edit')
   const canManageLeaveTypes = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'manage_leave_types')
-  const canViewPayroll = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager'])
-    || hasPermission(user, 'view_any_payroll')
+  const canViewPayroll = canViewEmployeeSalary && (
+    hasPermission(user, 'view_any_payroll')
     || hasPermission(user, 'view_any_deduction')
     || hasPermission(user, 'create_deduction')
     || hasPermission(user, 'update_employee')
-  const canViewDeductions = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'view_any_deduction')
-  const canManageAllowances = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'update_employee')
-  const canManageDeductions = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'create_deduction')
-  const canCreateContracts = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'create_contract')
-  const canUpdateContracts = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'update_contract')
-  const canUpdateLeaves = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'update_leave')
+  )
+  const canViewDeductions = hasPermission(user, 'view_any_deduction')
+  const canManageAllowances = canEditEmployeeSalary && hasPermission(user, 'update_employee')
+  const canManageDeductions = hasPermission(user, 'create_deduction')
+  const canCreateContracts = hasPermission(user, 'create_contract')
+  const canUpdateContracts = hasPermission(user, 'update_contract')
+  const canUpdateLeaves = hasPermission(user, 'update_leave')
+  const canApproveEmployee = hasPermission(user, 'approve_employee') || hasPermission(user, 'update_employee')
+  const canVerifyDocuments = hasPermission(user, 'approve_document') || hasPermission(user, 'update_document') || canApproveEmployee
   const locale = i18n.language || 'pt-PT'
   const qc = useQueryClient()
 
   const [previewDoc, setPreviewDoc] = useState<EmployeeDocument | null>(null)
+  const [previewZoom, setPreviewZoom] = useState(1)
   const [downloadingId, setDownloadingId] = useState<number | null>(null)
   const [isUploadOpen, setIsUploadOpen] = useState(false)
   const [uploadFormData, setUploadFormData] = useState({ name: '', document_type: 'other', expiry_date: '', notes: '' })
@@ -140,6 +150,8 @@ export function EmployeeDetailPage() {
   const [manualAttForm, setManualAttForm] = useState({ date: new Date().toISOString().slice(0, 10), shift_id: '', clock_in: '', clock_out: '', status: 'present', deduct_from_salary: false, notes: '' })
   const [isLeaveOpen, setIsLeaveOpen] = useState(false)
   const [editingLeave, setEditingLeave] = useState<LeaveRequest | null>(null)
+  const [isDownloadingLeavePdf, setIsDownloadingLeavePdf] = useState(false)
+  const leavePdfPrompt = usePdfLanguagePrompt()
   const [isEmployeeEditOpen, setIsEmployeeEditOpen] = useState(false)
   const [attendanceShiftId, setAttendanceShiftId] = useState('')
   const [leaveForm, setLeaveForm] = useState({
@@ -152,11 +164,18 @@ export function EmployeeDetailPage() {
     end_date: new Date().toISOString().slice(0, 10),
     reason: '',
     status: 'approved',
-    justification_document: null as File | null,
     signed_document: null as File | null,
   })
   const [isShiftOpen, setIsShiftOpen] = useState(false)
-  const [shiftForm, setShiftForm] = useState({ shift_id: '', effective_from: new Date().toISOString().slice(0, 10), notes: '' })
+  const [shiftForm, setShiftForm] = useState({
+    shift_id: '',
+    period_mode: 'continuous' as 'continuous' | 'daily' | 'weekly' | 'monthly' | 'custom',
+    effective_from: new Date().toISOString().slice(0, 10),
+    effective_to: '',
+    month: new Date().toISOString().slice(0, 7),
+    replace_previous: true,
+    notes: '',
+  })
   const [isDeactivateContractOpen, setIsDeactivateContractOpen] = useState(false)
   const [deactivateContractForm, setDeactivateContractForm] = useState({ reason: '', end_date: new Date().toISOString().slice(0, 10) })
   const [isContractDialogOpen, setIsContractDialogOpen] = useState(false)
@@ -212,13 +231,14 @@ export function EmployeeDetailPage() {
 
   const attRecords = attendanceData?.data ?? []
   const attendanceByWeek = useMemo(() => {
-    const weeks = new Map<string, { start: string; records: AttendanceRecord[]; lateMinutes: number; overtimeMinutes: number }>()
+    const weeks = new Map<string, { start: string; records: AttendanceRecord[]; workedMinutes: number; lateMinutes: number; overtimeMinutes: number }>()
     for (const record of [...attRecords].sort((a, b) => b.date.localeCompare(a.date))) {
       const date = new Date(`${record.date}T00:00:00Z`)
       date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7))
       const weekStart = date.toISOString().slice(0, 10)
-      const week = weeks.get(weekStart) ?? { start: weekStart, records: [], lateMinutes: 0, overtimeMinutes: 0 }
+      const week = weeks.get(weekStart) ?? { start: weekStart, records: [], workedMinutes: 0, lateMinutes: 0, overtimeMinutes: 0 }
       week.records.push(record)
+      week.workedMinutes += record.total_worked ?? 0
       week.lateMinutes += record.late_minutes ?? 0
       week.overtimeMinutes += record.overtime_minutes ?? 0
       weeks.set(weekStart, week)
@@ -241,7 +261,36 @@ export function EmployeeDetailPage() {
   const isManualDateFuture = manualAttForm.date > todayStr
   const isManualDateClosed = !manualAttRecordId && !!(selectedManualRecord?.clock_in && selectedManualRecord?.clock_out)
 
-  const deleteDoc = useMutation({ mutationFn: (docId: number) => api.delete(`documents/${docId}`), onSuccess: () => { toast.success(t('employeeDetail.messages.documentDeleted')); setPreviewDoc(null); qc.invalidateQueries({ queryKey: ['employee-documents', id] }) }, onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.deleteError'))) })
+  const deleteDoc = useMutation({ mutationFn: (docId: number) => api.delete(`documents/${docId}`), onSuccess: () => { toast.success(t('employeeDetail.messages.documentDeleted')); setPreviewDoc(null); qc.invalidateQueries({ queryKey: ['employee-documents', id] }); qc.invalidateQueries({ queryKey: ['employees', id] }) }, onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.deleteError'))) })
+  const verifyDocMutation = useMutation({
+    mutationFn: ({ docId, is_verified }: { docId: number; is_verified: boolean }) =>
+      api.patch(`documents/${docId}/verify`, { is_verified }),
+    onSuccess: (_res, vars) => {
+      toast.success(
+        vars.is_verified
+          ? t('employeeDetail.messages.documentVerified', { defaultValue: 'Documento verificado e aprovado.' })
+          : t('employeeDetail.messages.documentUnverified', { defaultValue: 'Verificação do documento removida.' }),
+      )
+      qc.invalidateQueries({ queryKey: ['employee-documents', id] })
+      qc.invalidateQueries({ queryKey: ['employees', id] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.verifyError', { defaultValue: 'Não foi possível verificar o documento.' }))),
+  })
+  const approvalMutation = useMutation({
+    mutationFn: (approval_status: 'pending' | 'approved') =>
+      api.patch(`employees/${id}/approval`, { approval_status }),
+    onSuccess: (_res, approval_status) => {
+      toast.success(
+        approval_status === 'approved'
+          ? t('employeeDetail.messages.employeeApproved', { defaultValue: 'Funcionário aprovado e disponível para operações.' })
+          : t('employeeDetail.messages.employeeSetPending', { defaultValue: 'Funcionário movido para estado Pendente.' }),
+      )
+      qc.invalidateQueries({ queryKey: ['employees', id] })
+      qc.invalidateQueries({ queryKey: ['employees'] })
+      qc.invalidateQueries({ queryKey: ['hr-dashboard'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.approvalError', { defaultValue: 'Não foi possível alterar o estado de aprovação.' }))),
+  })
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (!uploadFile) throw new Error(t('employeeDetail.messages.selectFile'))
@@ -338,9 +387,9 @@ export function EmployeeDetailPage() {
     onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.deactivateError')))
   })
   const leaveMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (editingLeave) {
-        return api.put(`leaves/${editingLeave.id}`, {
+        const updated = await api.put(`leaves/${editingLeave.id}`, {
           leave_type_id: Number(leaveForm.leave_type_id),
           occurrence_type: leaveForm.occurrence_type,
           notice_type: leaveForm.notice_type,
@@ -350,6 +399,12 @@ export function EmployeeDetailPage() {
           end_date: leaveForm.end_date,
           reason: leaveForm.reason || null,
         })
+        if (leaveForm.signed_document) {
+          const signedFd = new FormData()
+          signedFd.append('document', await compressImageIfNeeded(leaveForm.signed_document))
+          await api.upload(`leave/${editingLeave.id}/documents/signed`, signedFd)
+        }
+        return updated
       }
 
       const fd = new FormData()
@@ -363,24 +418,104 @@ export function EmployeeDetailPage() {
       fd.append('end_date', leaveForm.end_date)
       if (leaveForm.reason) fd.append('reason', leaveForm.reason)
       fd.append('status', leaveForm.status)
-      if (leaveForm.justification_document) fd.append('justification_document', leaveForm.justification_document)
-      if (leaveForm.signed_document) fd.append('signed_document', leaveForm.signed_document)
+      if (leaveForm.signed_document) {
+        fd.append('signed_document', await compressImageIfNeeded(leaveForm.signed_document))
+      }
       return api.upload('leaves', fd)
     },
     onSuccess: () => {
       toast.success(t(editingLeave ? 'employeeDetail.messages.leaveUpdated' : 'employeeDetail.messages.leaveRecorded'))
       setIsLeaveOpen(false)
       setEditingLeave(null)
-      setLeaveForm({ leave_type_id: '', occurrence_type: 'absence', notice_type: 'anticipated', is_justified: false, deduct_from_salary: false, start_date: todayStr, end_date: todayStr, reason: '', status: 'approved', justification_document: null, signed_document: null })
+      setLeaveForm({ leave_type_id: '', occurrence_type: 'absence', notice_type: 'anticipated', is_justified: false, deduct_from_salary: false, start_date: todayStr, end_date: todayStr, reason: '', status: 'approved', signed_document: null })
       refetchLeaves()
       refetchBalance()
       qc.invalidateQueries({ queryKey: ['leave-requests'] })
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.recordError')))
   })
+  const handleDownloadLeaveReceiptPreview = () => {
+    leavePdfPrompt.requestPdf(async (lang: PdfLanguage) => {
+      setIsDownloadingLeavePdf(true)
+      try {
+        await api.downloadFilePost(
+          'leave/receipt-preview.pdf',
+          {
+            employee_id: Number(id),
+            leave_type_id: leaveForm.leave_type_id ? Number(leaveForm.leave_type_id) : null,
+            occurrence_type: leaveForm.occurrence_type,
+            notice_type: leaveForm.notice_type,
+            is_justified: leaveForm.is_justified,
+            deduct_from_salary: leaveForm.deduct_from_salary,
+            start_date: leaveForm.start_date,
+            end_date: leaveForm.end_date,
+            reason: leaveForm.reason || null,
+            status: editingLeave?.status ?? leaveForm.status,
+            lang,
+          },
+          `comprovativo-ausencia-${id}.pdf`,
+        )
+      } catch (e) {
+        toast.error(getApiErrorMessage(e, t('leave.receiptDownloadError', { defaultValue: 'Erro ao gerar comprovativo PDF.' })))
+      } finally {
+        setIsDownloadingLeavePdf(false)
+      }
+    })
+  }
+  const resolveShiftDates = () => {
+    if (shiftForm.period_mode === 'daily') {
+      return { effective_from: shiftForm.effective_from, effective_to: shiftForm.effective_from }
+    }
+    if (shiftForm.period_mode === 'weekly' && shiftForm.effective_from) {
+      const start = new Date(`${shiftForm.effective_from}T00:00:00`)
+      const end = new Date(start)
+      end.setDate(end.getDate() + 6)
+      return { effective_from: shiftForm.effective_from, effective_to: end.toISOString().slice(0, 10) }
+    }
+    if (shiftForm.period_mode === 'monthly' && /^\d{4}-\d{2}$/.test(shiftForm.month)) {
+      const [y, m] = shiftForm.month.split('-').map(Number)
+      const first = new Date(y, m - 1, 1)
+      const last = new Date(y, m, 0)
+      const pad = (n: number) => String(n).padStart(2, '0')
+      return {
+        effective_from: `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}`,
+        effective_to: `${last.getFullYear()}-${pad(last.getMonth() + 1)}-${pad(last.getDate())}`,
+      }
+    }
+    if (shiftForm.period_mode === 'custom') {
+      return { effective_from: shiftForm.effective_from, effective_to: shiftForm.effective_to || null }
+    }
+    return { effective_from: shiftForm.effective_from, effective_to: null }
+  }
+
   const shiftMutation = useMutation({
-    mutationFn: () => api.post('employee-schedules', { employee_id: Number(id), shift_id: Number(shiftForm.shift_id), effective_from: shiftForm.effective_from, notes: shiftForm.notes || undefined, is_active: true }),
-    onSuccess: () => { toast.success(t('employeeDetail.messages.shiftAssigned')); setIsShiftOpen(false); setShiftForm({ shift_id: '', effective_from: new Date().toISOString().slice(0, 10), notes: '' }); qc.invalidateQueries({ queryKey: ['employees', id] }); refetchSchedule() },
+    mutationFn: () => {
+      const { effective_from, effective_to } = resolveShiftDates()
+      return api.post('employee-schedules', {
+        employee_id: Number(id),
+        shift_id: Number(shiftForm.shift_id),
+        effective_from,
+        effective_to: effective_to ?? undefined,
+        replace_previous: shiftForm.replace_previous,
+        notes: shiftForm.notes || undefined,
+        is_active: true,
+      })
+    },
+    onSuccess: () => {
+      toast.success(t('employeeDetail.messages.shiftAssigned'))
+      setIsShiftOpen(false)
+      setShiftForm({
+        shift_id: '',
+        period_mode: 'continuous',
+        effective_from: new Date().toISOString().slice(0, 10),
+        effective_to: '',
+        month: new Date().toISOString().slice(0, 7),
+        replace_previous: true,
+        notes: '',
+      })
+      qc.invalidateQueries({ queryKey: ['employees', id] })
+      refetchSchedule()
+    },
     onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.assignShiftError')))
   })
 
@@ -453,7 +588,6 @@ export function EmployeeDetailPage() {
       end_date: leave.end_date,
       reason: leave.reason ?? '',
       status: leave.status === 'approved' ? 'approved' : 'pending',
-      justification_document: null,
       signed_document: null,
     } : {
       leave_type_id: '',
@@ -465,7 +599,6 @@ export function EmployeeDetailPage() {
       end_date: todayStr,
       reason: '',
       status: 'approved',
-      justification_document: null,
       signed_document: null,
     })
     setIsLeaveOpen(true)
@@ -549,6 +682,18 @@ export function EmployeeDetailPage() {
                   <h1 className="text-2xl font-bold tracking-tight text-foreground">{data.full_name}</h1>
                   <Badge variant="outline" className="font-mono text-xs">{data.employee_code}</Badge>
                   <Badge variant="outline" className={`font-medium ${statusColors[data.status] ?? ''}`}>{statusLabels[data.status] ?? data.status}</Badge>
+                  <Badge
+                    variant="outline"
+                    className={`font-medium ${
+                      data.approval_status === 'pending'
+                        ? 'bg-amber-500/15 text-amber-600 border-amber-500/30 dark:text-amber-400'
+                        : 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
+                    }`}
+                  >
+                    {data.approval_status === 'pending'
+                      ? t('employeesPage.approval.pending', { defaultValue: 'Pendente' })
+                      : t('employeesPage.approval.approved', { defaultValue: 'Aprovado' })}
+                  </Badge>
                   {activeShift && (
                     <Badge variant="outline" className="gap-1 font-medium" style={{ borderColor: activeShift.color ?? undefined, color: activeShift.color ?? undefined }}>
                       <Clock className="h-3 w-3" />{activeShift.name}
@@ -569,6 +714,31 @@ export function EmployeeDetailPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2 shrink-0 [&>button]:h-auto [&>button]:min-h-9 [&>button]:whitespace-normal [&>button]:text-center">
+              {canApproveEmployee && (
+                data.approval_status === 'pending' ? (
+                  <Button
+                    size="sm"
+                    variant="default"
+                    className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                    disabled={approvalMutation.isPending}
+                    onClick={() => approvalMutation.mutate('approved')}
+                  >
+                    {approvalMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                    {t('employeeDetail.text.approveEmployee', { defaultValue: 'Aprovar Funcionário' })}
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    disabled={approvalMutation.isPending}
+                    onClick={() => approvalMutation.mutate('pending')}
+                  >
+                    {approvalMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Clock className="h-3.5 w-3.5" />}
+                    {t('employeeDetail.text.setEmployeePending', { defaultValue: 'Mover para Pendente' })}
+                  </Button>
+                )
+              )}
               {hasPermission(user, 'update_employee') && (
                 <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setIsEmployeeEditOpen(true)}>
                   <Pencil className="h-3.5 w-3.5" />{t('employeeDetail.text.editEmployee')}
@@ -582,7 +752,7 @@ export function EmployeeDetailPage() {
                   setSearchParams({ tab: 'attendance' }, { replace: true })
                   if (!isClockedOut) toggleAttendance.mutate()
                 }}
-                disabled={toggleAttendance.isPending || isClockedOut}
+                disabled={toggleAttendance.isPending || isClockedOut || data.approval_status === 'pending'}
               >
                 {toggleAttendance.isPending ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -595,14 +765,49 @@ export function EmployeeDetailPage() {
                 )}
                 {isClockedIn ? t('employeeDetail.text.clockOutAction') : isClockedOut ? t('employeeDetail.text.workdayComplete') : t('employeeDetail.text.clockInAction')}
               </Button>
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setSearchParams({ tab: 'leaves' }, { replace: true }); setIsLeaveOpen(true) }}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                disabled={data.approval_status === 'pending'}
+                onClick={() => { setSearchParams({ tab: 'leaves' }, { replace: true }); setIsLeaveOpen(true) }}
+              >
                 <BedDouble className="h-3.5 w-3.5" />{t('employeeDetail.text.recordAbsence')}
               </Button>
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setSearchParams({ tab: 'shift' }, { replace: true }); setIsShiftOpen(true) }}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                disabled={data.approval_status === 'pending'}
+                onClick={() => { setSearchParams({ tab: 'shift' }, { replace: true }); setIsShiftOpen(true) }}
+              >
                 <RotateCcw className="h-3.5 w-3.5" />{t('employeeDetail.text.changeShift')}
               </Button>
             </div>
           </div>
+          {data.approval_status === 'pending' && (
+            <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  {t('employeeDetail.text.pendingApprovalBanner', {
+                    count: documents?.filter((doc) => !doc.is_verified).length ?? data.unverified_documents_count ?? 0,
+                    defaultValue: 'Este funcionário está PENDENTE. Verifique os documentos anexados no separador Documentos e aprove-o para liberar folha salarial, presenças e restantes operações.',
+                  })}
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0 bg-background"
+                onClick={() => setSearchParams({ tab: 'documents' }, { replace: true })}
+              >
+                <FileCheck className="mr-1.5 h-3.5 w-3.5" />
+                {t('employeeDetail.text.reviewDocuments', { defaultValue: 'Verificar Documentos' })}
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -615,13 +820,17 @@ export function EmployeeDetailPage() {
             <p className="text-sm font-semibold truncate text-foreground">{data.active_contract ? (contractTypeLabels[data.active_contract.contract_type] ?? data.active_contract.contract_type) : t('employeeDetail.text.noContract')}</p>
           </div>
         </Card>
-        <Card className="p-4 flex items-center gap-3">
-          <div className="rounded-lg bg-emerald-500/10 p-2.5 text-emerald-600"><DollarSign className="h-5 w-5" /></div>
-          <div className="min-w-0">
-            <p className="text-xs text-muted-foreground font-medium">{t('employeeDetail.text.basePay')}</p>
-            <p className="text-sm font-semibold truncate text-foreground">{data.active_contract ? formatCurrency(data.active_contract.base_salary) : '—'}</p>
-          </div>
-        </Card>
+        {canViewEmployeeSalary && (
+          <Card className="p-4 flex items-center gap-3">
+            <div className="rounded-lg bg-emerald-500/10 p-2.5 text-emerald-600"><DollarSign className="h-5 w-5" /></div>
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground font-medium">{t('employeeDetail.text.basePay')}</p>
+              <p className="text-sm font-semibold truncate text-foreground">
+                {data.active_contract && data.active_contract.base_salary != null ? formatCurrency(data.active_contract.base_salary) : '—'}
+              </p>
+            </div>
+          </Card>
+        )}
         <Card className="p-4 flex items-center gap-3">
           <div className="rounded-lg bg-blue-500/10 p-2.5 text-blue-600"><Building2 className="h-5 w-5" /></div>
           <div className="min-w-0">
@@ -652,6 +861,7 @@ export function EmployeeDetailPage() {
           <TabsTrigger value="attendance" className="h-auto min-h-8 whitespace-normal text-center gap-1.5 px-3 py-1.5 text-xs"><UserCheck className="h-3.5 w-3.5" />{t('employeeDetail.text.attendanceTab')}</TabsTrigger>
           <TabsTrigger value="leaves" className="h-auto min-h-8 whitespace-normal text-center gap-1.5 px-3 py-1.5 text-xs"><BedDouble className="h-3.5 w-3.5" />{t('employeeDetail.text.leavesTab')}</TabsTrigger>
           <TabsTrigger value="shift" className="h-auto min-h-8 whitespace-normal text-center gap-1.5 px-3 py-1.5 text-xs"><RotateCcw className="h-3.5 w-3.5" />{t('employeeDetail.text.shiftTab')}</TabsTrigger>
+          <TabsTrigger value="education" className="h-auto min-h-8 whitespace-normal text-center gap-1.5 px-3 py-1.5 text-xs"><FileWarning className="h-3.5 w-3.5" />{t('employeeDetail.text.educationTab', { defaultValue: 'Educação' })}</TabsTrigger>
           <TabsTrigger value="history" className="h-auto min-h-8 whitespace-normal text-center gap-1.5 px-3 py-1.5 text-xs"><Calendar className="h-3.5 w-3.5" />{t('employeeDetail.text.historyTab')}</TabsTrigger>
         </TabsList>
 
@@ -738,7 +948,9 @@ export function EmployeeDetailPage() {
                   <div className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                       <DF label={t('employeeDetail.text.contractType')} value={contractTypeLabels[data.active_contract.contract_type] ?? data.active_contract.contract_type} highlight />
-                      <DF label={t('employeeDetail.text.baseSalary')} value={formatCurrency(data.active_contract.base_salary)} highlight />
+                      {canViewEmployeeSalary && (
+                        <DF label={t('employeeDetail.text.baseSalary')} value={data.active_contract.base_salary != null ? formatCurrency(data.active_contract.base_salary) : '—'} highlight />
+                      )}
                       <DF label={t('employeeDetail.text.salaryFrequency')} value={salaryFrequencyLabels[data.active_contract.salary_frequency] ?? data.active_contract.salary_frequency} />
                       <DF label={t('employeeDetail.text.weeklyHours')} value={data.active_contract.work_hours_per_week ? t('employeeDetail.text.hoursPerWeek', { count: data.active_contract.work_hours_per_week }) : null} />
                       <DF label={t('employeeDetail.text.startDate')} value={formatDate(data.active_contract.start_date)} />
@@ -810,7 +1022,10 @@ export function EmployeeDetailPage() {
                   {contracts.map((contract) => (
                     <div key={contract.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
                       <div>
-                        <p className="font-medium">{contractTypeLabels[contract.contract_type] ?? contract.contract_type} · {formatCurrency(contract.base_salary)}</p>
+                        <p className="font-medium">
+                          {contractTypeLabels[contract.contract_type] ?? contract.contract_type}
+                          {canViewEmployeeSalary && contract.base_salary != null ? ` · ${formatCurrency(contract.base_salary)}` : ''}
+                        </p>
                         <p className="text-xs text-muted-foreground">
                           {formatDate(contract.start_date)} – {contract.end_date ? formatDate(contract.end_date) : t('employeeDetail.text.indefinite')}
                           {' · '}{contract.is_active ? t('common.active') : t('common.inactive')}
@@ -875,18 +1090,53 @@ export function EmployeeDetailPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <p className="text-sm font-semibold text-foreground truncate cursor-pointer hover:text-primary" title={doc.name} onClick={() => (isImg || isPd) && setPreviewDoc(doc)}>{doc.name}</p>
-                              <p className="text-xs text-muted-foreground truncate mt-0.5">{docTypeLabels[doc.document_type] ?? doc.document_type}</p>
+                              <p className="text-xs text-muted-foreground truncate mt-0.5">{t(`settingsPage.documentTypes.${doc.document_type}`, { defaultValue: docTypeLabels[doc.document_type] ?? doc.document_type })}</p>
                               <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-muted-foreground">
                                 {doc.size_label && <span>{doc.size_label}</span>}
                                 {doc.created_at && (<><span>·</span><span>{formatDate(doc.created_at)}</span></>)}
                               </div>
                             </div>
                           </div>
-                          {(doc.is_expired || doc.is_expiring) && (<div className="mt-2.5">{doc.is_expired ? (<Badge variant="destructive" className="text-[10px] py-0 px-2 gap-1"><AlertCircle className="h-3 w-3" />{t('employeeDetail.text.expiredOn', { date: formatDate(doc.expiry_date) })}</Badge>) : (<Badge variant="secondary" className="bg-amber-500/15 text-amber-600 text-[10px] py-0 px-2 gap-1"><Clock className="h-3 w-3" />{t('employeeDetail.text.expiresOn', { date: formatDate(doc.expiry_date) })}</Badge>)}</div>)}
+                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant={doc.is_verified ? 'outline' : 'secondary'}
+                              className={`text-[10px] py-0 px-2 gap-1 ${
+                                doc.is_verified
+                                  ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
+                                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {doc.is_verified ? <CheckCircle2 className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+                              {doc.is_verified
+                                ? t('employeeDetail.text.documentVerifiedBadge', { defaultValue: 'Verificado' })
+                                : t('employeeDetail.text.documentUnverifiedBadge', { defaultValue: 'Por verificar' })}
+                            </Badge>
+                            {doc.is_verified && doc.verified_by?.name && (
+                              <span className="text-[10px] text-muted-foreground">{doc.verified_by.name}</span>
+                            )}
+                            {doc.is_expired && (<Badge variant="destructive" className="text-[10px] py-0 px-2 gap-1"><AlertCircle className="h-3 w-3" />{t('employeeDetail.text.expiredOn', { date: formatDate(doc.expiry_date) })}</Badge>)}
+                            {!doc.is_expired && doc.is_expiring && (<Badge variant="secondary" className="bg-amber-500/15 text-amber-600 text-[10px] py-0 px-2 gap-1"><Clock className="h-3 w-3" />{t('employeeDetail.text.expiresOn', { date: formatDate(doc.expiry_date) })}</Badge>)}
+                          </div>
                           {doc.notes && <p className="mt-2 text-xs text-muted-foreground italic line-clamp-2">{doc.notes}</p>}
                         </div>
-                        <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between gap-1">
-                          {(isImg || isPd) ? (<Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => setPreviewDoc(doc)}><Eye className="mr-1 h-3.5 w-3.5" />{t('employeeDetail.text.view')}</Button>) : (<span className="text-xs text-muted-foreground">{t('employeeDetail.text.file')}</span>)}
+                        <div className="mt-4 pt-3 border-t border-border/60 flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1">
+                            {(isImg || isPd) ? (<Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => setPreviewDoc(doc)}><Eye className="mr-1 h-3.5 w-3.5" />{t('employeeDetail.text.view')}</Button>) : (<span className="text-xs text-muted-foreground px-1">{t('employeeDetail.text.file')}</span>)}
+                            {canVerifyDocuments && (
+                              <Button
+                                size="sm"
+                                variant={doc.is_verified ? 'outline' : 'default'}
+                                className={`h-8 px-2.5 text-xs gap-1 ${doc.is_verified ? 'border-emerald-500/40 text-emerald-600 hover:text-emerald-700' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}`}
+                                disabled={verifyDocMutation.isPending}
+                                onClick={() => verifyDocMutation.mutate({ docId: doc.id, is_verified: !doc.is_verified })}
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                {doc.is_verified
+                                  ? t('employeeDetail.text.verifiedAction', { defaultValue: 'Verificado' })
+                                  : t('employeeDetail.text.verifyAction', { defaultValue: 'Verificar' })}
+                              </Button>
+                            )}
+                          </div>
                           <div className="flex items-center gap-1">
                             {doc.file_url && (<Button size="sm" variant="outline" className="h-8 px-2.5 text-xs gap-1" disabled={isDl} onClick={() => handleDownload(doc.file_url, doc.original_name ?? doc.name, doc.id)}>{isDl ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5 text-primary" />}{t('employeeDetail.text.download')}</Button>)}
                             {doc.file_url && (<Button size="icon-sm" variant="ghost" className="h-8 w-8" aria-label={t('employeeDetail.text.open')} asChild><a href={doc.file_url} target="_blank" rel="noreferrer"><ExternalLink className="h-3.5 w-3.5" /></a></Button>)}
@@ -1005,7 +1255,8 @@ export function EmployeeDetailPage() {
                             </tr>
                           ))}
                           <tr className="bg-muted/40 font-semibold">
-                            <td colSpan={6} className="px-4 py-2 text-xs">{t('employeeDetail.text.weeklyLateSummary', { date: formatDate(week.start) })}</td>
+                            <td colSpan={5} className="px-4 py-2 text-xs">{t('employeeDetail.text.weeklyLateSummary', { date: formatDate(week.start) })}</td>
+                            <td className="px-4 py-2 font-mono text-xs">{formatMinutes(week.workedMinutes)}</td>
                             <td className="px-4 py-2 text-right font-mono text-xs">{formatMinutesToHours(week.lateMinutes)}</td>
                             <td className="px-4 py-2 text-right font-mono text-xs">{formatMinutesToHours(week.overtimeMinutes)}</td>
                             <td colSpan={2} />
@@ -1126,6 +1377,15 @@ export function EmployeeDetailPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* Tab: Educação */}
+        <TabsContent value="education" className="mt-6 space-y-4">
+          <EmployeeEducationTab
+            employeeId={Number(id)}
+            employeeName={data.full_name}
+            canManage={hasPermission(user, 'update_employee')}
+          />
         </TabsContent>
 
         {/* Tab: Histórico */}
@@ -1371,19 +1631,89 @@ export function EmployeeDetailPage() {
       </Dialog>
 
       {/* Visualizar Documento */}
-      <Dialog open={!!previewDoc} onOpenChange={(o) => !o && setPreviewDoc(null)}>
+      <Dialog
+        open={!!previewDoc}
+        onOpenChange={(o) => {
+          if (!o) {
+            setPreviewDoc(null)
+            setPreviewZoom(1)
+          }
+        }}
+      >
         <DialogContent className="max-w-4xl w-[95vw] h-[85vh] max-h-[85vh] flex flex-col p-0 overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
-          <div className="shrink-0 px-6 pt-5 pb-3 border-b border-border/70 pr-12"><DialogTitle className="truncate text-base font-semibold">{previewDoc?.name}</DialogTitle><DialogDescription className="mt-1 text-xs text-muted-foreground">{docTypeLabels[previewDoc?.document_type ?? ''] ?? previewDoc?.document_type}{previewDoc?.size_label && ` · ${previewDoc.size_label}`}</DialogDescription></div>
-          <div className="flex-1 min-h-0 overflow-auto bg-black/5 dark:bg-black/40 p-4 flex items-center justify-center">
-            {previewDoc && isImage(previewDoc.mime_type) && previewDoc.file_url && (<img src={previewDoc.file_url} alt={previewDoc.name} className="max-h-full max-w-full rounded-md object-contain shadow-sm" />)}
-            {previewDoc && isPdf(previewDoc.mime_type) && previewDoc.file_url && (<iframe src={previewDoc.file_url} title={previewDoc.name} className="w-full h-full min-h-[300px] rounded-md border border-border/60 bg-white" />)}
-            {previewDoc && !isImage(previewDoc.mime_type) && !isPdf(previewDoc.mime_type) && (<div className="text-center p-8"><FileCheck className="h-12 w-12 text-primary mx-auto mb-2" /><p className="text-sm font-semibold">{t('employeeDetail.text.previewUnavailable')}</p><p className="text-xs text-muted-foreground mt-1">{t('employeeDetail.text.downloadToView')}</p></div>)}
+          <div className="shrink-0 px-6 pt-5 pb-3 border-b border-border/70 pr-12 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <DialogTitle className="truncate text-base font-semibold">{previewDoc?.name}</DialogTitle>
+              <DialogDescription className="mt-1 text-xs text-muted-foreground">
+                {docTypeLabels[previewDoc?.document_type ?? ''] ?? previewDoc?.document_type}{previewDoc?.size_label && ` · ${previewDoc.size_label}`}
+              </DialogDescription>
+            </div>
+            {previewDoc && (isImage(previewDoc.mime_type) || isPdf(previewDoc.mime_type)) && previewDoc.file_url && (
+              <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1">
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="h-7 w-7"
+                  aria-label={t('employeeDetail.text.zoomOut')}
+                  title={t('employeeDetail.text.zoomOut')}
+                  disabled={previewZoom <= 0.5}
+                  onClick={() => setPreviewZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 min-w-[54px] px-2 font-mono text-xs tabular-nums"
+                  title={t('employeeDetail.text.zoomReset')}
+                  onClick={() => setPreviewZoom(1)}
+                >
+                  {Math.round(previewZoom * 100)}%
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="h-7 w-7"
+                  aria-label={t('employeeDetail.text.zoomIn')}
+                  title={t('employeeDetail.text.zoomIn')}
+                  disabled={previewZoom >= 3}
+                  onClick={() => setPreviewZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            )}
+          </div>
+          <div className="flex-1 min-h-0 overflow-auto bg-black/5 dark:bg-black/40 p-4 flex">
+            {previewDoc && isImage(previewDoc.mime_type) && previewDoc.file_url && (
+              <img
+                src={previewDoc.file_url}
+                alt={previewDoc.name}
+                style={{ zoom: previewZoom }}
+                onClick={() => setPreviewZoom((z) => (z === 1 ? 1.5 : 1))}
+                className={`m-auto rounded-md object-contain shadow-sm transition-transform ${
+                  previewZoom === 1 ? 'max-h-full max-w-full cursor-zoom-in' : 'max-w-none cursor-zoom-out'
+                }`}
+              />
+            )}
+            {previewDoc && isPdf(previewDoc.mime_type) && previewDoc.file_url && (
+              <iframe
+                src={previewDoc.file_url}
+                title={previewDoc.name}
+                style={{ zoom: previewZoom }}
+                className="m-auto w-full h-full min-h-[300px] rounded-md border border-border/60 bg-white"
+              />
+            )}
+            {previewDoc && !isImage(previewDoc.mime_type) && !isPdf(previewDoc.mime_type) && (<div className="m-auto text-center p-8"><FileCheck className="h-12 w-12 text-primary mx-auto mb-2" /><p className="text-sm font-semibold">{t('employeeDetail.text.previewUnavailable')}</p><p className="text-xs text-muted-foreground mt-1">{t('employeeDetail.text.downloadToView')}</p></div>)}
           </div>
           <div className="shrink-0 px-6 py-3.5 border-t border-border bg-card/80 flex flex-col sm:flex-row items-center justify-between gap-2.5">
             <Button variant="destructive" size="sm" disabled={deleteDoc.isPending} onClick={() => { if (previewDoc && window.confirm(t('employeeDetail.messages.confirmDeleteDocument', { name: previewDoc.name }))) deleteDoc.mutate(previewDoc.id) }}><Trash2 className="mr-1.5 h-3.5 w-3.5" />{t('employeeDetail.text.delete')}</Button>
             <div className="flex items-center gap-2">
               {previewDoc?.file_url && (<><Button variant="default" size="sm" className="gap-1.5" disabled={downloadingId === previewDoc.id} onClick={() => handleDownload(previewDoc.file_url, previewDoc.original_name ?? previewDoc.name, previewDoc.id)}>{downloadingId === previewDoc.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{t('employeeDetail.text.download')}</Button><Button variant="outline" size="sm" asChild><a href={previewDoc.file_url} target="_blank" rel="noreferrer"><ExternalLink className="mr-1.5 h-3.5 w-3.5" />{t('employeeDetail.text.open')}</a></Button></>)}
-              <Button variant="secondary" size="sm" onClick={() => setPreviewDoc(null)}>{t('employeeDetail.text.close')}</Button>
+              <Button variant="secondary" size="sm" onClick={() => { setPreviewDoc(null); setPreviewZoom(1) }}>{t('employeeDetail.text.close')}</Button>
             </div>
           </div>
         </DialogContent>
@@ -1557,14 +1887,23 @@ export function EmployeeDetailPage() {
             </label>
             {!editingLeave && <div><Label className="text-xs font-semibold">{t('employeeDetail.text.status')}</Label><Select value={leaveForm.status} onValueChange={(v) => setLeaveForm((p) => ({ ...p, status: v }))}><SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="approved">{t('employeeDetail.text.approvedDirect')}</SelectItem><SelectItem value="pending">{t('employeeDetail.text.pendingApproval')}</SelectItem></SelectContent></Select></div>}
             <div><Label className="text-xs font-semibold">{t('employeeDetail.text.reasonNotes')}</Label><Input className="mt-1.5" placeholder={t('employeeDetail.text.justificationPlaceholder')} value={leaveForm.reason} onChange={(e) => setLeaveForm((p) => ({ ...p, reason: e.target.value }))} /></div>
-            {!editingLeave && <div className="min-w-0 space-y-2">
-              <Label className="text-xs font-semibold">{t('employeeDetail.text.justificationOptional')}</Label>
-              <Input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setLeaveForm((p) => ({ ...p, justification_document: e.target.files?.[0] ?? null }))} />
-            </div>}
-            {!editingLeave && <div className="min-w-0 space-y-2">
+            <div className="min-w-0 space-y-2">
+              <Label className="text-xs font-semibold">{t('employeeDetail.text.receiptForSignatureLabel', { defaultValue: 'Comprovativo para Assinatura (PDF)' })}</Label>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full justify-start gap-2"
+                disabled={isDownloadingLeavePdf || !leaveForm.start_date || !leaveForm.end_date}
+                onClick={handleDownloadLeaveReceiptPreview}
+              >
+                {isDownloadingLeavePdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+                {t('employeeDetail.text.generateReceiptForSignature', { defaultValue: 'Gerar Comprovativo para Assinar (PDF)' })}
+              </Button>
+            </div>
+            <div className="min-w-0 space-y-2">
               <Label className="text-xs font-semibold">{t('employeeDetail.text.signedEmployeeDocumentOptional')}</Label>
-              <Input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setLeaveForm((p) => ({ ...p, signed_document: e.target.files?.[0] ?? null }))} />
-            </div>}
+              <Input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={(e) => setLeaveForm((p) => ({ ...p, signed_document: e.target.files?.[0] ?? null }))} />
+            </div>
           </div>
           <DialogFooter className="shrink-0 flex-wrap gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:whitespace-normal [&>button]:text-center"><Button type="button" variant="outline" size="sm" onClick={() => setIsLeaveOpen(false)} disabled={leaveMutation.isPending}>{t('employeeDetail.text.cancel')}</Button><Button type="button" size="sm" onClick={() => leaveMutation.mutate()} disabled={leaveMutation.isPending || !leaveForm.leave_type_id || !leaveForm.start_date || !leaveForm.end_date}>{leaveMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="mr-1.5 h-4 w-4" />}{t(editingLeave ? 'employeeDetail.text.save' : 'employeeDetail.text.record')}</Button></DialogFooter>
         </DialogContent>
@@ -1576,10 +1915,56 @@ export function EmployeeDetailPage() {
           <DialogHeader><DialogTitle className="flex items-center gap-2"><RotateCcw className="h-5 w-5 text-primary" />{t('employeeDetail.text.assignShift')}</DialogTitle><DialogDescription>{t('employeeDetail.text.assignShiftDescription', { name: data.first_name })}</DialogDescription></DialogHeader>
           <div className="space-y-4 py-2">
             <div><Label className="text-xs font-semibold">{t('employeeDetail.text.shiftTab')} <span className="text-destructive">*</span></Label><Select value={shiftForm.shift_id} onValueChange={(v) => setShiftForm((p) => ({ ...p, shift_id: v }))}><SelectTrigger className="mt-1.5"><SelectValue placeholder={t('employeeDetail.text.selectShift')} /></SelectTrigger><SelectContent>{(shiftsData?.data ?? []).filter((s) => s.is_active).map((s) => (<SelectItem key={s.id} value={String(s.id)}><div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full shrink-0" style={{ background: s.color ?? 'var(--primary)' }} />{s.name} · {s.start_time}–{s.end_time} ({t('employeeDetail.text.hoursCount', { count: s.work_hours })}){s.is_night_shift && ' 🌙'}</div></SelectItem>))}</SelectContent></Select></div>
-            <div><Label className="text-xs font-semibold">{t('employeeDetail.text.effectiveFrom')} <span className="text-destructive">*</span></Label><Input type="date" className="mt-1.5" value={shiftForm.effective_from} onChange={(e) => setShiftForm((p) => ({ ...p, effective_from: e.target.value }))} /></div>
+            <div>
+              <Label className="text-xs font-semibold">{t('schedules.periodMode', { defaultValue: 'Duração / Período do Turno' })}</Label>
+              <Select
+                value={shiftForm.period_mode}
+                onValueChange={(v) => setShiftForm((p) => ({
+                  ...p,
+                  period_mode: v as 'continuous' | 'daily' | 'weekly' | 'monthly' | 'custom',
+                  effective_to: v === 'custom' && !p.effective_to ? p.effective_from : p.effective_to,
+                }))}
+              >
+                <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="continuous">{t('schedules.periodContinuous', { defaultValue: 'Contínuo (sem data fim)' })}</SelectItem>
+                  <SelectItem value="daily">{t('schedules.periodDaily', { defaultValue: 'Data única (1 dia)' })}</SelectItem>
+                  <SelectItem value="weekly">{t('schedules.periodWeekly', { defaultValue: 'Semanal (7 dias a partir do início)' })}</SelectItem>
+                  <SelectItem value="monthly">{t('schedules.periodMonthly', { defaultValue: 'Mensal (mês completo)' })}</SelectItem>
+                  <SelectItem value="custom">{t('schedules.periodCustom', { defaultValue: 'Intervalo de datas (De – Até)' })}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {shiftForm.period_mode === 'monthly' ? (
+              <div>
+                <Label className="text-xs font-semibold">{t('schedules.month', { defaultValue: 'Mês' })} <span className="text-destructive">*</span></Label>
+                <Input type="month" className="mt-1.5" value={shiftForm.month} onChange={(e) => setShiftForm((p) => ({ ...p, month: e.target.value }))} />
+              </div>
+            ) : (
+              <div className={shiftForm.period_mode === 'custom' ? 'grid grid-cols-2 gap-3' : undefined}>
+                <div>
+                  <Label className="text-xs font-semibold">{shiftForm.period_mode === 'daily' ? t('common.date', { defaultValue: 'Data' }) : t('employeeDetail.text.effectiveFrom')} <span className="text-destructive">*</span></Label>
+                  <Input type="date" className="mt-1.5" value={shiftForm.effective_from} onChange={(e) => setShiftForm((p) => ({ ...p, effective_from: e.target.value }))} />
+                </div>
+                {shiftForm.period_mode === 'custom' && (
+                  <div>
+                    <Label className="text-xs font-semibold">{t('schedules.effectiveTo', { defaultValue: 'Válido até' })} <span className="text-destructive">*</span></Label>
+                    <Input type="date" className="mt-1.5" min={shiftForm.effective_from} value={shiftForm.effective_to} onChange={(e) => setShiftForm((p) => ({ ...p, effective_to: e.target.value }))} />
+                  </div>
+                )}
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={shiftForm.replace_previous}
+                onChange={(e) => setShiftForm((p) => ({ ...p, replace_previous: e.target.checked }))}
+              />
+              {t('schedules.replacePrevious', { defaultValue: 'Encerrar turno anterior na véspera do início' })}
+            </label>
             <div><Label className="text-xs font-semibold">{t('employeeDetail.text.notesOptional')}</Label><Input className="mt-1.5" placeholder={t('employeeDetail.text.changeReason')} value={shiftForm.notes} onChange={(e) => setShiftForm((p) => ({ ...p, notes: e.target.value }))} /></div>
           </div>
-          <DialogFooter className="flex-wrap gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:whitespace-normal [&>button]:text-center"><Button variant="outline" size="sm" onClick={() => setIsShiftOpen(false)} disabled={shiftMutation.isPending}>{t('employeeDetail.text.cancel')}</Button><Button size="sm" onClick={() => shiftMutation.mutate()} disabled={shiftMutation.isPending || !shiftForm.shift_id}>{shiftMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="mr-1.5 h-4 w-4" />}{t('employeeDetail.text.assign')}</Button></DialogFooter>
+          <DialogFooter className="flex-wrap gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:whitespace-normal [&>button]:text-center"><Button variant="outline" size="sm" onClick={() => setIsShiftOpen(false)} disabled={shiftMutation.isPending}>{t('employeeDetail.text.cancel')}</Button><Button size="sm" onClick={() => shiftMutation.mutate()} disabled={shiftMutation.isPending || !shiftForm.shift_id || (shiftForm.period_mode === 'custom' && (!shiftForm.effective_to || shiftForm.effective_to < shiftForm.effective_from))}>{shiftMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="mr-1.5 h-4 w-4" />}{t('employeeDetail.text.assign')}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -1738,6 +2123,12 @@ export function EmployeeDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PdfLanguageDialog
+        open={leavePdfPrompt.open}
+        onOpenChange={leavePdfPrompt.onOpenChange}
+        onSelect={leavePdfPrompt.handleSelect}
+      />
     </div>
   )
 }

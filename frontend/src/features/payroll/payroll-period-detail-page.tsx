@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -6,12 +6,12 @@ import {
   ArrowLeft, ChevronDown, ChevronRight, Play, CheckCircle2, Lock, FileDown, Users,
   TrendingUp, Wallet, Building2, AlertTriangle, AlertCircle, Info,
   Loader2, Clock, Calendar, FileText, BarChart3, XCircle, Send,
-  Banknote, RotateCcw, History, X, ExternalLink, Settings2, Calculator, Plus, Trash2,
+  Banknote, RotateCcw, History, X, ExternalLink, Settings2, Calculator, Plus, Trash2, Search,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatMinutesToHours } from '@/lib/format'
-import { useAuthStore, hasPermission } from '@/stores/auth-store'
+import { useAuthStore, hasFieldPermission, hasPermission } from '@/stores/auth-store'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { LoadingState, ErrorState } from '@/components/shared/page-header'
+import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { ProcessPeriodDialog } from '@/features/payroll/process-period-dialog'
 import type {
   PayrollPeriod,
@@ -145,6 +146,7 @@ export function PayrollPeriodDetailPage() {
   const [reopenReason, setReopenReason] = useState('')
   const [warningsAck, setWarningsAck] = useState(false)
   const [processOpen, setProcessOpen] = useState(false)
+  const pdfPrompt = usePdfLanguagePrompt()
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['payroll-period', id],
@@ -241,24 +243,28 @@ export function PayrollPeriodDetailPage() {
     onError: (e) => toast.error(getApiErrorMessage(e, t('payroll.detail.recalculateError'))),
   })
 
-  const downloadPayslip = async (recordId: number, filename: string) => {
-    const tid = toast.loading(t('payroll.detail.payslipGenerating'))
-    try {
-      await api.downloadFile(`payroll/records/${recordId}/payslip.pdf`, filename)
-      toast.success(t('payslips.downloaded'), { id: tid })
-    } catch (error) {
-      toast.error(getApiErrorMessage(error, t('payslips.downloadError')), { id: tid })
-    }
+  const downloadPayslip = (recordId: number, filename: string) => {
+    pdfPrompt.requestPdf(async (lang: PdfLanguage) => {
+      const tid = toast.loading(t('payroll.detail.payslipGenerating'))
+      try {
+        await api.downloadFile(`payroll/records/${recordId}/payslip.pdf`, filename, { lang })
+        toast.success(t('payslips.downloaded'), { id: tid })
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, t('payslips.downloadError')), { id: tid })
+      }
+    })
   }
 
-  const downloadPeriodPayroll = async (filename: string) => {
-    const tid = toast.loading(t('payroll.detail.periodPdfGenerating'))
-    try {
-      await api.downloadFile(`payroll/periods/${id}/payslip.pdf`, filename)
-      toast.success(t('payroll.detail.periodPdfDownloaded'), { id: tid })
-    } catch (error) {
-      toast.error(getApiErrorMessage(error, t('payroll.detail.periodPdfError')), { id: tid })
-    }
+  const downloadPeriodPayroll = (filename: string) => {
+    pdfPrompt.requestPdf(async (lang: PdfLanguage) => {
+      const tid = toast.loading(t('payroll.detail.periodPdfGenerating'))
+      try {
+        await api.downloadFile(`payroll/periods/${id}/payslip.pdf`, filename, { lang })
+        toast.success(t('payroll.detail.periodPdfDownloaded'), { id: tid })
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, t('payroll.detail.periodPdfError')), { id: tid })
+      }
+    })
   }
 
   if (isLoading) return <LoadingState />
@@ -465,27 +471,33 @@ export function PayrollPeriodDetailPage() {
           label={t('payroll.detail.employees')}
           value={String(employeeCount)}
         />
-        <KpiCard
-          icon={<TrendingUp className="h-5 w-5" />}
-          iconBg="bg-emerald-500/10 text-emerald-600"
-          label={t('payroll.detail.grossTotal')}
-          value={fmtCurrency(totalGross)}
-          sub="AOA"
-        />
-        <KpiCard
-          icon={<Wallet className="h-5 w-5" />}
-          iconBg="bg-primary/10 text-primary"
-          label={t('payroll.detail.netTotal')}
-          value={fmtCurrency(totalNet)}
-          sub="AOA"
-        />
-        <KpiCard
-          icon={<Building2 className="h-5 w-5" />}
-          iconBg="bg-amber-500/10 text-amber-600"
-          label={t('payroll.detail.employerCost')}
-          value={fmtCurrency(totalEmployerCost)}
-          sub="AOA"
-        />
+        {hasFieldPermission(user, 'payroll', 'gross_salary', 'view') && (
+          <KpiCard
+            icon={<TrendingUp className="h-5 w-5" />}
+            iconBg="bg-emerald-500/10 text-emerald-600"
+            label={t('payroll.detail.grossTotal')}
+            value={fmtCurrency(totalGross)}
+            sub="AOA"
+          />
+        )}
+        {hasFieldPermission(user, 'payroll', 'net_salary', 'view') && (
+          <KpiCard
+            icon={<Wallet className="h-5 w-5" />}
+            iconBg="bg-primary/10 text-primary"
+            label={t('payroll.detail.netTotal')}
+            value={fmtCurrency(totalNet)}
+            sub="AOA"
+          />
+        )}
+        {hasFieldPermission(user, 'payroll', 'employer_cost', 'view') && (
+          <KpiCard
+            icon={<Building2 className="h-5 w-5" />}
+            iconBg="bg-amber-500/10 text-amber-600"
+            label={t('payroll.detail.employerCost')}
+            value={fmtCurrency(totalEmployerCost)}
+            sub="AOA"
+          />
+        )}
       </div>
 
       {/* Tabs */}
@@ -674,6 +686,12 @@ export function PayrollPeriodDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PdfLanguageDialog
+        open={pdfPrompt.open}
+        onOpenChange={pdfPrompt.onOpenChange}
+        onSelect={pdfPrompt.handleSelect}
+      />
     </div>
   )
 }
@@ -723,7 +741,7 @@ const STANDARD_COMPONENTS = [
   { code: 'christmas_subsidy', label: 'Subsídio de Natal' },
   { code: 'family_allowance', label: 'Abono de Família' },
   { code: 'additional_allowance', label: 'Abono Adicional' },
-  { code: 'bonus', label: 'Bónus' },
+  { code: 'bonus', label: 'Bónus de Desempenho' },
 ]
 
 const NON_EDITABLE_CODES = new Set(['base_salary', 'inss', 'irt', 'employer_inss'])
@@ -829,8 +847,84 @@ function SummaryTab({
   onDownloadPayslip: (id: number, filename: string) => void
 }) {
   const { t } = useTranslation()
+  const user = useAuthStore((s) => s.user)
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set())
   const [drafts, setDrafts] = useState<Record<number, RecordDraft>>({})
+  const [search, setSearch] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('all')
+  const [recordStatusFilter, setRecordStatusFilter] = useState('all')
+  const [contractTypeFilter, setContractTypeFilter] = useState('all')
+
+  const departmentOptions = useMemo(() => {
+    const names = new Set<string>()
+    for (const r of records) {
+      if (r.employee?.department) names.add(r.employee.department)
+    }
+    return Array.from(names).sort()
+  }, [records])
+
+  const contractTypeOptions = useMemo(() => {
+    const types = new Set<string>()
+    for (const r of records) {
+      const ct = r.contract_type ?? r.contract?.contract_type
+      if (ct) types.add(ct)
+    }
+    return Array.from(types).sort()
+  }, [records])
+
+  const filteredRecords = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return records.filter((r) => {
+      if (q) {
+        const name = (r.employee?.full_name ?? '').toLowerCase()
+        const code = (r.employee?.employee_code ?? '').toLowerCase()
+        if (!name.includes(q) && !code.includes(q)) return false
+      }
+      if (departmentFilter !== 'all' && (r.employee?.department ?? '') !== departmentFilter) {
+        return false
+      }
+      const ct = r.contract_type ?? r.contract?.contract_type ?? ''
+      if (contractTypeFilter !== 'all' && ct !== contractTypeFilter) {
+        return false
+      }
+      if (recordStatusFilter !== 'all') {
+        if (recordStatusFilter === 'outdated' && !r.is_outdated) return false
+        if (recordStatusFilter === 'with_errors' && !(r.validation_errors && r.validation_errors.length > 0)) return false
+        if (recordStatusFilter !== 'outdated' && recordStatusFilter !== 'with_errors' && r.status !== recordStatusFilter) return false
+      }
+      return true
+    })
+  }, [records, search, departmentFilter, contractTypeFilter, recordStatusFilter])
+
+  const hasRecordFilters = Boolean(
+    search.trim() || departmentFilter !== 'all' || recordStatusFilter !== 'all' || contractTypeFilter !== 'all',
+  )
+  const resetRecordFilters = () => {
+    setSearch('')
+    setDepartmentFilter('all')
+    setRecordStatusFilter('all')
+    setContractTypeFilter('all')
+  }
+
+  const canViewBase = hasFieldPermission(user, 'payroll', 'base_salary', 'view')
+  const canViewGross = hasFieldPermission(user, 'payroll', 'gross_salary', 'view')
+  const canViewInss = hasFieldPermission(user, 'payroll', 'inss', 'view')
+  const canViewIrt = hasFieldPermission(user, 'payroll', 'irt', 'view')
+  const canViewDeductions = hasFieldPermission(user, 'payroll', 'deductions', 'view')
+  const canViewNet = hasFieldPermission(user, 'payroll', 'net_salary', 'view')
+  const canViewEmployerCost = hasFieldPermission(user, 'payroll', 'employer_cost', 'view')
+  const canViewAttendance = hasFieldPermission(user, 'payroll', 'attendance_metrics', 'view')
+  const canEditAttendance = canEditRecords && hasFieldPermission(user, 'payroll', 'attendance_metrics', 'edit')
+  const canEditAllowances = canEditRecords && hasFieldPermission(user, 'payroll', 'allowances', 'edit')
+  const canEditDeductions = canEditRecords && hasFieldPermission(user, 'payroll', 'deductions', 'edit')
+  const visibleColumnCount = 3
+    + (canViewBase ? 1 : 0)
+    + (canViewGross ? 1 : 0)
+    + (canViewInss ? 1 : 0)
+    + (canViewIrt ? 1 : 0)
+    + (canViewDeductions ? 1 : 0)
+    + (canViewNet ? 1 : 0)
+    + (canViewEmployerCost ? 1 : 0)
 
   if (records.length === 0) {
     return (
@@ -844,7 +938,7 @@ function SummaryTab({
     )
   }
 
-  const allExpanded = expandedIds.size === records.length
+  const allExpanded = filteredRecords.length > 0 && filteredRecords.every((r) => expandedIds.has(r.id))
   const dirtyCount = Object.keys(drafts).length
   const outdatedRecords = records.filter((r) => r.is_outdated)
   const handleRecalculateOutdated = async () => {
@@ -869,7 +963,7 @@ function SummaryTab({
     if (allExpanded) {
       setExpandedIds(new Set())
     } else {
-      setExpandedIds(new Set(records.map((r) => r.id)))
+      setExpandedIds(new Set(filteredRecords.map((r) => r.id)))
     }
   }
   const updateDraft = (record: PayrollRecord, updater: (prev: RecordDraft) => RecordDraft) => {
@@ -912,19 +1006,19 @@ function SummaryTab({
   }
   const canDownloadPayslip = periodStatus === 'approved' || periodStatus === 'paid' || periodStatus === 'closed'
 
-  const totalsGross = records.reduce((s, r) => s + (r.gross_salary ?? 0), 0)
-  const totalsNet = records.reduce((s, r) => s + (r.net_salary ?? 0), 0)
-  const totalsInss = records.reduce((sum, record) => sum + (getPayrollComponent(record, 'inss')?.amount ?? 0), 0)
-  const totalsEmployerInss = records.reduce(
+  const totalsGross = filteredRecords.reduce((s, r) => s + (r.gross_salary ?? 0), 0)
+  const totalsNet = filteredRecords.reduce((s, r) => s + (r.net_salary ?? 0), 0)
+  const totalsInss = filteredRecords.reduce((sum, record) => sum + (getPayrollComponent(record, 'inss')?.amount ?? 0), 0)
+  const totalsEmployerInss = filteredRecords.reduce(
     (sum, record) => sum + (getPayrollComponent(record, 'employer_inss')?.amount ?? Number(record.employer_inss ?? 0)),
     0,
   )
-  const totalsIrt = records.reduce((sum, record) => sum + (getPayrollComponent(record, 'irt')?.amount ?? Math.abs(record.total_taxes ?? 0)), 0)
-  const totalsOtherDeductions = records.reduce((sum, record) => {
+  const totalsIrt = filteredRecords.reduce((sum, record) => sum + (getPayrollComponent(record, 'irt')?.amount ?? Math.abs(record.total_taxes ?? 0)), 0)
+  const totalsOtherDeductions = filteredRecords.reduce((sum, record) => {
     const inssAmount = getPayrollComponent(record, 'inss')?.amount ?? 0
     return sum + Math.max(0, (record.total_deductions ?? 0) - inssAmount)
   }, 0)
-  const totalsCost = records.reduce((s, r) => s + (r.employer_cost ?? r.gross_salary ?? 0), 0)
+  const totalsCost = filteredRecords.reduce((s, r) => s + (r.employer_cost ?? r.gross_salary ?? 0), 0)
 
   return (
     <div className="space-y-4">
@@ -992,24 +1086,89 @@ function SummaryTab({
               </Button>
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/15 px-5 py-3">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('payroll.detail.searchEmployeePlaceholder', { defaultValue: 'Filtrar por funcionário ou código...' })}
+                className="h-9 pl-9"
+              />
+            </div>
+            {departmentOptions.length > 0 && (
+              <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+                <SelectTrigger className="h-9 w-full sm:w-44">
+                  <SelectValue placeholder={t('employeesPage.department')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('payroll.detail.allDepartments', { defaultValue: 'Todos departamentos' })}</SelectItem>
+                  {departmentOptions.map((dept) => (
+                    <SelectItem key={dept} value={dept}>{dept}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            <Select value={recordStatusFilter} onValueChange={setRecordStatusFilter}>
+              <SelectTrigger className="h-9 w-full sm:w-40">
+                <SelectValue placeholder={t('common.status')} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('common.all')}</SelectItem>
+                <SelectItem value="calculated">{t('payroll.recordStatuses.calculated', { defaultValue: 'Calculado' })}</SelectItem>
+                <SelectItem value="approved">{t('payroll.recordStatuses.approved', { defaultValue: 'Aprovado' })}</SelectItem>
+                <SelectItem value="paid">{t('payroll.recordStatuses.paid', { defaultValue: 'Pago' })}</SelectItem>
+                <SelectItem value="outdated">{t('payroll.detail.outdatedFilter', { defaultValue: 'Desatualizado' })}</SelectItem>
+                <SelectItem value="with_errors">{t('payroll.detail.withErrorsFilter', { defaultValue: 'Com alertas' })}</SelectItem>
+              </SelectContent>
+            </Select>
+            {contractTypeOptions.length > 0 && (
+              <Select value={contractTypeFilter} onValueChange={setContractTypeFilter}>
+                <SelectTrigger className="h-9 w-full sm:w-40">
+                  <SelectValue placeholder={t('employeesPage.contractType', { defaultValue: 'Contrato' })} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('payroll.detail.allContracts', { defaultValue: 'Todos contratos' })}</SelectItem>
+                  {contractTypeOptions.map((ct) => (
+                    <SelectItem key={ct} value={ct}>{ct}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            <span className="text-xs text-muted-foreground">
+              {filteredRecords.length} / {records.length}
+            </span>
+            {hasRecordFilters && (
+              <Button type="button" size="sm" variant="ghost" onClick={resetRecordFilters}>
+                <X className="mr-1 h-3.5 w-3.5" />
+                {t('employeesPage.clearFilters', { defaultValue: 'Limpar filtros' })}
+              </Button>
+            )}
+          </div>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="px-5 py-3 font-medium">{t('payroll.detail.employee')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.base')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.gross')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.inss')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.irt')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.otherDeductions')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.net')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.employerCost')}</th>
+                {canViewBase && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.base')}</th>}
+                {canViewGross && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.gross')}</th>}
+                {canViewInss && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.inss')}</th>}
+                {canViewIrt && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.irt')}</th>}
+                {canViewDeductions && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.otherDeductions')}</th>}
+                {canViewNet && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.net')}</th>}
+                {canViewEmployerCost && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.employerCost')}</th>}
                 <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.status')}</th>
                 <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.payslip')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-sm">
-              {records.map((r) => {
+              {filteredRecords.length === 0 ? (
+                <tr>
+                  <td colSpan={visibleColumnCount} className="px-5 py-10 text-center text-sm text-muted-foreground">
+                    {t('payroll.detail.noFilteredRecords', { defaultValue: 'Nenhum funcionário corresponde aos filtros aplicados.' })}
+                  </td>
+                </tr>
+              ) : filteredRecords.map((r) => {
                 const inssAmount = getPayrollComponent(r, 'inss')?.amount ?? null
                 const irtAmount = getPayrollComponent(r, 'irt')?.amount ?? Math.abs(r.total_taxes ?? 0)
                 const otherDeductions = Math.max(0, (r.total_deductions ?? 0) - (inssAmount ?? 0))
@@ -1050,21 +1209,29 @@ function SummaryTab({
                           </div>
                         </div>
                       </td>
-                      <td className="px-5 py-3 text-right font-mono text-muted-foreground">{fmtCurrency(r.base_salary)}</td>
-                      <td className="px-5 py-3 text-right font-mono font-medium">{fmtCurrency(r.gross_salary)}</td>
-                      <td className="px-5 py-3 text-right font-mono text-orange-600">
-                        {inssAmount != null ? formatSignedAmount(-inssAmount) : '—'}
-                      </td>
-                      <td className="px-5 py-3 text-right font-mono text-orange-600">
-                        {formatSignedAmount(-irtAmount)}
-                      </td>
-                      <td className="px-5 py-3 text-right font-mono text-destructive">
-                        {otherDeductions > 0 ? formatSignedAmount(-otherDeductions) : '—'}
-                      </td>
-                      <td className="px-5 py-3 text-right font-mono font-semibold text-emerald-700">{fmtCurrency(r.net_salary)}</td>
-                      <td className="px-5 py-3 text-right font-mono text-blue-700">
-                        {r.employer_cost != null ? fmtCurrency(r.employer_cost) : '—'}
-                      </td>
+                      {canViewBase && <td className="px-5 py-3 text-right font-mono text-muted-foreground">{fmtCurrency(r.base_salary)}</td>}
+                      {canViewGross && <td className="px-5 py-3 text-right font-mono font-medium">{fmtCurrency(r.gross_salary)}</td>}
+                      {canViewInss && (
+                        <td className="px-5 py-3 text-right font-mono text-orange-600">
+                          {inssAmount != null ? formatSignedAmount(-inssAmount) : '—'}
+                        </td>
+                      )}
+                      {canViewIrt && (
+                        <td className="px-5 py-3 text-right font-mono text-orange-600">
+                          {formatSignedAmount(-irtAmount)}
+                        </td>
+                      )}
+                      {canViewDeductions && (
+                        <td className="px-5 py-3 text-right font-mono text-destructive">
+                          {otherDeductions > 0 ? formatSignedAmount(-otherDeductions) : '—'}
+                        </td>
+                      )}
+                      {canViewNet && <td className="px-5 py-3 text-right font-mono font-semibold text-emerald-700">{fmtCurrency(r.net_salary)}</td>}
+                      {canViewEmployerCost && (
+                        <td className="px-5 py-3 text-right font-mono text-blue-700">
+                          {r.employer_cost != null ? fmtCurrency(r.employer_cost) : '—'}
+                        </td>
+                      )}
                       <td className="px-5 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {hasErrors && <AlertCircle className="h-3.5 w-3.5 text-destructive" />}
@@ -1088,28 +1255,30 @@ function SummaryTab({
                     </tr>
                     {isExpanded && (
                       <tr className="bg-muted/15">
-                        <td colSpan={10} className="p-4 sm:p-5">
+                        <td colSpan={visibleColumnCount} className="p-4 sm:p-5">
                           <div className="space-y-4">
                             {/* Accordion Header & Quick Actions */}
                             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
-                              <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                                <span>
-                                  <strong className="text-foreground">{t('payroll.detail.workDays')}:</strong>{' '}
-                                  <span className="font-mono">{r.work_days ?? 0}</span>
-                                </span>
-                                <span>
-                                  <strong className="text-foreground">{t('payroll.detail.absentDays')}:</strong>{' '}
-                                  <span className="font-mono">{r.absent_days ?? 0}</span>
-                                </span>
-                                <span>
-                                  <strong className="text-foreground">{t('payroll.detail.overtimeHours')}:</strong>{' '}
-                                  <span className="font-mono">{formatMinutesToHours(Math.round((r.overtime_hours ?? 0) * 60))}</span>
-                                </span>
-                                <span>
-                                  <strong className="text-foreground">{t('payroll.detail.lateMinutes')}:</strong>{' '}
-                                  <span className="font-mono">{formatMinutesToHours(lateMinutes)}</span>
-                                </span>
-                              </div>
+                              {canViewAttendance ? (
+                                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                                  <span>
+                                    <strong className="text-foreground">{t('payroll.detail.workDays')}:</strong>{' '}
+                                    <span className="font-mono">{r.work_days ?? 0}</span>
+                                  </span>
+                                  <span>
+                                    <strong className="text-foreground">{t('payroll.detail.absentDays')}:</strong>{' '}
+                                    <span className="font-mono">{r.absent_days ?? 0}</span>
+                                  </span>
+                                  <span>
+                                    <strong className="text-foreground">{t('payroll.detail.overtimeHours')}:</strong>{' '}
+                                    <span className="font-mono">{formatMinutesToHours(Math.round((r.overtime_hours ?? 0) * 60))}</span>
+                                  </span>
+                                  <span>
+                                    <strong className="text-foreground">{t('payroll.detail.lateMinutes')}:</strong>{' '}
+                                    <span className="font-mono">{formatMinutesToHours(lateMinutes)}</span>
+                                  </span>
+                                </div>
+                              ) : <span />}
                               <div className="flex flex-wrap items-center gap-2">
                                 <Button variant="outline" size="sm" asChild>
                                   <Link to={`/employees/${r.employee_id}`}>
@@ -1203,7 +1372,7 @@ function SummaryTab({
                               </div>
                             )}
 
-                            {canEditRecords && (
+                            {canEditAttendance && (
                               <Card className="border-primary/20 bg-primary/[0.02]">
                                 <CardHeader className="pb-2 pt-4 px-4">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1322,7 +1491,8 @@ function SummaryTab({
 
                             <EmployeeRecordDetail
                               record={r}
-                              canEdit={canEditRecords}
+                              canEditAllowances={canEditAllowances}
+                              canEditDeductions={canEditDeductions}
                               draft={activeDraft}
                               onUpdateDraft={(updater) => updateDraft(r, updater)}
                             />
@@ -1338,13 +1508,13 @@ function SummaryTab({
             <tfoot className="border-t-2 border-border bg-muted/40 text-sm font-semibold">
               <tr>
                 <td className="px-5 py-3 text-muted-foreground uppercase text-xs">{t('payroll.detail.totals')}</td>
-                <td className="px-5 py-3 text-right font-mono">—</td>
-                <td className="px-5 py-3 text-right font-mono">{fmtCurrency(totalsGross)}</td>
-                <td className="px-5 py-3 text-right font-mono text-orange-600">{fmtCurrency(totalsInss)}</td>
-                <td className="px-5 py-3 text-right font-mono text-orange-600">{fmtCurrency(totalsIrt)}</td>
-                <td className="px-5 py-3 text-right font-mono text-destructive">{fmtCurrency(totalsOtherDeductions)}</td>
-                <td className="px-5 py-3 text-right font-mono text-emerald-700">{fmtCurrency(totalsNet)}</td>
-                <td className="px-5 py-3 text-right font-mono text-blue-700">{fmtCurrency(totalsCost)}</td>
+                {canViewBase && <td className="px-5 py-3 text-right font-mono">—</td>}
+                {canViewGross && <td className="px-5 py-3 text-right font-mono">{fmtCurrency(totalsGross)}</td>}
+                {canViewInss && <td className="px-5 py-3 text-right font-mono text-orange-600">{fmtCurrency(totalsInss)}</td>}
+                {canViewIrt && <td className="px-5 py-3 text-right font-mono text-orange-600">{fmtCurrency(totalsIrt)}</td>}
+                {canViewDeductions && <td className="px-5 py-3 text-right font-mono text-destructive">{fmtCurrency(totalsOtherDeductions)}</td>}
+                {canViewNet && <td className="px-5 py-3 text-right font-mono text-emerald-700">{fmtCurrency(totalsNet)}</td>}
+                {canViewEmployerCost && <td className="px-5 py-3 text-right font-mono text-blue-700">{fmtCurrency(totalsCost)}</td>}
                 <td colSpan={2} />
               </tr>
             </tfoot>
@@ -1352,11 +1522,23 @@ function SummaryTab({
         </div>
         </CardContent>
       </Card>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <InssTotalCard label={t('payroll.detail.inssEmployeeTotal')} value={totalsInss} />
-        <InssTotalCard label={t('payroll.detail.inssEmployerTotal')} value={totalsEmployerInss} />
-        <InssTotalCard label={t('payroll.detail.inssCombinedTotal')} value={totalsInss + totalsEmployerInss} />
-      </div>
+      {(canViewInss || canViewIrt) && (
+        <div className={`grid gap-3 sm:grid-cols-2 ${canViewInss && canViewIrt ? 'lg:grid-cols-4' : canViewInss ? 'lg:grid-cols-3' : 'lg:grid-cols-1'}`}>
+          {canViewInss && (
+            <>
+              <InssTotalCard label={t('payroll.detail.inssEmployeeTotal')} value={totalsInss} />
+              <InssTotalCard label={t('payroll.detail.inssEmployerTotal')} value={totalsEmployerInss} />
+              <InssTotalCard label={t('payroll.detail.inssCombinedTotal')} value={totalsInss + totalsEmployerInss} />
+            </>
+          )}
+          {canViewIrt && (
+            <InssTotalCard
+              label={t('payroll.detail.irtTotal', { defaultValue: 'IRT total / 工资所得税总额' })}
+              value={totalsIrt}
+            />
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -1376,20 +1558,31 @@ function InssTotalCard({ label, value }: { label: string; value: number }) {
 
 function EmployeeRecordDetail({
   record,
-  canEdit,
+  canEditAllowances,
+  canEditDeductions,
   draft,
   onUpdateDraft,
 }: {
   record: PayrollRecord
-  canEdit: boolean
+  canEditAllowances: boolean
+  canEditDeductions: boolean
   draft: RecordDraft
   onUpdateDraft: (updater: (prev: RecordDraft) => RecordDraft) => void
 }) {
   const { t, i18n } = useTranslation()
+  const user = useAuthStore((s) => s.user)
+  const canViewBase = hasFieldPermission(user, 'payroll', 'base_salary', 'view')
+  const canViewGross = hasFieldPermission(user, 'payroll', 'gross_salary', 'view')
+  const canViewInss = hasFieldPermission(user, 'payroll', 'inss', 'view')
+  const canViewIrt = hasFieldPermission(user, 'payroll', 'irt', 'view')
+  const canViewNet = hasFieldPermission(user, 'payroll', 'net_salary', 'view')
+  const canViewEmployerCost = hasFieldPermission(user, 'payroll', 'employer_cost', 'view')
+  const canEdit = canEditAllowances || canEditDeductions
+
   const [selectedStdCode, setSelectedStdCode] = useState('')
   const [selectedStdAmount, setSelectedStdAmount] = useState('')
   const [extraName, setExtraName] = useState('')
-  const [extraType, setExtraType] = useState<'earning' | 'deduction'>('earning')
+  const [extraType, setExtraType] = useState<'earning' | 'deduction'>(canEditAllowances ? 'earning' : 'deduction')
   const [extraAmount, setExtraAmount] = useState('')
 
   const inssComponent = getPayrollComponent(record, 'inss')
@@ -1410,12 +1603,12 @@ function EmployeeRecordDetail({
     <div className="space-y-4">
       {/* KPI mini-cards */}
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <MiniKpi label={t('payroll.detail.salaryBase')} value={fmtCurrency(record.base_salary)} />
-        <MiniKpi label={t('payroll.detail.salaryGross')} value={fmtCurrency(record.gross_salary)} highlight />
-        <MiniKpi label={inssLabel} value={inssEmployee == null ? '—' : formatSignedAmount(-inssEmployee)} danger />
-        <MiniKpi label={t('payroll.detail.irt')} value={formatSignedAmount(-irtAmount)} danger />
-        <MiniKpi label={t('payroll.detail.net')} value={fmtCurrency(record.net_salary)} success />
-        <MiniKpi label={t('payroll.detail.employerCost')} value={fmtCurrency(record.employer_cost)} />
+        {canViewBase && <MiniKpi label={t('payroll.detail.salaryBase')} value={fmtCurrency(record.base_salary)} />}
+        {canViewGross && <MiniKpi label={t('payroll.detail.salaryGross')} value={fmtCurrency(record.gross_salary)} highlight />}
+        {canViewInss && <MiniKpi label={inssLabel} value={inssEmployee == null ? '—' : formatSignedAmount(-inssEmployee)} danger />}
+        {canViewIrt && <MiniKpi label={t('payroll.detail.irt')} value={formatSignedAmount(-irtAmount)} danger />}
+        {canViewNet && <MiniKpi label={t('payroll.detail.net')} value={fmtCurrency(record.net_salary)} success />}
+        {canViewEmployerCost && <MiniKpi label={t('payroll.detail.employerCost')} value={fmtCurrency(record.employer_cost)} />}
       </div>
 
       {/* Items breakdown table */}
@@ -1475,7 +1668,10 @@ function EmployeeRecordDetail({
                   {record.items!.map((item) => {
                     const catCfg = categoryConfig[item.category] ?? { label: item.category, color: '' }
                     const isNeg = item.category === 'deduction' || item.category === 'tax'
-                    const isEditableItem = canEdit && !NON_EDITABLE_CODES.has(item.code) && !item.code.startsWith('manual_')
+                    const isEditableItem =
+                      !NON_EDITABLE_CODES.has(item.code)
+                      && !item.code.startsWith('manual_')
+                      && (item.category === 'deduction' ? canEditDeductions : canEditAllowances)
                     const overriddenValue = draft.components[item.code]
                     const liveMetrics = resolveLiveItemMetrics(item, record, draft)
                     return (
@@ -1603,59 +1799,61 @@ function EmployeeRecordDetail({
           {canEdit && (
             <div className="border-t border-border bg-muted/20 p-4 space-y-4">
               {/* Bloco 1: Componente padrão */}
-              <div className="rounded-lg border border-border bg-card p-3.5 space-y-2.5">
-                <div>
-                  <p className="text-xs font-semibold text-foreground">{t('payroll.detail.addStandardComponentTitle')}</p>
-                  <p className="text-[11px] text-muted-foreground">{t('payroll.detail.addStandardComponentHint')}</p>
-                </div>
-                <div className="flex flex-wrap sm:flex-nowrap items-end gap-2">
-                  <div className="flex-1 min-w-[180px] space-y-1">
-                    <Label className="text-xs">{t('payroll.detail.selectAllowanceToAdd')}</Label>
-                    <Select value={selectedStdCode} onValueChange={setSelectedStdCode}>
-                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t('payroll.detail.selectAllowanceToAdd')} /></SelectTrigger>
-                      <SelectContent>
-                        {STANDARD_COMPONENTS.filter((c) => !record.items?.some((item) => item.code === c.code)).map((c) => (
-                          <SelectItem key={c.code} value={c.code}>{c.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+              {canEditAllowances && (
+                <div className="rounded-lg border border-border bg-card p-3.5 space-y-2.5">
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">{t('payroll.detail.addStandardComponentTitle')}</p>
+                    <p className="text-[11px] text-muted-foreground">{t('payroll.detail.addStandardComponentHint')}</p>
                   </div>
-                  <div className="w-36 space-y-1">
-                    <Label className="text-xs">{t('payroll.detail.extraItemAmount')}</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      className="h-8 font-mono text-xs"
-                      value={selectedStdAmount}
-                      onChange={(e) => setSelectedStdAmount(e.target.value)}
-                    />
+                  <div className="flex flex-wrap sm:flex-nowrap items-end gap-2">
+                    <div className="flex-1 min-w-[180px] space-y-1">
+                      <Label className="text-xs">{t('payroll.detail.selectAllowanceToAdd')}</Label>
+                      <Select value={selectedStdCode} onValueChange={setSelectedStdCode}>
+                        <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t('payroll.detail.selectAllowanceToAdd')} /></SelectTrigger>
+                        <SelectContent>
+                          {STANDARD_COMPONENTS.filter((c) => !record.items?.some((item) => item.code === c.code)).map((c) => (
+                            <SelectItem key={c.code} value={c.code}>{c.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="w-36 space-y-1">
+                      <Label className="text-xs">{t('payroll.detail.extraItemAmount')}</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        className="h-8 font-mono text-xs"
+                        value={selectedStdAmount}
+                        onChange={(e) => setSelectedStdAmount(e.target.value)}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 shrink-0"
+                      onClick={() => {
+                        const val = Number(selectedStdAmount)
+                        if (!selectedStdCode || selectedStdAmount.trim() === '' || !Number.isFinite(val) || val < 0) {
+                          toast.error(t('payroll.detail.standardComponentValidation'))
+                          return
+                        }
+                        onUpdateDraft((d) => ({
+                          ...d,
+                          components: { ...d.components, [selectedStdCode]: selectedStdAmount },
+                        }))
+                        setSelectedStdCode('')
+                        setSelectedStdAmount('')
+                      }}
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      {t('settingsPage.add')}
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-8 shrink-0"
-                    onClick={() => {
-                      const val = Number(selectedStdAmount)
-                      if (!selectedStdCode || selectedStdAmount.trim() === '' || !Number.isFinite(val) || val < 0) {
-                        toast.error(t('payroll.detail.standardComponentValidation'))
-                        return
-                      }
-                      onUpdateDraft((d) => ({
-                        ...d,
-                        components: { ...d.components, [selectedStdCode]: selectedStdAmount },
-                      }))
-                      setSelectedStdCode('')
-                      setSelectedStdAmount('')
-                    }}
-                  >
-                    <Plus className="mr-1 h-3.5 w-3.5" />
-                    {t('settingsPage.add')}
-                  </Button>
                 </div>
-              </div>
+              )}
 
               {/* Bloco 2: Item avulso personalizado */}
               <div className="rounded-lg border border-border bg-card p-3.5 space-y-2.5">
@@ -1678,8 +1876,8 @@ function EmployeeRecordDetail({
                     <Select value={extraType} onValueChange={(v) => setExtraType(v as 'earning' | 'deduction')}>
                       <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="earning">{t('payroll.detail.earning')}</SelectItem>
-                        <SelectItem value="deduction">{t('payroll.detail.deduction')}</SelectItem>
+                        {canEditAllowances && <SelectItem value="earning">{t('payroll.detail.earning')}</SelectItem>}
+                        {canEditDeductions && <SelectItem value="deduction">{t('payroll.detail.deduction')}</SelectItem>}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1725,7 +1923,7 @@ function EmployeeRecordDetail({
       </Card>
 
       {/* Employer cost breakdown */}
-      {(record.employer_inss != null || record.employer_cost != null) && (
+      {canViewEmployerCost && (record.employer_inss != null || record.employer_cost != null) && (
         <Card>
           <CardHeader className="pb-3 pt-5 px-5">
             <CardTitle className="text-sm font-semibold">{t('payroll.detail.employerCharges')}</CardTitle>

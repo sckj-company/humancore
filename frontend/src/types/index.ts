@@ -7,6 +7,10 @@ export interface User {
   is_active: boolean
   roles: string[]
   permissions: string[]
+  tenant_id?: number | null
+  accessible_tenants?: Array<{ id: number; name: string; slug: string; status?: string; logo_path?: string | null }>
+  active_department_ids?: number[] | null
+  active_permission_group_id?: number | null
   employee?: EmployeeSummary | null
   tenant?: Tenant | null
 }
@@ -51,10 +55,12 @@ export interface EmployeeSummary {
   state?: string
   postal_code?: string
   status: EmployeeStatus
+  approval_status?: 'pending' | 'approved'
+  approved_at?: string | null
   hired_at?: string
   active_contract?: {
     id?: number
-    base_salary: number
+    base_salary: number | null
     contract_type: ContractType
     end_date?: string | null
     is_active?: boolean
@@ -100,6 +106,10 @@ export interface Employee {
   photo_path?: string
   photo_url?: string
   status: EmployeeStatus
+  approval_status?: 'pending' | 'approved'
+  approved_at?: string | null
+  unverified_documents_count?: number
+  documents_count?: number
   hired_at?: string
   probation_end?: string
   termination_at?: string
@@ -370,6 +380,7 @@ export interface PayrollRecord {
   status: PayrollRecordStatus
   is_outdated?: boolean
   outdated_reason?: string | null
+  contract_type?: string | null
   approved_at?: string
   paid_at?: string
   details?: {
@@ -550,6 +561,7 @@ export type SettingGroups = Record<string, SettingItem[]>
 export interface DocumentRequirement {
   type: string
   label: string
+  required?: boolean
 }
 
 export interface EmployeeDocument {
@@ -568,6 +580,9 @@ export interface EmployeeDocument {
   is_expired?: boolean
   notes?: string | null
   is_confidential: boolean
+  is_verified?: boolean
+  verified_at?: string | null
+  verified_by?: { id: number; name: string } | null
   created_at?: string
   employee?: Pick<EmployeeSummary, 'id' | 'full_name' | 'employee_code'>
 }
@@ -901,6 +916,19 @@ export interface Benefit {
   updated_at?: string
 }
 
+export interface DeductionInstallment {
+  id: number
+  installment_number: number
+  reference_month: string
+  percentage: number | null
+  amount: number | null
+  status: 'pending' | 'paid' | 'cancelled' | string
+  status_label?: string
+  payroll_period_id?: number | null
+  payroll_period_name?: string | null
+  paid_at?: string | null
+}
+
 export interface Deduction {
   id: number
   employee_id: number
@@ -917,9 +945,13 @@ export interface Deduction {
   installment_count?: number | null
   installment_amount?: number | null
   start_period?: string | null
+  requested_at?: string | null
   is_recurring: boolean
   is_mandatory: boolean
   legal_basis?: string | null
+  has_signed_document?: boolean
+  signed_document_url?: string | null
+  signed_document_uploaded_at?: string | null
   status: DeductionStatus
   status_label: string
   status_variant: 'success' | 'warning' | 'info' | 'destructive'
@@ -929,6 +961,7 @@ export interface Deduction {
   notes?: string | null
   cancellation_reason?: string | null
   cancelled_at?: string | null
+  installments?: DeductionInstallment[]
   employee?: Pick<EmployeeSummary, 'id' | 'full_name' | 'employee_code'> | null
   approver?: { id: number; name: string } | null
   created_at?: string
@@ -1031,4 +1064,27 @@ export interface SuperAdminDashboard {
   }
   tenant_trend: { month: string; label: string; count: number }[]
   segments: { small: number; medium: number; large: number }
+}
+
+export interface EmployeeEducation {
+  id: number
+  tenant_id: number
+  employee_id?: number | null
+  is_general?: boolean
+  title?: string | null
+  reason: string
+  sanction_warning?: string | null
+  occurred_on?: string | null
+  has_document: boolean
+  document_name?: string | null
+  document_mime?: string | null
+  document_url?: string | null
+  has_signed_document: boolean
+  signed_document_name?: string | null
+  signed_document_mime?: string | null
+  signed_document_url?: string | null
+  signed_document_uploaded_at?: string | null
+  creator?: { id: number; name: string } | null
+  created_at?: string
+  updated_at?: string
 }

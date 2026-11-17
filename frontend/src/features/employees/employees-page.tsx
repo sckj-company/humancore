@@ -1,10 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Search, Eye, Filter, X } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Plus, Search, Eye, Filter, X, CalendarCheck2, FileWarning } from 'lucide-react'
 import { api } from '@/lib/api'
-import { useAuthStore } from '@/stores/auth-store'
+import { hasFieldPermission, useAuthStore } from '@/stores/auth-store'
 import { useEmployeesFilterStore } from '@/stores/employees-filter-store'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -14,9 +14,11 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { EmployeeImportModal } from '@/features/employees/components/employee-import-modal'
+import { AttendanceReportDialog } from '@/features/employees/attendance-report-dialog'
 import type { Paginated, EmployeeSummary } from '@/types'
 
 const statusColor: Record<string, string> = {
+  pending: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
   active: 'bg-success/10 text-success',
   inactive: 'bg-muted text-muted-foreground',
   suspended: 'bg-warning/10 text-warning',
@@ -25,6 +27,10 @@ const statusColor: Record<string, string> = {
 }
 
 function getDisplayStatus(e: EmployeeSummary): string {
+  if (e.approval_status === 'pending') {
+    return 'pending'
+  }
+
   const contractEnded =
     e.status === 'active' &&
     !!e.active_contract?.end_date &&
@@ -40,9 +46,13 @@ function getDisplayStatus(e: EmployeeSummary): string {
 export function EmployeesPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const tenantKey = localStorage.getItem('hrms_selected_tenant') || String(user?.tenant?.id ?? '')
   const { search, status, page, setSearch, setStatus, setPage, syncTenant, resetFilters } = useEmployeesFilterStore()
+  const [reportDialogOpen, setReportDialogOpen] = useState(false)
+  const [reportEmployeeId, setReportEmployeeId] = useState<number | null>(null)
+  const urlStatus = searchParams.get('status')
 
   useEffect(() => {
     if (tenantKey) {
@@ -50,7 +60,34 @@ export function EmployeesPage() {
     }
   }, [tenantKey, syncTenant])
 
+  useEffect(() => {
+    if (urlStatus && ['all', 'pending', 'active', 'inactive', 'terminated', 'suspended'].includes(urlStatus)) {
+      setStatus(urlStatus)
+    }
+  }, [urlStatus, setStatus])
+
+  const handleStatusChange = (value: string) => {
+    setStatus(value)
+    if (searchParams.has('status')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('status')
+      setSearchParams(next, { replace: true })
+    }
+  }
+
+  const handleResetFilters = () => {
+    resetFilters()
+    if (searchParams.has('status')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('status')
+      setSearchParams(next, { replace: true })
+    }
+  }
+
   const hasActiveFilters = search.trim() !== '' || status !== 'all'
+  const canViewSalary =
+    hasFieldPermission(user, 'employee', 'salary', 'view')
+    || hasFieldPermission(user, 'contract', 'base_salary', 'view')
 
   const params: Record<string, string | number> = { page, per_page: 12 }
   if (search) params.search = search
@@ -68,6 +105,23 @@ export function EmployeesPage() {
         description={t('employeesPage.totalEmployees', { count: data?.meta?.total ?? 0 })}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" asChild>
+              <Link to="/educations">
+                <FileWarning className="mr-2 h-4 w-4 shrink-0" />
+                {t('employeeEducation.generalPageTitle', { defaultValue: 'Educação Geral' })}
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setReportEmployeeId(null)
+                setReportDialogOpen(true)
+              }}
+            >
+              <CalendarCheck2 className="mr-2 h-4 w-4 shrink-0" />
+              {t('attendanceReport.button', { defaultValue: 'Relatório de Presenças' })}
+            </Button>
             <EmployeeImportModal onSuccess={() => refetch()} />
             <Button asChild className="h-auto min-h-9 max-w-full whitespace-normal text-center">
               <Link to="/employees/new">
@@ -91,13 +145,14 @@ export function EmployeesPage() {
               />
             </div>
             <div className="w-full sm:w-48">
-              <Select value={status} onValueChange={setStatus}>
+              <Select value={status} onValueChange={handleStatusChange}>
                 <SelectTrigger>
                   <Filter className="mr-2 h-4 w-4" />
                   <SelectValue placeholder={t('common.status')} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{t('common.all')}</SelectItem>
+                  <SelectItem value="pending">{t('employeesPage.status.pending', { defaultValue: 'Pendente (Aguardando Aprovação)' })}</SelectItem>
                   <SelectItem value="active">{t('employeesPage.status.active')}</SelectItem>
                   <SelectItem value="inactive">{t('employeesPage.status.inactive')}</SelectItem>
                   <SelectItem value="terminated">{t('employeesPage.status.terminated')}</SelectItem>
@@ -106,7 +161,7 @@ export function EmployeesPage() {
               </Select>
             </div>
             {hasActiveFilters && (
-              <Button variant="outline" onClick={resetFilters} className="shrink-0">
+              <Button variant="outline" onClick={handleResetFilters} className="shrink-0">
                 <X className="mr-1.5 h-4 w-4" />
                 {t('employeesPage.clearFilters', { defaultValue: 'Limpar filtros' })}
               </Button>
@@ -145,7 +200,9 @@ export function EmployeesPage() {
                     <th className="px-6 py-3 font-medium">{t('employeesPage.department')}</th>
                     <th className="px-6 py-3 font-medium">{t('common.status')}</th>
                     <th className="px-6 py-3 font-medium">{t('employeesPage.hireDate')}</th>
-                    <th className="px-6 py-3 font-medium text-right">{t('employeesPage.salary')}</th>
+                    {canViewSalary && (
+                      <th className="px-6 py-3 font-medium text-right">{t('employeesPage.salary')}</th>
+                    )}
                     <th className="px-6 py-3 font-medium text-right">{t('common.actions')}</th>
                   </tr>
                 </thead>
@@ -189,17 +246,32 @@ export function EmployeesPage() {
                       <td className="px-6 py-3 text-muted-foreground">
                         {e.hired_at ? new Intl.DateTimeFormat(i18n.language).format(new Date(e.hired_at)) : '—'}
                       </td>
-                      <td className="px-6 py-3 text-right font-mono text-sm">
-                        {e.active_contract
-                          ? new Intl.NumberFormat(i18n.language).format(e.active_contract.base_salary)
-                          : '—'}
-                      </td>
+                      {canViewSalary && (
+                        <td className="px-6 py-3 text-right font-mono text-sm">
+                          {e.active_contract && e.active_contract.base_salary != null
+                            ? new Intl.NumberFormat(i18n.language).format(e.active_contract.base_salary)
+                            : '—'}
+                        </td>
+                      )}
                       <td className="px-6 py-3 text-right" onClick={(ev) => ev.stopPropagation()}>
-                        <Button variant="ghost" size="icon-sm" asChild>
-                          <Link to={`/employees/${e.id}`} aria-label={t('employeesPage.viewEmployee', { name: e.full_name })}>
-                            <Eye className="h-4 w-4" />
-                          </Link>
-                        </Button>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            title={t('attendanceReport.employeeReport', { defaultValue: 'Relatório de presenças deste funcionário' })}
+                            onClick={() => {
+                              setReportEmployeeId(e.id)
+                              setReportDialogOpen(true)
+                            }}
+                          >
+                            <CalendarCheck2 className="h-4 w-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon-sm" asChild>
+                            <Link to={`/employees/${e.id}`} aria-label={t('employeesPage.viewEmployee', { name: e.full_name })}>
+                              <Eye className="h-4 w-4" />
+                            </Link>
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                     )
@@ -235,6 +307,14 @@ export function EmployeesPage() {
           </CardContent>
         </Card>
       )}
+
+      <AttendanceReportDialog
+        open={reportDialogOpen}
+        onOpenChange={setReportDialogOpen}
+        initialEmployeeId={reportEmployeeId}
+        initialSearch={search}
+        initialEmployeeStatus={status}
+      />
     </div>
   )
 }
