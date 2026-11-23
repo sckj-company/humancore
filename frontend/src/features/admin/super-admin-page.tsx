@@ -33,6 +33,7 @@ import {
   ArrowUpRight,
   Copy,
   ClipboardPaste,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -56,6 +57,7 @@ import {
 import { PlansManagementTab } from '@/features/admin/plans-management-tab'
 import { PlatformBillingTab } from '@/features/admin/platform-billing-tab'
 import { RelationshipsAndSubscriptionsTab } from '@/features/admin/relationships-tab'
+import { CompanyDossierModal, CompanyPayrollReportsTab } from '@/features/admin/company-payroll-reports-tab'
 import type { Paginated, Tenant } from '@/types'
 
 // ── Constantes Angola ─────────────────────────────────────────────────────────
@@ -359,6 +361,7 @@ export function SuperAdminPage() {
   const [activeTab, setActiveTab] = useState<'info' | 'address' | 'config' | 'admin'>('info')
 
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null)
+  const [dossierTenantId, setDossierTenantId] = useState<number | null>(null)
   const [usersDialogOpen, setUsersDialogOpen] = useState(false)
   const [userDialogOpen, setUserDialogOpen] = useState(false)
   const [userForm, setUserForm] = useState<UserForm>(emptyUserForm)
@@ -679,7 +682,13 @@ export function SuperAdminPage() {
       toast.error(t('superAdminPage.tenantPermissionRequired'))
       return
     }
-    createPlatformUser.mutate({ ...platformUserForm, tenant_accesses: platformUserAccesses })
+    createPlatformUser.mutate({
+      ...platformUserForm,
+      tenant_accesses: platformUserAccesses.map((a) => ({
+        ...a,
+        permissions: normalizeTenantPermissions(a.permissions),
+      })),
+    })
   }
 
   const openPlatformUserEdit = (user: PlatformUser) => {
@@ -697,7 +706,10 @@ export function SuperAdminPage() {
     updatePlatformUser.mutate({
       id: editingPlatformUser.id,
       permissions: platformUserPermissions,
-      tenant_accesses: editingPlatformUserAccesses,
+      tenant_accesses: editingPlatformUserAccesses.map((a) => ({
+        ...a,
+        permissions: normalizeTenantPermissions(a.permissions),
+      })),
     })
   }
 
@@ -721,9 +733,22 @@ export function SuperAdminPage() {
     setUserForm((prev) => ({ ...prev, role, permissions: defaults }))
   }
 
+  const platformOnlyPerms = new Set([
+    'manage_platform',
+    'manage_super_admins',
+    'view_any_tenant',
+    'view_tenant',
+    'create_tenant',
+    'update_tenant',
+    'delete_tenant',
+    'restore_tenant',
+    'force_delete_tenant',
+  ])
+
   const normalizeTenantPermissions = (perms: string[]) => {
     const allowed = new Set((tenantPermissionsQuery.data?.permissions ?? []).map((p) => p.name))
-    const filtered = allowed.size > 0 ? perms.filter((p) => allowed.has(p)) : [...perms]
+    const withoutPlatform = perms.filter((p) => !platformOnlyPerms.has(p))
+    const filtered = allowed.size > 0 ? withoutPlatform.filter((p) => allowed.has(p)) : withoutPlatform
     return [...new Set(filtered)]
   }
 
@@ -975,6 +1000,10 @@ export function SuperAdminPage() {
             <Activity className="h-4 w-4" />
             {t('superAdminPage.billingTab')}
           </TabsTrigger>
+          <TabsTrigger value="payroll-reports" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
+            <FileSpreadsheet className="h-4 w-4" />
+            {t('companyReports.tabTitleShort', { defaultValue: 'Relatórios & Resumos' })}
+          </TabsTrigger>
           <TabsTrigger value="permission-groups" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
             <Layers className="h-4 w-4" />
             {t('superAdminPage.permissionGroupsTab', { defaultValue: 'Grupos de permissões' })}
@@ -1100,6 +1129,15 @@ export function SuperAdminPage() {
                                 }}
                               >
                                 <ArrowUpRight className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title={t('companyReports.dossierRowAction', { defaultValue: 'Gerar Dossiê Completo PDF' })}
+                                aria-label={t('companyReports.dossierRowAction', { defaultValue: 'Gerar Dossiê Completo PDF' })}
+                                onClick={() => setDossierTenantId(tenantItem.id)}
+                              >
+                                <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />
                               </Button>
                               {canViewTenantUsers && (
                                 <Button
@@ -1402,6 +1440,10 @@ export function SuperAdminPage() {
             </Card>
           </TabsContent>
         )}
+
+        <TabsContent value="payroll-reports">
+          <CompanyPayrollReportsTab tenants={scopeTenantsList} />
+        </TabsContent>
       </Tabs>
 
       {/* ── Dialog: Criar / Editar Empresa ──────────────────────────── */}
@@ -1929,13 +1971,14 @@ export function SuperAdminPage() {
             </div>
 
             <TenantAccessScopeEditor
+              key={`create-platform-user-${platformUserDialogOpen}`}
               tenants={scopeTenantsList}
               permissionGroups={permissionGroupsList}
-              allPermissions={tenantPermissionList.length > 0 ? tenantPermissionList : platformPermissionList}
+              allPermissions={tenantPermissionList.length > 0 ? tenantPermissionList : normalizeTenantPermissions(platformPermissionList.map((p) => p.name)).map((name) => ({ name, group_name: platformPermissionList.find((p) => p.name === name)?.group_name ?? null }))}
               accesses={platformUserAccesses}
               onChange={setPlatformUserAccesses}
               defaultRole="hr-manager"
-              basePermissions={platformUserForm.permissions}
+              basePermissions={normalizeTenantPermissions(platformUserForm.permissions)}
             />
 
             <div className="flex justify-end gap-2">
@@ -1996,13 +2039,14 @@ export function SuperAdminPage() {
             />
 
             <TenantAccessScopeEditor
+              key={`edit-platform-user-${editingPlatformUser?.id ?? 'none'}`}
               tenants={scopeTenantsList}
               permissionGroups={permissionGroupsList}
-              allPermissions={tenantPermissionList.length > 0 ? tenantPermissionList : platformPermissionList}
+              allPermissions={tenantPermissionList.length > 0 ? tenantPermissionList : normalizeTenantPermissions(platformPermissionList.map((p) => p.name)).map((name) => ({ name, group_name: platformPermissionList.find((p) => p.name === name)?.group_name ?? null }))}
               accesses={editingPlatformUserAccesses}
               onChange={setEditingPlatformUserAccesses}
               defaultRole="hr-manager"
-              basePermissions={platformUserPermissions}
+              basePermissions={normalizeTenantPermissions(platformUserPermissions)}
             />
 
             <div className="flex justify-end gap-2">
@@ -2377,6 +2421,15 @@ export function SuperAdminPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <CompanyDossierModal
+        tenants={scopeTenantsList}
+        initialTenantId={dossierTenantId}
+        open={dossierTenantId != null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setDossierTenantId(null)
+        }}
+      />
     </div>
   )
 }

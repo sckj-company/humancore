@@ -30,7 +30,7 @@ class PayrollPeriod extends Model
         'approved' => ['closed', 'paid'],
         'closed' => ['paid', 'open'],
         'paid' => [],
-        'failed' => ['processing', 'open'],
+        'failed' => ['processing', 'open', 'pending_validation', 'completed'],
         'cancelled' => [],
     ];
 
@@ -88,6 +88,16 @@ class PayrollPeriod extends Model
     public function records()
     {
         return $this->hasMany(PayrollRecord::class);
+    }
+
+    public function report()
+    {
+        return $this->hasOne(PayrollPeriodReport::class);
+    }
+
+    public function isReportable(): bool
+    {
+        return in_array($this->status, PayrollPeriodReport::REPORTABLE_PERIOD_STATUSES, true);
     }
 
     public function displayName(): string
