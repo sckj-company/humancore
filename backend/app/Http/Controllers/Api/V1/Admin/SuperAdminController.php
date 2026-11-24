@@ -13,6 +13,7 @@ use App\Models\Tenant;
 use App\Models\TenantRelationship;
 use App\Models\User;
 use App\Models\UserTenantAccess;
+use App\Scopes\TenantScope;
 use App\Services\Audit\AuditService;
 use App\Services\SaaS\PlanEntitlementService;
 use App\Services\SaaS\TenantHierarchyService;
@@ -40,26 +41,63 @@ class SuperAdminController extends BaseController
         'force_delete_tenant',
     ];
 
+    /**
+     * @return array<int, int>|null Null significa acesso global a todas as empresas.
+     */
+    private function scopedTenantIds(User $user): ?array
+    {
+        if ($user->hasRole('super-admin')) {
+            return null;
+        }
+
+        if ($user->hasRole('super-admin-limited') && ! $user->tenantAccesses()->exists()) {
+            return null;
+        }
+
+        return $user->accessibleTenants()
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
     public function dashboard(Request $request): JsonResponse
     {
         $this->authorize('viewAny', Tenant::class);
 
-        $totalTenants = Tenant::query()->count();
-        $activeTenants = Tenant::query()->where('status', 'active')->count();
-        $inactiveTenants = Tenant::query()->where('status', 'inactive')->count();
-        $suspendedTenants = Tenant::query()->where('status', 'suspended')->count();
-        $totalEmployees = Employee::withoutGlobalScopes()->count();
-        $activeEmployees = Employee::withoutGlobalScopes()->where('status', 'active')->count();
-        $totalUsers = User::query()->count();
+        $scopedIds = $this->scopedTenantIds($request->user());
+        $scopedFilter = $scopedIds === [] ? [0] : $scopedIds;
+
+        $tenantScope = fn ($query) => $query->when(
+            $scopedFilter !== null,
+            fn ($q) => $q->whereIn('id', $scopedFilter)
+        );
+
+        $totalTenants = $tenantScope(Tenant::query())->count();
+        $activeTenants = $tenantScope(Tenant::query())->where('status', 'active')->count();
+        $inactiveTenants = $tenantScope(Tenant::query())->where('status', 'inactive')->count();
+        $suspendedTenants = $tenantScope(Tenant::query())->where('status', 'suspended')->count();
+        $totalEmployees = Employee::withoutGlobalScope(TenantScope::class)
+            ->when($scopedFilter !== null, fn ($q) => $q->whereIn('tenant_id', $scopedFilter))
+            ->count();
+        $activeEmployees = Employee::withoutGlobalScope(TenantScope::class)
+            ->when($scopedFilter !== null, fn ($q) => $q->whereIn('tenant_id', $scopedFilter))
+            ->where('status', 'active')
+            ->count();
+        $totalUsers = User::query()
+            ->when($scopedFilter !== null, fn ($q) => $q->where(function ($uq) use ($scopedFilter): void {
+                $uq->whereIn('tenant_id', $scopedFilter)
+                    ->orWhereHas('tenantAccesses', fn ($aq) => $aq->whereIn('tenant_id', $scopedFilter)->where('is_active', true));
+            }))
+            ->count();
         $superAdmins = User::query()->whereHas('roles', fn ($q) => $q->whereIn('name', ['super-admin', 'super-admin-limited']))->count();
 
-        $tenantTrend = collect(range(11, 0))->map(function ($monthsAgo) {
+        $tenantTrend = collect(range(11, 0))->map(function ($monthsAgo) use ($tenantScope) {
             $month = now()->startOfMonth()->subMonths($monthsAgo);
 
             return [
                 'month' => $month->format('Y-m'),
                 'label' => $month->locale(app()->getLocale())->translatedFormat('M/y'),
-                'count' => Tenant::query()
+                'count' => $tenantScope(Tenant::query())
                     ->whereYear('created_at', $month->year)
                     ->whereMonth('created_at', $month->month)
                     ->count(),
@@ -72,8 +110,10 @@ class SuperAdminController extends BaseController
             'large' => 0,
         ];
 
-        $byTenant = Tenant::query()
-            ->withCount('employees')
+        $byTenant = $tenantScope(Tenant::query())
+            ->withCount([
+                'employees' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+            ])
             ->orderByDesc('created_at')
             ->get()
             ->map(function (Tenant $tenant) use (&$segments) {
@@ -136,10 +176,15 @@ class SuperAdminController extends BaseController
                 'tenant_accesses' => $this->formatTenantAccesses($user),
             ]);
 
-        $permissions = Permission::query()
+        $permissionsQuery = Permission::query()
             ->where('guard_name', 'web')
-            ->where('name', '!=', 'manage_platform')
-            ->whereIn('name', $request->user()->getAllPermissions()->pluck('name'))
+            ->where('name', '!=', 'manage_platform');
+
+        if (! $request->user()->hasRole('super-admin')) {
+            $permissionsQuery->whereIn('name', $request->user()->getAllPermissions()->pluck('name'));
+        }
+
+        $permissions = $permissionsQuery
             ->orderBy('group_name')
             ->orderBy('name')
             ->get(['name', 'group_name']);
@@ -283,10 +328,16 @@ class SuperAdminController extends BaseController
      */
     private function validateAssignablePlatformUserPermissions(Request $request, array $requestedPermissions): void
     {
-        $assignablePermissions = $request->user()->getAllPermissions()
-            ->reject(fn (Permission $permission) => $permission->name === 'manage_platform')
-            ->pluck('name')
-            ->all();
+        $assignablePermissions = $request->user()->hasRole('super-admin')
+            ? Permission::query()
+                ->where('guard_name', 'web')
+                ->where('name', '!=', 'manage_platform')
+                ->pluck('name')
+                ->all()
+            : $request->user()->getAllPermissions()
+                ->reject(fn (Permission $permission) => $permission->name === 'manage_platform')
+                ->pluck('name')
+                ->all();
 
         if (array_diff($requestedPermissions, $assignablePermissions)) {
             abort(403, 'Não pode atribuir permissões que não possui.');
@@ -307,12 +358,21 @@ class SuperAdminController extends BaseController
     {
         $this->authorize('viewAny', Tenant::class);
 
+        $scopedIds = $this->scopedTenantIds($request->user());
+        $scopedFilter = $scopedIds === [] ? [0] : $scopedIds;
+
         $tenants = Tenant::query()
+            ->when($scopedFilter !== null, fn ($q) => $q->whereIn('id', $scopedFilter))
             ->with([
                 'latestSubscription.plan:id,name,slug,currency,base_price',
                 'activeManagerRelationship.managerTenant:id,name,slug',
             ])
-            ->withCount(['employees', 'users', 'departments', 'activeManagedRelationships'])
+            ->withCount([
+                'employees' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'users',
+                'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'activeManagedRelationships',
+            ])
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = $request->string('search');
                 $q->where(function ($sub) use ($term) {
@@ -370,6 +430,7 @@ class SuperAdminController extends BaseController
             'email'              => ['nullable', 'email', 'max:255'],
             'billing_email'      => ['nullable', 'email', 'max:255'],
             'phone'              => ['nullable', 'string', 'max:50'],
+            'website'            => ['nullable', 'url', 'max:255'],
             'tax_id'             => ['nullable', 'string', 'max:100'],
             'inss_number'        => ['nullable', 'string', 'max:100'],
             'legal_entity_type'  => ['nullable', 'string', 'max:50'],
@@ -378,6 +439,7 @@ class SuperAdminController extends BaseController
             'city'               => ['nullable', 'string', 'max:150'],
             'province'           => ['nullable', 'string', 'max:150'],
             'country'            => ['nullable', 'string', 'max:100'],
+            'postal_code'        => ['nullable', 'string', 'max:50'],
             'currency'           => ['nullable', 'string', 'size:3'],
             'locale'             => ['nullable', 'string', 'max:10'],
             'timezone'           => ['nullable', 'string', 'max:100'],
@@ -460,9 +522,12 @@ class SuperAdminController extends BaseController
         ]);
     }
 
-    public function listTenantUsers(Tenant $tenant): JsonResponse
+    public function listTenantUsers(Request $request, Tenant $tenant): JsonResponse
     {
         $this->authorize('view', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
 
         $users = User::query()
             ->where(function ($query) use ($tenant) {
@@ -490,6 +555,9 @@ class SuperAdminController extends BaseController
     public function storeUser(Request $request, Tenant $tenant): JsonResponse
     {
         $this->authorize('update', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
 
         $data = $request->validate([
             'name'          => ['required', 'string', 'max:255'],
@@ -554,6 +622,9 @@ class SuperAdminController extends BaseController
     public function updateUser(Request $request, Tenant $tenant, User $user): JsonResponse
     {
         $this->authorize('update', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
 
         $belongsToTenant = $user->tenant_id === $tenant->id
             || $user->tenantAccesses()->where('tenant_id', $tenant->id)->exists();
@@ -617,11 +688,14 @@ class SuperAdminController extends BaseController
         ], 'Utilizador atualizado com sucesso.');
     }
 
-    public function tenantDepartments(Tenant $tenant): JsonResponse
+    public function tenantDepartments(Request $request, Tenant $tenant): JsonResponse
     {
         $this->authorize('view', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
 
-        $departments = Department::withoutGlobalScopes()
+        $departments = Department::withoutGlobalScope(TenantScope::class)
             ->where('tenant_id', $tenant->id)
             ->orderBy('name')
             ->get(['id', 'name', 'tenant_id']);
@@ -717,6 +791,10 @@ class SuperAdminController extends BaseController
                 ? array_values(array_unique(array_map('strval', $entry['permissions'])))
                 : null;
 
+            if ($groupId === null && $perms === []) {
+                $perms = null;
+            }
+
             if ($perms !== null) {
                 $this->validateTenantAssignablePermissions($perms);
                 if ($isPlatformUser && $actorPermissions !== null && array_diff($perms, $actorPermissions)) {
@@ -726,7 +804,7 @@ class SuperAdminController extends BaseController
 
             $deptIds = array_values(array_unique(array_map('intval', $entry['department_ids'] ?? [])));
             if ($deptIds !== []) {
-                $validDeptIds = Department::withoutGlobalScopes()
+                $validDeptIds = Department::withoutGlobalScope(TenantScope::class)
                     ->where('tenant_id', $tenantId)
                     ->whereIn('id', $deptIds)
                     ->pluck('id')
@@ -787,9 +865,12 @@ class SuperAdminController extends BaseController
         }
     }
 
-    public function destroyUser(Tenant $tenant, User $user): JsonResponse
+    public function destroyUser(Request $request, Tenant $tenant, User $user): JsonResponse
     {
         $this->authorize('update', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
 
         if ($user->tenant_id !== $tenant->id) {
             return $this->error('Utilizador não pertence a esta empresa.', 403);
@@ -823,25 +904,45 @@ class SuperAdminController extends BaseController
         return $this->success(null, 'Palavra-passe do utilizador atualizada com sucesso.');
     }
 
-    public function showTenant(Tenant $tenant): JsonResponse
+    public function showTenant(Request $request, Tenant $tenant): JsonResponse
     {
         $this->authorize('view', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
 
         return $this->success(new TenantResource(
-            $tenant->loadCount(['employees', 'users', 'departments'])
+            $tenant->loadCount([
+                'employees' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'users',
+                'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+            ])
         ));
     }
 
     public function updateTenant(Request $request, Tenant $tenant): JsonResponse
     {
         $this->authorize('update', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'slug' => ['sometimes', 'string', 'max:255', 'regex:/^[a-z0-9-]+$/', 'unique:tenants,slug,'.$tenant->id],
             'email' => ['nullable', 'email', 'max:255'],
+            'billing_email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
+            'website' => ['nullable', 'url', 'max:255'],
             'tax_id' => ['nullable', 'string', 'max:100'],
+            'inss_number' => ['nullable', 'string', 'max:100'],
+            'legal_entity_type' => ['nullable', 'string', 'max:50'],
+            'economic_sector' => ['nullable', 'string', 'max:150'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'city' => ['nullable', 'string', 'max:150'],
+            'province' => ['nullable', 'string', 'max:150'],
+            'country' => ['nullable', 'string', 'max:100'],
+            'postal_code' => ['nullable', 'string', 'max:50'],
             'currency' => ['nullable', 'string', 'size:3'],
             'locale' => ['nullable', 'string', 'max:10'],
             'timezone' => ['nullable', 'string', 'max:100'],
@@ -856,11 +957,14 @@ class SuperAdminController extends BaseController
         );
     }
 
-    public function destroyTenant(Tenant $tenant): JsonResponse
+    public function destroyTenant(Request $request, Tenant $tenant): JsonResponse
     {
         $this->authorize('delete', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
 
-        if ($tenant->employees()->exists()) {
+        if ($tenant->employees()->withoutGlobalScope(TenantScope::class)->exists()) {
             return $this->error('Não é possível eliminar uma empresa com funcionários associados.', 422);
         }
 
