@@ -725,6 +725,23 @@ class SuperAdminController extends BaseController
             );
         }
 
+        $creator = $request->user();
+        if (
+            $creator
+            && $creator->hasRole('super-admin-limited')
+            && $creator->tenantAccesses()->where('is_exception', false)->exists()
+        ) {
+            UserTenantAccess::query()->updateOrCreate(
+                ['user_id' => $creator->id, 'tenant_id' => $tenant->id],
+                [
+                    'role_name' => 'admin',
+                    'is_active' => true,
+                    'is_exception' => false,
+                    'granted_by' => $creator->id,
+                ],
+            );
+        }
+
         $this->flushTenantCaches($tenant->id);
 
         return $this->success(

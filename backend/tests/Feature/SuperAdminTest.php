@@ -1308,4 +1308,55 @@ class SuperAdminTest extends TestCase
 
         $this->assertGreaterThan(0, $checkedCount);
     }
+
+    public function test_whitelist_scoped_limited_super_admin_sees_newly_created_company_in_list_and_reports(): void
+    {
+        $existingTenant = Tenant::factory()->create(['status' => 'active']);
+        $limitedRole = Role::firstOrCreate(['name' => 'super-admin-limited', 'guard_name' => 'web']);
+        $limitedAdmin = User::factory()->create(['is_active' => true]);
+        $limitedAdmin->assignRole($limitedRole);
+        $limitedAdmin->givePermissionTo(['view_any_tenant', 'view_tenant', 'create_tenant']);
+        $limitedAdmin->tenantAccesses()->create([
+            'tenant_id' => $existingTenant->id,
+            'role_name' => 'admin',
+            'permissions' => ['view_any_employee'],
+            'department_ids' => [],
+            'is_active' => true,
+            'is_exception' => false,
+        ]);
+
+        $createRes = $this->actingAs($limitedAdmin, 'sanctum')
+            ->postJson('/api/v1/superadmin/tenants', [
+                'name' => 'Empresa Criada Por Limitado',
+                'status' => 'active',
+            ])
+            ->assertCreated();
+
+        $newTenantId = (int) $createRes->json('data.id');
+
+        $this->assertDatabaseHas('user_tenant_accesses', [
+            'user_id' => $limitedAdmin->id,
+            'tenant_id' => $newTenantId,
+            'is_active' => true,
+            'is_exception' => false,
+        ]);
+
+        $listedIds = collect(
+            $this->actingAs($limitedAdmin, 'sanctum')
+                ->getJson('/api/v1/superadmin/tenants?status=active')
+                ->assertOk()
+                ->json('data.data')
+        )->pluck('id')->all();
+
+        $this->assertContains($newTenantId, $listedIds);
+
+        $overviewIds = collect(
+            $this->actingAs($limitedAdmin, 'sanctum')
+                ->getJson('/api/v1/superadmin/payroll-reports/overview')
+                ->assertOk()
+                ->json('data.companies')
+        )->pluck('tenant_id')->all();
+
+        $this->assertContains($newTenantId, $overviewIds);
+    }
 }

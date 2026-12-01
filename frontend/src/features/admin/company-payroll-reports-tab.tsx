@@ -11,7 +11,6 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
-  Printer,
   Save,
   Search,
   XCircle,
@@ -219,16 +218,11 @@ function CompanyDossierModalBody({
     }
   }
 
-  const handlePrintOrDownload = async (disposition: 'inline' | 'attachment') => {
+  const handleDownloadDossier = async () => {
     if (tenantId == null || !inspectQuery.data?.can_print) return
     if (sections.length === 0) {
       toast.error(t('companyReports.selectAtLeastOneSection', { defaultValue: 'Selecione pelo menos uma secção para o PDF.' }))
       return
-    }
-
-    const previewTab = disposition === 'inline' ? window.open('', '_blank') : null
-    if (previewTab) {
-      previewTab.document.write('<p style="font-family:sans-serif;padding:24px;">A gerar dossiê completo em PDF...</p>')
     }
 
     setBusy(true)
@@ -239,31 +233,16 @@ function CompanyDossierModalBody({
         period_id: periodId ? Number(periodId) : inspectQuery.data.period?.id ?? undefined,
         sections,
         lang,
-        disposition,
+        disposition: 'attachment' as const,
       }
 
-      if (disposition === 'inline') {
-        const blob = await api.fetchBlobPost(
-          `superadmin/payroll-reports/tenants/${tenantId}/dossier.pdf`,
-          payload,
-        )
-        const blobUrl = URL.createObjectURL(blob)
-        if (previewTab && !previewTab.closed) {
-          previewTab.location.href = blobUrl
-        } else {
-          window.open(blobUrl, '_blank')
-        }
-        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
-      } else {
-        await api.downloadFilePost(
-          `superadmin/payroll-reports/tenants/${tenantId}/dossier.pdf`,
-          payload,
-          `resumo-completo-${inspectQuery.data.tenant.slug}-${year}-${String(month).padStart(2, '0')}.pdf`,
-        )
-      }
+      await api.downloadFilePost(
+        `superadmin/payroll-reports/tenants/${tenantId}/dossier.pdf`,
+        payload,
+        `resumo-completo-${inspectQuery.data.tenant.slug}-${year}-${String(month).padStart(2, '0')}.pdf`,
+      )
       toast.success(t('common.success'))
     } catch (error) {
-      if (previewTab && !previewTab.closed) previewTab.close()
       toast.error(getApiErrorMessage(error, t('companyReports.dossierError', { defaultValue: 'Erro ao gerar PDF completo da empresa.' })))
     } finally {
       setBusy(false)
@@ -481,25 +460,14 @@ function CompanyDossierModalBody({
         <Button type="button" variant="outline" onClick={onClose}>
           {t('common.cancel', { defaultValue: 'Cancelar' })}
         </Button>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!inspect?.can_print || sections.length === 0 || busy}
-            onClick={() => void handlePrintOrDownload('inline')}
-          >
-            {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Printer className="mr-1.5 h-4 w-4" />}
-            {t('companyReports.printDossier', { defaultValue: 'Imprimir PDF Completo' })}
-          </Button>
-          <Button
-            type="button"
-            disabled={!inspect?.can_print || sections.length === 0 || busy}
-            onClick={() => void handlePrintOrDownload('attachment')}
-          >
-            {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}
-            {t('companyReports.downloadDossier', { defaultValue: 'Baixar PDF Completo' })}
-          </Button>
-        </div>
+        <Button
+          type="button"
+          disabled={!inspect?.can_print || sections.length === 0 || busy}
+          onClick={() => void handleDownloadDossier()}
+        >
+          {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />}
+          {t('companyReports.downloadDossier', { defaultValue: 'Baixar PDF Completo' })}
+        </Button>
       </DialogFooter>
     </div>
   )
@@ -524,7 +492,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
   const currentDateLabel = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`
   const numFmt = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }), [i18n.language])
 
-  const [viewMode, setViewMode] = useState<'compliance' | 'monthly_companies'>('compliance')
+  const [viewMode, setViewMode] = useState<'compliance' | 'monthly_companies' | null>(null)
   const [periodicity, setPeriodicity] = useState<CompanyPayrollReportPeriodicity>('monthly')
   const [year, setYear] = useState<number>(now.getFullYear())
   const [month, setMonth] = useState<number>(now.getMonth() + 1)
@@ -820,23 +788,8 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     return updated
   }
 
-  const toggleMonthlyCompaniesMode = () => {
-    if (viewMode === 'monthly_companies') {
-      setViewMode('compliance')
-      return
-    }
-    if (periodicity !== 'monthly') {
-      setPeriodicity('monthly')
-    }
-    setViewMode('monthly_companies')
-  }
-
-  const handleMonthlyCompaniesPdf = async (disposition: 'inline' | 'attachment') => {
-    const previewTab = disposition === 'inline' ? window.open('', '_blank') : null
-    if (previewTab) {
-      previewTab.document.write('<p style="font-family:sans-serif;padding:24px;">A gerar relatório mensal de empresas...</p>')
-    }
-    setBusyAction(`monthly-companies-${disposition}`)
+  const handleDownloadMonthlyCompaniesPdf = async () => {
+    setBusyAction('monthly-companies-attachment')
     try {
       const entriesMap = new Map<number, { tenant_id: number } & MonthlyEntryDraft>()
       for (const c of scopedCompanies) {
@@ -853,22 +806,14 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         tenant_ids: exportTenantIds,
         entries,
         lang,
-        disposition,
+        disposition: 'attachment' as const,
       }
 
-      if (disposition === 'inline') {
-        const blob = await api.fetchBlobPost('superadmin/payroll-reports/monthly-companies.pdf', payload)
-        const blobUrl = URL.createObjectURL(blob)
-        if (previewTab && !previewTab.closed) previewTab.location.href = blobUrl
-        else window.open(blobUrl, '_blank')
-        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
-      } else {
-        await api.downloadFilePost(
-          'superadmin/payroll-reports/monthly-companies.pdf',
-          payload,
-          `formulario-acompanhamento-empresas-${year}-${String(month).padStart(2, '0')}.pdf`,
-        )
-      }
+      await api.downloadFilePost(
+        'superadmin/payroll-reports/monthly-companies.pdf',
+        payload,
+        `formulario-acompanhamento-empresas-${year}-${String(month).padStart(2, '0')}.pdf`,
+      )
 
       applySavedEntriesToCache(
         entries.map((entry) => ({
@@ -878,7 +823,6 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
       )
       toast.success(t('common.success'))
     } catch (error) {
-      if (previewTab && !previewTab.closed) previewTab.close()
       toast.error(
         getApiErrorMessage(
           error,
@@ -890,12 +834,8 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     }
   }
 
-  const handleGeneralSummary = async (disposition: 'inline' | 'attachment') => {
-    const previewTab = disposition === 'inline' ? window.open('', '_blank') : null
-    if (previewTab) {
-      previewTab.document.write('<p style="font-family:sans-serif;padding:24px;">A gerar resumo geral em PDF...</p>')
-    }
-    setBusyAction(`general-${disposition}`)
+  const handleDownloadGeneralSummary = async () => {
+    setBusyAction('general-attachment')
     try {
       const payload = {
         periodicity,
@@ -905,24 +845,15 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         semester: periodicity === 'semiannual' ? semester : undefined,
         tenant_ids: exportTenantIds,
         lang,
-        disposition,
+        disposition: 'attachment' as const,
       }
-      if (disposition === 'inline') {
-        const blob = await api.fetchBlobPost('superadmin/payroll-reports/general-summary.pdf', payload)
-        const blobUrl = URL.createObjectURL(blob)
-        if (previewTab && !previewTab.closed) previewTab.location.href = blobUrl
-        else window.open(blobUrl, '_blank')
-        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
-      } else {
-        await api.downloadFilePost(
-          'superadmin/payroll-reports/general-summary.pdf',
-          payload,
-          `resumo-geral-empresas-${overviewQuery.data?.range.code ?? year}.pdf`,
-        )
-      }
+      await api.downloadFilePost(
+        'superadmin/payroll-reports/general-summary.pdf',
+        payload,
+        `resumo-geral-empresas-${overviewQuery.data?.range.code ?? year}.pdf`,
+      )
       toast.success(t('common.success'))
     } catch (error) {
-      if (previewTab && !previewTab.closed) previewTab.close()
       toast.error(getApiErrorMessage(error, t('companyReports.summaryError', { defaultValue: 'Erro ao gerar resumo geral.' })))
     } finally {
       setBusyAction(null)
@@ -1002,17 +933,6 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
 
   const reportActionButtons = (
     <div className="flex flex-wrap items-center gap-2">
-      <Button
-        type="button"
-        variant={isMonthlyMode ? 'default' : 'outline'}
-        size="sm"
-        disabled={busyAction !== null}
-        onClick={toggleMonthlyCompaniesMode}
-      >
-        <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
-        {t('companyReports.monthlyCompaniesBtn', { defaultValue: 'Formulário Mensal Empresas' })}
-      </Button>
-
       {isMonthlyMode ? (
         <>
           <Button
@@ -1028,23 +948,9 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
           </Button>
           <Button
             type="button"
-            variant="outline"
             size="sm"
             disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-            onClick={() => void handleMonthlyCompaniesPdf('inline')}
-          >
-            {busyAction === 'monthly-companies-inline' ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Printer className="mr-1.5 h-3.5 w-3.5" />
-            )}
-            {t('companyReports.printMonthlyCompaniesPdf', { defaultValue: 'Imprimir Formulário Mensal PDF' })}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-            onClick={() => void handleMonthlyCompaniesPdf('attachment')}
+            onClick={() => void handleDownloadMonthlyCompaniesPdf()}
           >
             {busyAction === 'monthly-companies-attachment' ? (
               <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -1058,19 +964,9 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         <>
           <Button
             type="button"
-            variant="outline"
             size="sm"
             disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-            onClick={() => void handleGeneralSummary('inline')}
-          >
-            {busyAction === 'general-inline' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
-            {t('companyReports.printGeneralPdf', { defaultValue: 'Imprimir Resumo Geral PDF' })}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-            onClick={() => void handleGeneralSummary('attachment')}
+            onClick={() => void handleDownloadGeneralSummary()}
           >
             {busyAction === 'general-attachment' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
             {t('companyReports.downloadGeneralPdf', { defaultValue: 'Baixar Resumo Geral PDF' })}
@@ -1095,7 +991,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
   return (
     <div className="space-y-4">
       <Card>
-        <CardHeader>
+        <CardHeader className="pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
@@ -1108,12 +1004,62 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                 })}
               </CardDescription>
             </div>
-            <Badge variant="outline" className="text-xs">
-              {scopeBadgeLabel}
-            </Badge>
+            {viewMode !== null && (
+              <Badge variant="outline" className="text-xs">
+                {scopeBadgeLabel}
+              </Badge>
+            )}
           </div>
         </CardHeader>
+        <CardContent className="pt-0">
+          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+            <Button
+              type="button"
+              variant={viewMode === 'compliance' ? 'default' : 'outline'}
+              size="sm"
+              disabled={busyAction !== null}
+              onClick={() => setViewMode('compliance')}
+            >
+              <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+              {t('companyReports.monthlyReportModeBtn', { defaultValue: 'Relatório Mensal' })}
+            </Button>
+            <Button
+              type="button"
+              variant={viewMode === 'monthly_companies' ? 'default' : 'outline'}
+              size="sm"
+              disabled={busyAction !== null}
+              onClick={() => {
+                if (periodicity !== 'monthly') {
+                  setPeriodicity('monthly')
+                }
+                setViewMode('monthly_companies')
+              }}
+            >
+              <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
+              {t('companyReports.monthlyFormModeBtn', { defaultValue: 'Formulário Mensal' })}
+            </Button>
+          </div>
+        </CardContent>
       </Card>
+
+      {viewMode === null ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+            <FileSpreadsheet className="h-10 w-10 text-muted-foreground/60" />
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">
+                {t('companyReports.selectContextPromptTitle', { defaultValue: 'Selecione o tipo de documento' })}
+              </p>
+              <p className="max-w-md text-xs text-muted-foreground">
+                {t('companyReports.selectContextPromptDescription', {
+                  defaultValue: 'Escolha Formulário Mensal ou Relatório Mensal acima para abrir a tabela correspondente.',
+                })}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
 
       {/* KPIs Consolidados */}
       {overview && (
@@ -1652,6 +1598,8 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
           )}
         </CardContent>
       </Card>
+        </>
+      )}
 
       {/* Modal: Dossiê Completo de Empresa */}
       <CompanyDossierModal

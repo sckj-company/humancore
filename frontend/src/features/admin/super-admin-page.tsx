@@ -584,9 +584,21 @@ export function SuperAdminPage() {
         ? api.put<Tenant>(`superadmin/tenants/${editing.id}`, payload)
         : api.post<Tenant>('superadmin/tenants', payload)
     },
-    onSuccess: () => {
-      toast.success(editing ? t('superAdminPage.companyUpdated') : t('superAdminPage.companyCreated'))
+    onSuccess: (createdTenant) => {
+      const wasEditing = !!editing
+      toast.success(wasEditing ? t('superAdminPage.companyUpdated') : t('superAdminPage.companyCreated'))
       setDialogOpen(false)
+      if (!wasEditing) {
+        setPage(1)
+        setSearch('')
+        setStartDate('')
+        setEndDate('')
+        if (createdTenant?.status === 'active' && statusFilter !== 'active' && statusFilter !== 'all') {
+          setStatusFilter('active')
+        } else if (createdTenant?.status && createdTenant.status !== 'active' && statusFilter === 'active') {
+          setStatusFilter('all')
+        }
+      }
       invalidate()
     },
     onError: (e) => {
@@ -791,6 +803,7 @@ export function SuperAdminPage() {
       const errs: Record<string, string> = {}
       parsed.error.issues.forEach((i) => { errs[i.path[0] as string] = i.message })
       setErrors(errs)
+      toast.error(parsed.error.issues[0]?.message ?? t('superAdminPage.companySaveError'))
       return
     }
     setErrors({})
