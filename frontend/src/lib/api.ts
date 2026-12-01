@@ -68,12 +68,12 @@ class ApiClient {
     return response.data.data
   }
 
-  async get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
-    return this.request<T>({ method: 'GET', url, params })
+  async get<T>(url: string, params?: Record<string, unknown>, extraConfig?: AxiosRequestConfig): Promise<T> {
+    return this.request<T>({ ...extraConfig, method: 'GET', url, params })
   }
 
-  async post<T>(url: string, data?: unknown): Promise<T> {
-    return this.request<T>({ method: 'POST', url, data })
+  async post<T>(url: string, data?: unknown, extraConfig?: AxiosRequestConfig): Promise<T> {
+    return this.request<T>({ ...extraConfig, method: 'POST', url, data })
   }
 
   async upload<T>(url: string, formData: FormData, onUploadProgress?: (percent: number) => void): Promise<T> {

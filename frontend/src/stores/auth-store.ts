@@ -5,29 +5,77 @@ import type { User } from '@/types'
 interface AuthState {
   user: User | null
   token: string | null
+  impersonator: { user: User; token: string } | null
+  originalTenantId: string | null
   setAuth: (user: User, token: string) => void
   setUser: (user: User) => void
+  startImpersonation: (targetUser: User, targetToken: string, targetTenantId?: number | null) => void
+  stopImpersonation: () => void
   clear: () => void
 }
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       user: null,
       token: null,
+      impersonator: null,
+      originalTenantId: null,
       setAuth: (user, token) => {
         localStorage.setItem('hrms_token', token)
-        set({ user, token })
+        set({ user, token, impersonator: null, originalTenantId: null })
       },
       setUser: (user) => set({ user }),
+      startImpersonation: (targetUser, targetToken, targetTenantId) => {
+        const state = get()
+        const currentImpersonator =
+          state.impersonator ?? (state.user && state.token ? { user: state.user, token: state.token } : null)
+        const savedTenant =
+          state.impersonator !== null ? state.originalTenantId : localStorage.getItem('hrms_selected_tenant')
+
+        localStorage.setItem('hrms_token', targetToken)
+        if (targetTenantId) {
+          localStorage.setItem('hrms_selected_tenant', String(targetTenantId))
+        } else {
+          localStorage.removeItem('hrms_selected_tenant')
+        }
+
+        set({
+          user: targetUser,
+          token: targetToken,
+          impersonator: currentImpersonator,
+          originalTenantId: savedTenant ?? null,
+        })
+      },
+      stopImpersonation: () => {
+        const state = get()
+        if (!state.impersonator) return
+        localStorage.setItem('hrms_token', state.impersonator.token)
+        if (state.originalTenantId) {
+          localStorage.setItem('hrms_selected_tenant', state.originalTenantId)
+        } else {
+          localStorage.removeItem('hrms_selected_tenant')
+        }
+        set({
+          user: state.impersonator.user,
+          token: state.impersonator.token,
+          impersonator: null,
+          originalTenantId: null,
+        })
+      },
       clear: () => {
         localStorage.removeItem('hrms_token')
-        set({ user: null, token: null })
+        set({ user: null, token: null, impersonator: null, originalTenantId: null })
       },
     }),
     {
       name: 'hrms_auth',
-      partialize: (state) => ({ user: state.user, token: state.token }),
+      partialize: (state) => ({
+        user: state.user,
+        token: state.token,
+        impersonator: state.impersonator,
+        originalTenantId: state.originalTenantId,
+      }),
     },
   ),
 )
@@ -69,6 +117,12 @@ export function hasPlanFeature(user: User | null, feature?: string): boolean {
 export function canManageOtherTenants(user: User | null): boolean {
   if (!user) return false
   return Boolean(user.entitlements?.agency?.can_manage_other_tenants)
+}
+
+export function canSwitchUsers(user: User | null, impersonator?: { user: User; token: string } | null): boolean {
+  if (impersonator) return true
+  if (!user) return false
+  return isPlatformAdmin(user) || hasAnyRole(user, ['admin'])
 }
 
 export function isSubscriptionOperational(user: User | null): boolean {

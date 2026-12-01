@@ -1,0 +1,19 @@
+services:
+  app:
+    networks:
+      default: {}
+      shared-proxy:
+        aliases:
+          - humancore-app
+  frontend:
+    networks:
+      default: {}
+      shared-proxy:
+        aliases:
+          - humancore-frontend
+
+networks:
+  default: {}
+  shared-proxy:
+    name: shared-proxy
+    external: true

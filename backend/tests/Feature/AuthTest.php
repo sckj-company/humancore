@@ -130,4 +130,77 @@ class AuthTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('success', true);
     }
+
+    public function test_super_admin_can_list_switchable_users_and_impersonate_with_exact_permissions(): void
+    {
+        $superAdmin = User::factory()->create([
+            'tenant_id' => null,
+            'email' => 'sa@test.com',
+            'password' => Hash::make('password'),
+            'email_verified_at' => now(),
+            'is_active' => true,
+        ]);
+        $superAdmin->assignRole('super-admin');
+
+        $silva = $this->makeUser(['name' => 'Silva', 'email' => 'silva@test.com']);
+        $silva->assignRole('employee');
+
+        $saToken = $superAdmin->createToken('sa')->plainTextToken;
+
+        $listResp = $this->withToken($saToken)->getJson('/api/v1/auth/switchable-users?search=Silva');
+        $listResp->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonFragment(['name' => 'Silva', 'email' => 'silva@test.com']);
+
+        $impResp = $this->withToken($saToken)->postJson("/api/v1/auth/impersonate/{$silva->id}");
+        $impResp->assertOk()
+            ->assertJsonPath('data.user.id', $silva->id)
+            ->assertJsonPath('data.user.name', 'Silva')
+            ->assertJsonPath('data.user.roles.0', 'employee');
+
+        $silvaToken = $impResp->json('data.access_token');
+        $this->assertNotEmpty($silvaToken);
+
+        // Limpa cache do guard Sanctum em processo no PHPUnit antes de testar com outro Bearer token
+        $this->app['auth']->forgetGuards();
+
+        // O token devolvido aplica estritamente as permissões de Silva (bloqueado em switchable-users)
+        $this->withToken($silvaToken)
+            ->getJson('/api/v1/auth/switchable-users')
+            ->assertStatus(403);
+
+        // E /auth/me com o token de Silva devolve o próprio Silva
+        $this->withToken($silvaToken)
+            ->withHeader('X-Tenant-ID', (string) $silva->tenant_id)
+            ->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Silva');
+    }
+
+    public function test_tenant_admin_cannot_impersonate_super_admin_or_other_tenant_user(): void
+    {
+        $admin = $this->makeUser(['name' => 'Admin Empresa A']);
+        $admin->assignRole('admin');
+        $adminToken = $admin->createToken('adm')->plainTextToken;
+
+        $superAdmin = User::factory()->create([
+            'tenant_id' => null,
+            'email' => 'root@test.com',
+            'password' => Hash::make('password'),
+            'email_verified_at' => now(),
+            'is_active' => true,
+        ]);
+        $superAdmin->assignRole('super-admin');
+
+        $otherUser = $this->makeUser(['name' => 'Outro Tenant']);
+        $otherUser->assignRole('employee');
+
+        $this->withToken($adminToken)
+            ->postJson("/api/v1/auth/impersonate/{$superAdmin->id}")
+            ->assertStatus(403);
+
+        $this->withToken($adminToken)
+            ->postJson("/api/v1/auth/impersonate/{$otherUser->id}")
+            ->assertStatus(403);
+    }
 }

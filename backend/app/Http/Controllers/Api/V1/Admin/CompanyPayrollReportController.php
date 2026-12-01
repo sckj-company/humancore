@@ -60,6 +60,51 @@ class CompanyPayrollReportController extends BaseController
         );
     }
 
+    public function payrollSheet(Request $request, Tenant $tenant): JsonResponse
+    {
+        $this->authorizeTenantAccess($request->user(), $tenant);
+
+        $validated = $request->validate([
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['nullable', 'integer', 'min:1', 'max:12'],
+        ]);
+
+        $year = (int) ($validated['year'] ?? now()->year);
+        $month = isset($validated['month']) ? (int) $validated['month'] : null;
+
+        return $this->success(
+            $this->dossierService->buildTenantPayrollSheet($tenant, $year, $month)
+        );
+    }
+
+    public function payrollSheetByNif(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Tenant::class);
+
+        $validated = $request->validate([
+            'nif' => ['nullable', 'string', 'max:40'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['nullable', 'integer', 'min:1', 'max:12'],
+        ]);
+
+        $tenant = $this->dossierService->findTenantByTaxIdOrName(
+            $validated['nif'] ?? null,
+            $validated['name'] ?? null,
+        );
+
+        if (! $tenant || ! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Empresa não encontrada no HumanCore para o NIF/nome indicado.', 404);
+        }
+
+        $year = (int) ($validated['year'] ?? now()->year);
+        $month = isset($validated['month']) ? (int) $validated['month'] : null;
+
+        return $this->success(
+            $this->dossierService->buildTenantPayrollSheet($tenant, $year, $month)
+        );
+    }
+
     public function downloadCompanyDossier(Request $request, Tenant $tenant): SymfonyResponse
     {
         $this->authorizeTenantAccess($request->user(), $tenant);

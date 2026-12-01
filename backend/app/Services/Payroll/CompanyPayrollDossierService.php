@@ -1250,6 +1250,7 @@ class CompanyPayrollDossierService
         }
     }
 
+
     private function extractUploadedPdfBinary(?PayrollPeriodReport $report, string $docType): ?string
     {
         $doc = $report?->latestDocumentOfType($docType);
@@ -1264,9 +1265,200 @@ class CompanyPayrollDossierService
 
         if (($file['extension'] === 'pdf' || str_contains($file['mime'], 'pdf')) && $this->merger->isValidPdf($file['contents'])) {
             return $file['contents'];
+
+    /**
+     * Resolve tenant by NIF (tax_id) or normalized company name for cross-system sync.
+     */
+    public function findTenantByTaxIdOrName(?string $nif, ?string $name = null): ?Tenant
+    {
+        $normNif = preg_replace('/[^0-9A-Za-z]/', '', strtoupper((string) $nif)) ?? '';
+        $normName = preg_replace('/[^a-z0-9]/', '', mb_strtolower((string) $name)) ?? '';
+
+        $tenants = Tenant::query()->orderBy('id')->get();
+        if ($normNif !== '') {
+            $exact = $tenants->first(function (Tenant $t) use ($normNif): bool {
+                $tNif = preg_replace('/[^0-9A-Za-z]/', '', strtoupper((string) $t->tax_id)) ?? '';
+
+                return $tNif !== '' && $tNif === $normNif;
+            });
+            if ($exact) {
+                return $exact;
+            }
+        }
+
+        if ($normName !== '') {
+            $byName = $tenants->first(function (Tenant $t) use ($normName): bool {
+                $tName = preg_replace('/[^a-z0-9]/', '', mb_strtolower((string) $t->name)) ?? '';
+
+                return $tName !== '' && $tName === $normName;
+            });
+            if ($byName) {
+                return $byName;
+            }
         }
 
         return null;
+    }
+
+  /**
+     * Pick the best payroll period for a given tenant/year/month (reportable + non-empty first).
+     */
+    private function selectBestPeriodForMonth(Collection $periods, int $year, int $month): ?PayrollPeriod
+    {
+        $start = Carbon::create($year, $month, 1)->toDateString();
+        $end = Carbon::create($year, $month, 1)->endOfMonth()->toDateString();
+
+        $matching = $periods->filter(function (PayrollPeriod $p) use ($start, $end): bool {
+            if (in_array($p->status, ['cancelled', 'failed'], true)) {
+                return false;
+            }
+            $ps = $p->period_start?->toDateString();
+            $pe = $p->period_end?->toDateString();
+
+            return $ps !== null && $pe !== null && $ps <= $end && $pe >= $start;
+        });
+
+        if ($matching->isEmpty()) {
+            return null;
+        }
+
+        return $matching->sortByDesc(function (PayrollPeriod $p): array {
+            $hasRecords = ($p->relationLoaded('records') ? $p->records->count() : (int) ($p->records_count ?? 0)) > 0 ? 1 : 0;
+            $isReportable = $p->isReportable() ? 1 : 0;
+
+            return [
+                $hasRecords,
+                $isReportable,
+                $p->period_end?->timestamp ?? 0,
+                $p->id,
+            ];
+        })->first();
+    }
+
+    /**
+     * Export structured worker payroll sheet(s) for a tenant (single month or full year) for accounting consumption.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildTenantPayrollSheet(Tenant $tenant, int $year, ?int $month = null): array
+    {
+        return $this->withTenantContext($tenant, function () use ($tenant, $year, $month): array {
+            $yearStart = Carbon::create($year, 1, 1)->toDateString();
+            $yearEnd = Carbon::create($year, 12, 31)->toDateString();
+
+            $allPeriods = PayrollPeriod::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $tenant->id)
+                ->whereNotIn('status', ['cancelled', 'failed'])
+                ->whereDate('period_start', '<=', $yearEnd)
+                ->whereDate('period_end', '>=', $yearStart)
+                ->with([
+                    'records' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)
+                        ->with(['employee.department', 'contract.position', 'items']),
+                    'report.documents',
+                ])
+                ->orderByDesc('period_end')
+                ->orderByDesc('id')
+                ->get();
+
+            $monthsToBuild = $month !== null ? [$month] : range(1, 12);
+            $periodsPayload = [];
+
+            foreach ($monthsToBuild as $m) {
+                $period = $this->selectBestPeriodForMonth($allPeriods, $year, $m);
+                if (! $period || $period->records->isEmpty()) {
+                    continue;
+                }
+
+                $fin = $this->extractPeriodFinancials($period, $period->records);
+                $report = $period->report;
+                $inssProof = $report?->inssPaymentProofDocument();
+                $sortedRecords = $period->records
+                    ->sortBy(fn (PayrollRecord $r) => mb_strtolower((string) ($r->employee?->full_name ?? '')))
+                    ->values();
+
+                $workers = [];
+                foreach ($sortedRecords as $idx => $record) {
+                    $items = $record->items;
+                    $inssItem = $items->firstWhere('code', 'inss');
+                    $employerInssItem = $items->firstWhere('code', 'employer_inss');
+                    $irtItem = $items->firstWhere('code', 'irt');
+                    $breakdown = collect($record->details['breakdown'] ?? []);
+
+                    $inssEmpAmount = $inssItem
+                        ? abs((float) $inssItem->amount)
+                        : abs((float) ($breakdown->firstWhere('code', 'inss')['amount'] ?? 0));
+                    $inssEmployerAmount = $employerInssItem
+                        ? abs((float) $employerInssItem->amount)
+                        : (float) ($record->employer_inss ?? 0);
+                    $irtAmount = $irtItem
+                        ? abs((float) $irtItem->amount)
+                        : (float) ($record->total_taxes ?? 0);
+
+                    $baseSalary = (float) ($record->base_salary ?? 0);
+                    $gross = (float) ($record->gross_salary ?? 0);
+                    $irtBase = (float) ($record->irt_taxable_base > 0
+                        ? $record->irt_taxable_base
+                        : max(0.0, $gross - $inssEmpAmount));
+                    $net = (float) ($record->net_salary ?? 0);
+                    $emp = $record->employee;
+
+                    $workers[] = [
+                        'numero' => $idx + 1,
+                        'employee_id' => $emp?->id,
+                        'employee_code' => $emp?->employee_code ?? '',
+                        'nome' => $emp?->full_name ?? '—',
+                        'tax_id' => $emp?->tax_id ?? '',
+                        'social_security_id' => $emp?->social_security_id ?? '',
+                        'categoria' => $record->contract?->position?->title ?: ($emp?->department?->name ?? ''),
+                        'departamento' => $emp?->department?->name ?? '',
+                        'data_admissao' => $emp?->hire_date?->format('Y-m-d'),
+                        'faltas' => round((float) ($record->absent_days ?? 0), 2),
+                        'salario_base' => round($baseSalary, 2),
+                        'subsidios' => round(max(0.0, $gross - $baseSalary), 2),
+                        'salario_bruto' => round($gross, 2),
+                        'paga_inss' => ($inssEmpAmount + $inssEmployerAmount) > 0,
+                        'inss_trabalhador' => round($inssEmpAmount, 2),
+                        'inss_empresa' => round($inssEmployerAmount, 2),
+                        'base_irt' => round($irtBase, 2),
+                        'irt_retido' => round($irtAmount, 2),
+                        'salario_liquido' => round($net, 2),
+                    ];
+                }
+
+                $periodsPayload[] = [
+                    'year' => $year,
+                    'month' => $m,
+                    'period' => [
+                        'id' => $period->id,
+                        'name' => $period->displayName(),
+                        'period_type' => $period->period_type,
+                        'period_start' => $period->period_start?->format('Y-m-d'),
+                        'period_end' => $period->period_end?->format('Y-m-d'),
+                        'status' => $period->status,
+                        'is_reportable' => $period->isReportable(),
+                        'has_inss_payment_proof' => $inssProof !== null,
+                        'inss_paid' => (bool) (($report?->inss_paid ?? false) || ($inssProof?->is_paid ?? false)),
+                        'inss_payment_proof_sent' => (bool) (($report?->inss_payment_proof_sent ?? false) || ($inssProof?->is_sent ?? false)),
+                    ],
+                    'totals' => $fin['totals'],
+                    'workers' => $workers,
+                ];
+            }
+
+            return [
+                'tenant' => [
+                    'id' => $tenant->id,
+                    'name' => $tenant->name,
+                    'slug' => $tenant->slug,
+                    'tax_id' => $tenant->tax_id,
+                    'inss_number' => $tenant->inss_number,
+                    'currency' => $tenant->currency ?? 'AOA',
+                ],
+                'year' => $year,
+                'month' => $month,
+                'periods' => $periodsPayload,
+            ];
+        });
     }
 
     private function sanitizeFilenameSlug(string $value): string

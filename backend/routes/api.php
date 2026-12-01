@@ -69,6 +69,8 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout']);
         Route::get('auth/me', [AuthController::class, 'me']);
+        Route::get('auth/switchable-users', [AuthController::class, 'switchableUsers']);
+        Route::post('auth/impersonate/{user}', [AuthController::class, 'impersonate']);
         Route::put('auth/profile', [AuthController::class, 'updateProfile']);
         Route::put('auth/password', [AuthController::class, 'updatePassword']);
         Route::post('auth/avatar', [AuthController::class, 'uploadAvatar']);
@@ -143,6 +145,8 @@ Route::prefix('v1')->group(function () {
 
             // Relatórios, Dossiês Completos & Resumos Salariais Multi-empresa
             Route::get('payroll-reports/overview', [CompanyPayrollReportController::class, 'overview']);
+            Route::get('payroll-reports/payroll-sheet-by-nif', [CompanyPayrollReportController::class, 'payrollSheetByNif']);
+            Route::get('payroll-reports/tenants/{tenant}/payroll-sheet', [CompanyPayrollReportController::class, 'payrollSheet']);
             Route::get('payroll-reports/tenants/{tenant}/inspect', [CompanyPayrollReportController::class, 'inspectTenant']);
             Route::post('payroll-reports/tenants/{tenant}/dossier.pdf', [CompanyPayrollReportController::class, 'downloadCompanyDossier']);
             Route::get('payroll-reports/tenants/{tenant}/inss-map.pdf', [CompanyPayrollReportController::class, 'downloadCompanyInssMap']);

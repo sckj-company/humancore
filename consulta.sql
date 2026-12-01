@@ -1,0 +1,43 @@
+SELECT '--- DADOS PRINCIPAIS (MANTER) ---' AS tabela, NULL AS registos
+UNION ALL SELECT 'tenants', COUNT(*) FROM tenants
+UNION ALL SELECT 'users', COUNT(*) FROM users
+UNION ALL SELECT 'employees', COUNT(*) FROM employees
+UNION ALL SELECT 'employee_contracts', COUNT(*) FROM employee_contracts
+UNION ALL SELECT 'employee_documents', COUNT(*) FROM employee_documents
+UNION ALL SELECT 'departments', COUNT(*) FROM departments
+UNION ALL SELECT 'positions', COUNT(*) FROM positions
+UNION ALL SELECT 'branches', COUNT(*) FROM branches
+UNION ALL SELECT 'salary_components', COUNT(*) FROM salary_components
+UNION ALL SELECT 'leave_types', COUNT(*) FROM leave_types
+UNION ALL SELECT '--- DADOS DE TESTE (ELIMINAR) ---', NULL
+UNION ALL SELECT 'payroll_period_report_documents', COUNT(*) FROM payroll_period_report_documents
+UNION ALL SELECT 'payroll_period_reports', COUNT(*) FROM payroll_period_reports
+UNION ALL SELECT 'payroll_period_events', COUNT(*) FROM payroll_period_events
+UNION ALL SELECT 'payroll_record_items', COUNT(*) FROM payroll_record_items
+UNION ALL SELECT 'deduction_installments', COUNT(*) FROM deduction_installments
+UNION ALL SELECT 'payroll_records', COUNT(*) FROM payroll_records
+UNION ALL SELECT 'payroll_periods', COUNT(*) FROM payroll_periods
+UNION ALL SELECT 'deductions', COUNT(*) FROM deductions
+UNION ALL SELECT 'benefits', COUNT(*) FROM benefits
+UNION ALL SELECT 'employee_salary_components', COUNT(*) FROM employee_salary_components
+UNION ALL SELECT 'salary_component_regulations', COUNT(*) FROM salary_component_regulations
+UNION ALL SELECT 'payroll_inss_rules', COUNT(*) FROM payroll_inss_rules
+UNION ALL SELECT 'payroll_irt_tables', COUNT(*) FROM payroll_irt_tables
+UNION ALL SELECT 'attendance_records', COUNT(*) FROM attendance_records
+UNION ALL SELECT 'attendance_qr_codes', COUNT(*) FROM attendance_qr_codes
+UNION ALL SELECT 'employee_lateness_events', COUNT(*) FROM employee_lateness_events
+UNION ALL SELECT 'employee_schedules', COUNT(*) FROM employee_schedules
+UNION ALL SELECT 'shifts', COUNT(*) FROM shifts
+UNION ALL SELECT 'holidays', COUNT(*) FROM holidays
+UNION ALL SELECT 'leave_requests', COUNT(*) FROM leave_requests
+UNION ALL SELECT 'employee_educations', COUNT(*) FROM employee_educations
+UNION ALL SELECT 'notifications', COUNT(*) FROM notifications
+UNION ALL SELECT 'audits', COUNT(*) FROM audits
+UNION ALL SELECT 'candidates', COUNT(*) FROM candidates
+UNION ALL SELECT 'job_openings', COUNT(*) FROM job_openings
+UNION ALL SELECT 'performance_evaluations', COUNT(*) FROM performance_evaluations
+UNION ALL SELECT 'onboarding_tasks', COUNT(*) FROM onboarding_tasks
+UNION ALL SELECT 'onboarding_templates', COUNT(*) FROM onboarding_templates
+UNION ALL SELECT 'training_assignments', COUNT(*) FROM training_assignments
+UNION ALL SELECT 'trainings', COUNT(*) FROM trainings
+UNION ALL SELECT 'settings (group=payroll)', COUNT(*) FROM settings WHERE `group` = 'payroll';

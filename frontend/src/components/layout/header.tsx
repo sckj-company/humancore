@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { api } from '@/lib/api'
 import { NotificationBell } from '@/components/layout/notification-bell'
 import { LanguageSwitcher } from '@/components/shared/language-switcher'
+import { UserSwitcher } from '@/components/layout/user-switcher'
 
 interface AccessibleTenantOption {
   id: number
@@ -129,6 +130,7 @@ export function Header() {
       </div>
 
       <div className="flex items-center gap-2">
+        <UserSwitcher />
         <LanguageSwitcher />
         <NotificationBell />
       </div>
