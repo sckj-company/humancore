@@ -1265,6 +1265,10 @@ class CompanyPayrollDossierService
 
         if (($file['extension'] === 'pdf' || str_contains($file['mime'], 'pdf')) && $this->merger->isValidPdf($file['contents'])) {
             return $file['contents'];
+        }
+
+        return null;
+    }
 
     /**
      * Resolve tenant by NIF (tax_id) or normalized company name for cross-system sync.

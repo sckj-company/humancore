@@ -503,6 +503,7 @@ class SuperAdminController extends BaseController
                     $q->where('status', $status);
                 }
             })
+            ->orderByRaw("CASE WHEN status = 'active' THEN 0 WHEN status = 'inactive' THEN 1 ELSE 2 END")
             ->orderBy($request->string('sort_by', 'created_at'), $request->string('sort_dir', 'desc'))
             ->paginate($request->integer('per_page', 20));
 

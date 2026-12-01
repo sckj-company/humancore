@@ -356,7 +356,7 @@ export function SuperAdminPage() {
   const [statusFilter, setStatusFilter] = useState(
     urlStatus && ['all', 'active', 'inactive', 'suspended', 'inactive_or_suspended'].includes(urlStatus)
       ? urlStatus
-      : 'all',
+      : 'active',
   )
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(20)
@@ -994,11 +994,21 @@ export function SuperAdminPage() {
     ...(!editing ? [{ id: 'admin' as const, label: t('superAdminPage.formTabs.admin') }] : []),
   ]
 
+  const totalTenantsCount = dashboardData?.kpis.total_tenants ?? 0
   const activeTenantsCount = dashboardData?.kpis.active_tenants ?? 0
+  const suspendedTenantsCount =
+    dashboardData?.kpis.suspended_tenants ?? dashboardData?.by_status?.suspended ?? 0
   const inactiveAndSuspendedCount =
     dashboardData?.kpis.inactive_or_suspended_tenants ??
     (dashboardData?.kpis.inactive_tenants ?? dashboardData?.by_status?.inactive ?? 0) +
-      (dashboardData?.kpis.suspended_tenants ?? dashboardData?.by_status?.suspended ?? 0)
+      suspendedTenantsCount
+
+  const displayedTenants = useMemo(() => {
+    const list = tenants?.data ?? []
+    const rank = (status: Tenant['status']) =>
+      status === 'active' ? 0 : status === 'inactive' ? 1 : 2
+    return [...list].sort((a, b) => rank(a.status) - rank(b.status))
+  }, [tenants?.data])
 
   return (
     <div className="space-y-6">
@@ -1161,7 +1171,7 @@ export function SuperAdminPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               {/* Filtros */}
-              <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="relative flex-1">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
@@ -1174,24 +1184,58 @@ export function SuperAdminPage() {
                     }}
                   />
                 </div>
-                <select
-                  className="h-9 rounded-md border border-input bg-transparent px-3 text-sm sm:w-44"
-                  value={statusFilter}
-                  onChange={(e) => {
-                    setStatusFilter(e.target.value)
-                    setPage(1)
-                  }}
-                >
-                  <option value="all">{t('superAdminPage.allStatuses')}</option>
-                  <option value="active">{t('superAdminPage.tenantStatuses.active')}</option>
-                  <option value="inactive">{t('superAdminPage.tenantStatuses.inactive')}</option>
-                  <option value="suspended">{t('superAdminPage.tenantStatuses.suspended')}</option>
-                  <option value="inactive_or_suspended">
-                    {t('superAdminPage.tenantStatuses.inactiveOrSuspended', {
-                      defaultValue: 'Inativas e suspensas',
-                    })}
-                  </option>
-                </select>
+                <div className="inline-flex flex-wrap rounded-md border bg-muted/40 p-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={statusFilter === 'active' ? 'default' : 'ghost'}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => {
+                      setStatusFilter('active')
+                      setPage(1)
+                    }}
+                  >
+                    {t('companyReports.statusFilterActive', { defaultValue: 'Ativas' })} ({activeTenantsCount})
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={statusFilter === 'inactive_or_suspended' || statusFilter === 'inactive' ? 'default' : 'ghost'}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => {
+                      setStatusFilter('inactive_or_suspended')
+                      setPage(1)
+                    }}
+                  >
+                    {t('companyReports.statusFilterInactive', { defaultValue: 'Inativas' })} ({inactiveAndSuspendedCount})
+                  </Button>
+                  {statusFilter === 'suspended' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="default"
+                      className="h-8 px-3 text-xs"
+                      onClick={() => {
+                        setStatusFilter('suspended')
+                        setPage(1)
+                      }}
+                    >
+                      {t('superAdminPage.tenantStatuses.suspended', { defaultValue: 'Suspensas' })} ({suspendedTenantsCount})
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={statusFilter === 'all' ? 'default' : 'ghost'}
+                    className="h-8 px-3 text-xs"
+                    onClick={() => {
+                      setStatusFilter('all')
+                      setPage(1)
+                    }}
+                  >
+                    {t('companyReports.statusFilterAll', { defaultValue: 'Todas' })} ({totalTenantsCount})
+                  </Button>
+                </div>
               </div>
 
               {/* Tabela */}
@@ -1214,7 +1258,7 @@ export function SuperAdminPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {(tenants?.data ?? []).map((tenantItem) => (
+                      {displayedTenants.map((tenantItem) => (
                         <tr key={tenantItem.id} className="hover:bg-muted/40">
                           <td className="px-3 py-2.5">
                             <div className="flex items-center gap-3">
@@ -1353,7 +1397,7 @@ export function SuperAdminPage() {
                           </td>
                         </tr>
                       ))}
-                      {!loadingTenants && (tenants?.data ?? []).length === 0 && (
+                      {!loadingTenants && displayedTenants.length === 0 && (
                         <tr>
                           <td colSpan={9} className="px-3 py-10 text-center text-muted-foreground">
                             {t('superAdminPage.noCompaniesFound')}

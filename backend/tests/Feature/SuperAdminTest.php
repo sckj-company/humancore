@@ -1016,4 +1016,59 @@ class SuperAdminTest extends TestCase
 
         $this->assertDatabaseMissing('users', ['id' => $other->id]);
     }
+
+    public function test_super_admin_tenants_list_orders_active_first_and_filters_by_status(): void
+    {
+        $user = User::factory()->create(['is_active' => true]);
+        $user->assignRole('super-admin');
+
+        $activeTenant = Tenant::factory()->create([
+            'name' => 'Empresa Ativa Antiga',
+            'status' => 'active',
+            'created_at' => now()->subDays(3),
+        ]);
+        $suspendedTenant = Tenant::factory()->create([
+            'name' => 'Empresa Suspensa Media',
+            'status' => 'suspended',
+            'created_at' => now()->subDays(2),
+        ]);
+        $inactiveTenant = Tenant::factory()->create([
+            'name' => 'Empresa Inativa Recente',
+            'status' => 'inactive',
+            'created_at' => now()->subDay(),
+        ]);
+
+        $allResponse = $this->actingAs($user, 'sanctum')
+            ->getJson('/api/v1/superadmin/tenants?per_page=50')
+            ->assertOk();
+
+        $allIds = collect($allResponse->json('data.data'))->pluck('id')->all();
+        $activeIdx = array_search($activeTenant->id, $allIds, true);
+        $inactiveIdx = array_search($inactiveTenant->id, $allIds, true);
+        $suspendedIdx = array_search($suspendedTenant->id, $allIds, true);
+
+        $this->assertNotFalse($activeIdx);
+        $this->assertNotFalse($inactiveIdx);
+        $this->assertNotFalse($suspendedIdx);
+        $this->assertTrue($activeIdx < $inactiveIdx);
+        $this->assertTrue($inactiveIdx < $suspendedIdx);
+
+        $activeOnlyIds = collect(
+            $this->actingAs($user, 'sanctum')
+                ->getJson('/api/v1/superadmin/tenants?status=active')
+                ->assertOk()
+                ->json('data.data')
+        )->pluck('id')->all();
+
+        $this->assertSame([$activeTenant->id], $activeOnlyIds);
+
+        $inactiveOrSuspendedIds = collect(
+            $this->actingAs($user, 'sanctum')
+                ->getJson('/api/v1/superadmin/tenants?status=inactive_or_suspended')
+                ->assertOk()
+                ->json('data.data')
+        )->pluck('id')->all();
+
+        $this->assertSame([$inactiveTenant->id, $suspendedTenant->id], $inactiveOrSuspendedIds);
+    }
 }
