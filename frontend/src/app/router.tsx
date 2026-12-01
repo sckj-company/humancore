@@ -44,6 +44,7 @@ const BenefitsPage = lazy(() => import('@/features/benefits/benefits-page').then
 const DeductionsPage = lazy(() => import('@/features/deductions/deductions-page').then((m) => ({ default: m.DeductionsPage })))
 const PlaceholderPage = lazy(() => import('@/features/shared/placeholder-page').then((m) => ({ default: m.PlaceholderPage })))
 const SuperAdminPage = lazy(() => import('@/features/admin/super-admin-page').then((m) => ({ default: m.SuperAdminPage })))
+const CompanyDetailPage = lazy(() => import('@/features/admin/company-detail-page').then((m) => ({ default: m.CompanyDetailPage })))
 const PortfolioPage = lazy(() => import('@/features/saas/portfolio-page').then((m) => ({ default: m.PortfolioPage })))
 const BillingPage = lazy(() => import('@/features/saas/billing-page').then((m) => ({ default: m.BillingPage })))
 const TeamPage = lazy(() => import('@/features/saas/team-page').then((m) => ({ default: m.TeamPage })))
@@ -152,6 +153,7 @@ export function AppRouter() {
 
           {/* Rota exclusiva do Super Admin */}
           <Route path="/admin/tenants" element={<SuperAdminRoute><SuperAdminPage /></SuperAdminRoute>} />
+          <Route path="/admin/tenants/:id" element={<SuperAdminRoute><CompanyDetailPage /></SuperAdminRoute>} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>

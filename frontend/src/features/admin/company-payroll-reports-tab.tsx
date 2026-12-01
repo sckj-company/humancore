@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   Archive,
@@ -40,7 +41,7 @@ import type {
   Tenant,
 } from '@/types'
 
-const MONTHS = [
+export const MONTHS = [
   { value: 1, pt: 'Janeiro', en: 'January', zh: '1月' },
   { value: 2, pt: 'Fevereiro', en: 'February', zh: '2月' },
   { value: 3, pt: 'Março', en: 'March', zh: '3月' },
@@ -68,11 +69,50 @@ const DOSSIER_SECTION_OPTIONS: Array<{
   { id: 'attendance', labelKey: 'companyReports.sections.attendance', defaultLabel: 'Assiduidade' },
 ]
 
-function localizedMonthName(monthNum: number, lang: string): string {
+export function localizedMonthName(monthNum: number, lang: string): string {
   const m = MONTHS.find((item) => item.value === monthNum) ?? MONTHS[0]
   if (lang.startsWith('en')) return m.en
   if (lang.startsWith('zh')) return m.zh
   return m.pt
+}
+
+export function resolvePeriodDateRange(
+  periodicity: CompanyPayrollReportPeriodicity,
+  year: number,
+  month: number,
+  quarter: number,
+  semester: number,
+): { startDate: string; endDate: string } {
+  const pad2 = (n: number) => String(n).padStart(2, '0')
+  const lastDay = (y: number, m: number) => new Date(y, m, 0).getDate()
+
+  if (periodicity === 'monthly') {
+    const safeMonth = Math.min(12, Math.max(1, month))
+    const mm = pad2(safeMonth)
+    return {
+      startDate: `${year}-${mm}-01`,
+      endDate: `${year}-${mm}-${pad2(lastDay(year, safeMonth))}`,
+    }
+  }
+
+  if (periodicity === 'quarterly') {
+    const safeQuarter = Math.min(4, Math.max(1, quarter))
+    const startMonth = (safeQuarter - 1) * 3 + 1
+    const endMonth = safeQuarter * 3
+    return {
+      startDate: `${year}-${pad2(startMonth)}-01`,
+      endDate: `${year}-${pad2(endMonth)}-${pad2(lastDay(year, endMonth))}`,
+    }
+  }
+
+  if (periodicity === 'semiannual') {
+    if (semester === 2) {
+      return { startDate: `${year}-07-01`, endDate: `${year}-12-31` }
+    }
+    return { startDate: `${year}-01-01`, endDate: `${year}-06-30` }
+  }
+
+  return { startDate: `${year}-01-01`, endDate: `${year}-12-31` }
 }
 
 function BoolBadge({
@@ -485,19 +525,49 @@ interface MonthlyEntryDraft {
   situation: string
 }
 
-export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
+export interface CompanyPayrollReportsTabProps {
+  tenants: Tenant[]
+  embedded?: boolean
+  controlledMode?: 'compliance' | 'monthly_companies'
+  controlledPeriodicity?: CompanyPayrollReportPeriodicity
+  controlledYear?: number
+  controlledMonth?: number
+  controlledQuarter?: number
+  controlledSemester?: number
+  controlledLang?: 'bilingual' | 'pt'
+  controlledSearch?: string
+  controlledStatusFilter?: 'active' | 'inactive' | 'all'
+  onYearChange?: (year: number) => void
+  onMonthChange?: (month: number) => void
+}
+
+export function CompanyPayrollReportsTab({
+  tenants,
+  embedded = false,
+  controlledMode,
+  controlledPeriodicity,
+  controlledYear,
+  controlledMonth,
+  controlledQuarter,
+  controlledSemester,
+  controlledLang,
+  controlledSearch,
+  controlledStatusFilter,
+  onYearChange,
+  onMonthChange,
+}: CompanyPayrollReportsTabProps) {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
-  const now = new Date()
-  const currentDateLabel = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`
+  const [initialNow] = useState(() => new Date())
+  const currentDateLabel = `${String(initialNow.getDate()).padStart(2, '0')}/${String(initialNow.getMonth() + 1).padStart(2, '0')}/${initialNow.getFullYear()}`
   const numFmt = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }), [i18n.language])
 
   const [viewMode, setViewMode] = useState<'compliance' | 'monthly_companies' | null>(null)
   const [periodicity, setPeriodicity] = useState<CompanyPayrollReportPeriodicity>('monthly')
-  const [year, setYear] = useState<number>(now.getFullYear())
-  const [month, setMonth] = useState<number>(now.getMonth() + 1)
-  const [quarter, setQuarter] = useState<number>(Math.floor(now.getMonth() / 3) + 1)
-  const [semester, setSemester] = useState<number>(now.getMonth() < 6 ? 1 : 2)
+  const [year, setYear] = useState<number>(initialNow.getFullYear())
+  const [month, setMonth] = useState<number>(initialNow.getMonth() + 1)
+  const [quarter, setQuarter] = useState<number>(Math.floor(initialNow.getMonth() / 3) + 1)
+  const [semester, setSemester] = useState<number>(initialNow.getMonth() < 6 ? 1 : 2)
   const [lang, setLang] = useState<'bilingual' | 'pt'>('bilingual')
   const [companySearch, setCompanySearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active')
@@ -510,16 +580,42 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
   const [bulkSections, setBulkSections] = useState<CompanyDossierSection[]>(DOSSIER_SECTION_OPTIONS.map((s) => s.id))
   const [busyAction, setBusyAction] = useState<string | null>(null)
 
+  const activeViewMode = embedded ? (controlledMode ?? 'compliance') : viewMode
+  const effectivePeriodicity = embedded ? (controlledPeriodicity ?? 'monthly') : periodicity
+  const effectiveYear = embedded ? (controlledYear ?? initialNow.getFullYear()) : year
+  const effectiveMonth = embedded ? (controlledMonth ?? initialNow.getMonth() + 1) : month
+  const effectiveQuarter = embedded ? (controlledQuarter ?? Math.floor(initialNow.getMonth() / 3) + 1) : quarter
+  const effectiveSemester = embedded ? (controlledSemester ?? (initialNow.getMonth() < 6 ? 1 : 2)) : semester
+  const effectiveLang = embedded ? (controlledLang ?? 'bilingual') : lang
+  const effectiveSearch = embedded ? (controlledSearch ?? '') : companySearch
+  const effectiveStatusFilter = embedded ? (controlledStatusFilter ?? 'active') : statusFilter
+
+  const updateYear = (nextYear: number) => {
+    if (embedded && onYearChange) {
+      onYearChange(nextYear)
+    } else {
+      setYear(nextYear)
+    }
+  }
+
+  const updateMonth = (nextMonth: number) => {
+    if (embedded && onMonthChange) {
+      onMonthChange(nextMonth)
+    } else {
+      setMonth(nextMonth)
+    }
+  }
+
   const overviewParams = useMemo(() => {
     const base: Record<string, unknown> = {
-      periodicity,
-      year,
+      periodicity: effectivePeriodicity,
+      year: effectiveYear,
     }
-    if (periodicity === 'monthly') base.month = month
-    if (periodicity === 'quarterly') base.quarter = quarter
-    if (periodicity === 'semiannual') base.semester = semester
+    if (effectivePeriodicity === 'monthly') base.month = effectiveMonth
+    if (effectivePeriodicity === 'quarterly') base.quarter = effectiveQuarter
+    if (effectivePeriodicity === 'semiannual') base.semester = effectiveSemester
     return base
-  }, [periodicity, year, month, quarter, semester])
+  }, [effectivePeriodicity, effectiveYear, effectiveMonth, effectiveQuarter, effectiveSemester])
 
   const overviewQuery = useQuery({
     queryKey: ['superadmin', 'payroll-reports-overview', overviewParams],
@@ -563,20 +659,20 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
   }, [overview?.companies, tenants, tenantStatusById])
 
   const statusFilteredCompanies = useMemo(() => {
-    if (statusFilter === 'all') return allCompanies
-    if (statusFilter === 'active') {
+    if (effectiveStatusFilter === 'all') return allCompanies
+    if (effectiveStatusFilter === 'active') {
       return allCompanies.filter((c) => (tenantStatusById.get(c.tenant_id) ?? c.status ?? 'active') === 'active')
     }
     return allCompanies.filter((c) => (tenantStatusById.get(c.tenant_id) ?? c.status ?? 'active') !== 'active')
-  }, [allCompanies, statusFilter, tenantStatusById])
+  }, [allCompanies, effectiveStatusFilter, tenantStatusById])
 
   const visibleCompanies = useMemo(() => {
-    const q = companySearch.trim().toLocaleLowerCase()
+    const q = effectiveSearch.trim().toLocaleLowerCase()
     if (!q) return statusFilteredCompanies
     return statusFilteredCompanies.filter((c) =>
       `${c.name} ${c.tax_id ?? ''} ${c.slug}`.toLocaleLowerCase().includes(q),
     )
-  }, [statusFilteredCompanies, companySearch])
+  }, [statusFilteredCompanies, effectiveSearch])
 
   const validSelectedTenantIds = useMemo(() => {
     const validIds = new Set(statusFilteredCompanies.map((c) => c.tenant_id))
@@ -623,11 +719,11 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
 
   const exportTenantIds = useMemo(() => {
     if (validSelectedTenantIds.length > 0) return validSelectedTenantIds
-    if (statusFilter !== 'all' || companySearch.trim() !== '') {
+    if (effectiveStatusFilter !== 'all' || effectiveSearch.trim() !== '') {
       return visibleCompanies.map((c) => c.tenant_id)
     }
     return undefined
-  }, [validSelectedTenantIds, statusFilter, companySearch, visibleCompanies])
+  }, [validSelectedTenantIds, effectiveStatusFilter, effectiveSearch, visibleCompanies])
 
   const allVisibleSelected =
     visibleCompanies.length > 0 && visibleCompanies.every((c) => selectedIdSet.has(c.tenant_id))
@@ -652,7 +748,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     }
   }
 
-  const periodKey = `${year}-${month}`
+  const periodKey = `${effectiveYear}-${effectiveMonth}`
 
   const getServerMonthlyEntry = (c: CompanyPayrollOverviewItem): MonthlyEntryDraft => ({
     status: c.monthly_report?.status ?? 'andamento',
@@ -760,7 +856,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     try {
       const saved = await api.put<Array<{ tenant_id: number; status: CompanyMonthlyReportStatus; observation: string; situation: string; updated_at?: string | null }>>(
         'superadmin/payroll-reports/monthly-companies',
-        { year, month, entries },
+        { year: effectiveYear, month: effectiveMonth, entries },
       )
       applySavedEntriesToCache(saved)
       if (options?.showToast) {
@@ -801,18 +897,18 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
       const entries = Array.from(entriesMap.values())
 
       const payload = {
-        year,
-        month,
+        year: effectiveYear,
+        month: effectiveMonth,
         tenant_ids: exportTenantIds,
         entries,
-        lang,
+        lang: effectiveLang,
         disposition: 'attachment' as const,
       }
 
       await api.downloadFilePost(
         'superadmin/payroll-reports/monthly-companies.pdf',
         payload,
-        `formulario-acompanhamento-empresas-${year}-${String(month).padStart(2, '0')}.pdf`,
+        `formulario-acompanhamento-empresas-${effectiveYear}-${String(effectiveMonth).padStart(2, '0')}.pdf`,
       )
 
       applySavedEntriesToCache(
@@ -838,19 +934,19 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     setBusyAction('general-attachment')
     try {
       const payload = {
-        periodicity,
-        year,
-        month: periodicity === 'monthly' ? month : undefined,
-        quarter: periodicity === 'quarterly' ? quarter : undefined,
-        semester: periodicity === 'semiannual' ? semester : undefined,
+        periodicity: effectivePeriodicity,
+        year: effectiveYear,
+        month: effectivePeriodicity === 'monthly' ? effectiveMonth : undefined,
+        quarter: effectivePeriodicity === 'quarterly' ? effectiveQuarter : undefined,
+        semester: effectivePeriodicity === 'semiannual' ? effectiveSemester : undefined,
         tenant_ids: exportTenantIds,
-        lang,
+        lang: effectiveLang,
         disposition: 'attachment' as const,
       }
       await api.downloadFilePost(
         'superadmin/payroll-reports/general-summary.pdf',
         payload,
-        `resumo-geral-empresas-${overviewQuery.data?.range.code ?? year}.pdf`,
+        `resumo-geral-empresas-${overviewQuery.data?.range.code ?? effectiveYear}.pdf`,
       )
       toast.success(t('common.success'))
     } catch (error) {
@@ -871,12 +967,12 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         'superadmin/payroll-reports/bulk-singular.zip',
         {
           tenant_ids: exportTenantIds,
-          year,
-          month,
+          year: effectiveYear,
+          month: effectiveMonth,
           sections: bulkSections,
-          lang,
+          lang: effectiveLang,
         },
-        `relatorios-empresas-${year}-${String(month).padStart(2, '0')}.zip`,
+        `relatorios-empresas-${effectiveYear}-${String(effectiveMonth).padStart(2, '0')}.zip`,
       )
       setBulkZipDialogOpen(false)
       toast.success(t('companyReports.bulkZipSuccess', { defaultValue: 'Pacote ZIP de relatórios gerado com sucesso.' }))
@@ -892,11 +988,11 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     try {
       await api.downloadFile(
         `superadmin/payroll-reports/tenants/${c.tenant_id}/${mapType}-map.pdf`,
-        `mapa-${mapType}-${c.slug}-${year}-${String(month).padStart(2, '0')}.pdf`,
+        `mapa-${mapType}-${c.slug}-${effectiveYear}-${String(effectiveMonth).padStart(2, '0')}.pdf`,
         {
-          year,
-          month,
-          lang,
+          year: effectiveYear,
+          month: effectiveMonth,
+          lang: effectiveLang,
           ...(c.latest_period_id ? { period_id: c.latest_period_id } : {}),
         },
       )
@@ -923,13 +1019,13 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
             count: validSelectedTenantIds.length,
             defaultValue: `${validSelectedTenantIds.length} selecionadas`,
           })
-        : statusFilter === 'active'
+        : effectiveStatusFilter === 'active'
           ? t('companyReports.scopeActiveAll', { count: visibleCompanies.length, defaultValue: `Ativas (${visibleCompanies.length})` })
-          : statusFilter === 'inactive'
+          : effectiveStatusFilter === 'inactive'
             ? t('companyReports.scopeInactiveAll', { count: visibleCompanies.length, defaultValue: `Inativas (${visibleCompanies.length})` })
             : t('companyReports.scopeAll', { count: visibleCompanies.length, defaultValue: `Todas (${visibleCompanies.length})` })
 
-  const isMonthlyMode = viewMode === 'monthly_companies'
+  const isMonthlyMode = activeViewMode === 'monthly_companies'
 
   const reportActionButtons = (
     <div className="flex flex-wrap items-center gap-2">
@@ -980,7 +1076,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
           >
             <Archive className="mr-1.5 h-3.5 w-3.5" />
             {t('companyReports.bulkSingularZipBtn', {
-              defaultValue: `Baixar Singulares em Massa (${localizedMonthName(month, i18n.language)})`,
+              defaultValue: `Baixar Singulares em Massa (${localizedMonthName(effectiveMonth, i18n.language)})`,
             })}
           </Button>
         </>
@@ -988,61 +1084,129 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     </div>
   )
 
+  const contextKpisSection = overview ? (
+    isMonthlyMode ? (
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyTotal', { defaultValue: 'Empresas no Formulário' })}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums">{monthlyKpis.total}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyOk', { defaultValue: 'Estado: Ok' })}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">{monthlyKpis.ok}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyProgress', { defaultValue: 'Estado: Andamento' })}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-amber-600">{monthlyKpis.andamento}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyCancelled', { defaultValue: 'Estado: Cancelado' })}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-rose-600">{monthlyKpis.cancelado}</p>
+          </CardContent>
+        </Card>
+      </div>
+    ) : (
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs text-muted-foreground">{t('companyReports.kpiApproved', { defaultValue: 'Empresas c/ Folha Aprovada' })}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums">
+              {kpis.companiesWithApproved} / {kpis.companiesTotal}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs text-muted-foreground">{t('companyReports.kpiInssPaid', { defaultValue: 'INSS Pago / Comprovativos' })}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums">
+              {kpis.inssPaidPeriodsCount} / {kpis.inssProofAttachedCount}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalInssIrt', { defaultValue: 'Total INSS + IRT' })}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums">
+              {numFmt.format(kpis.totalInssIrt)} AOA
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalNet', { defaultValue: 'Total Salário Líquido' })}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">
+              {numFmt.format(kpis.totalNet)} AOA
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  ) : null
+
   return (
     <div className="space-y-4">
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <FileSpreadsheet className="h-4 w-4 text-primary" />
-                {t('companyReports.tabTitle', { defaultValue: 'Relatórios Gerais, Dossiês por Empresa & Estados INSS' })}
-              </CardTitle>
-              <CardDescription>
-                {t('companyReports.tabDescription', {
-                  defaultValue: 'Consulte o estado de envio/pagamento de todas as empresas ou selecione empresas específicas. Gere o PDF de Resumo Geral (mensal, trimestral, semestral ou anual) ou baixe dossiês completos singulares em massa.',
-                })}
-              </CardDescription>
+      {!embedded && (
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <FileSpreadsheet className="h-4 w-4 text-primary" />
+                  {t('companyReports.tabTitle', { defaultValue: 'Relatórios Gerais, Dossiês por Empresa & Estados INSS' })}
+                </CardTitle>
+                <CardDescription>
+                  {t('companyReports.tabDescription', {
+                    defaultValue: 'Consulte o estado de envio/pagamento de todas as empresas ou selecione empresas específicas. Gere o PDF de Resumo Geral (mensal, trimestral, semestral ou anual) ou baixe dossiês completos singulares em massa.',
+                  })}
+                </CardDescription>
+              </div>
+              {viewMode !== null && (
+                <Badge variant="outline" className="text-xs">
+                  {scopeBadgeLabel}
+                </Badge>
+              )}
             </div>
-            {viewMode !== null && (
-              <Badge variant="outline" className="text-xs">
-                {scopeBadgeLabel}
-              </Badge>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="pt-0">
-          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-            <Button
-              type="button"
-              variant={viewMode === 'compliance' ? 'default' : 'outline'}
-              size="sm"
-              disabled={busyAction !== null}
-              onClick={() => setViewMode('compliance')}
-            >
-              <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
-              {t('companyReports.monthlyReportModeBtn', { defaultValue: 'Relatório Mensal' })}
-            </Button>
-            <Button
-              type="button"
-              variant={viewMode === 'monthly_companies' ? 'default' : 'outline'}
-              size="sm"
-              disabled={busyAction !== null}
-              onClick={() => {
-                if (periodicity !== 'monthly') {
-                  setPeriodicity('monthly')
-                }
-                setViewMode('monthly_companies')
-              }}
-            >
-              <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
-              {t('companyReports.monthlyFormModeBtn', { defaultValue: 'Formulário Mensal' })}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+              <Button
+                type="button"
+                variant={viewMode === 'compliance' ? 'default' : 'outline'}
+                size="sm"
+                disabled={busyAction !== null}
+                onClick={() => setViewMode('compliance')}
+              >
+                <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                {t('companyReports.monthlyReportModeBtn', { defaultValue: 'Relatório Mensal' })}
+              </Button>
+              <Button
+                type="button"
+                variant={viewMode === 'monthly_companies' ? 'default' : 'outline'}
+                size="sm"
+                disabled={busyAction !== null}
+                onClick={() => {
+                  if (periodicity !== 'monthly') {
+                    setPeriodicity('monthly')
+                  }
+                  setViewMode('monthly_companies')
+                }}
+              >
+                <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
+                {t('companyReports.monthlyFormModeBtn', { defaultValue: 'Formulário Mensal' })}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
-      {viewMode === null ? (
+      {!embedded && viewMode === null ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
             <FileSpreadsheet className="h-10 w-10 text-muted-foreground/60" />
@@ -1060,266 +1224,228 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         </Card>
       ) : (
         <>
+          {contextKpisSection}
 
-      {/* KPIs Consolidados */}
-      {overview && (
-        isMonthlyMode ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyTotal', { defaultValue: 'Empresas no Formulário' })}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums">{monthlyKpis.total}</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyOk', { defaultValue: 'Estado: Ok' })}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">{monthlyKpis.ok}</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyProgress', { defaultValue: 'Estado: Andamento' })}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-amber-600">{monthlyKpis.andamento}</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyCancelled', { defaultValue: 'Estado: Cancelado' })}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-rose-600">{monthlyKpis.cancelado}</p>
-              </CardContent>
-            </Card>
-          </div>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiApproved', { defaultValue: 'Empresas c/ Folha Aprovada' })}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums">
-                  {kpis.companiesWithApproved} / {kpis.companiesTotal}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiInssPaid', { defaultValue: 'INSS Pago / Comprovativos' })}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums">
-                  {kpis.inssPaidPeriodsCount} / {kpis.inssProofAttachedCount}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalInssIrt', { defaultValue: 'Total INSS + IRT' })}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums">
-                  {numFmt.format(kpis.totalInssIrt)} AOA
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalNet', { defaultValue: 'Total Salário Líquido' })}</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">
-                  {numFmt.format(kpis.totalNet)} AOA
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-        )
-      )}
-
-      {/* Tabela de Empresas e Estados */}
-      <Card>
-        <div className="space-y-3 border-b p-4">
-          {/* Pesquisa + Filtros de Estado */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="relative min-w-[220px] flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={companySearch}
-                onChange={(e) => setCompanySearch(e.target.value)}
-                placeholder={t('superAdminPage.searchCompanies', { defaultValue: 'Pesquisar empresas por nome ou NIF...' })}
-                className="h-9 pl-8 text-xs"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-md border bg-muted/40 p-0.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={statusFilter === 'active' ? 'default' : 'ghost'}
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => handleStatusFilterChange('active')}
-                >
-                  {t('companyReports.statusFilterActive', { defaultValue: 'Ativas' })} ({activeCount})
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={statusFilter === 'inactive' ? 'default' : 'ghost'}
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => handleStatusFilterChange('inactive')}
-                >
-                  {t('companyReports.statusFilterInactive', { defaultValue: 'Inativas' })} ({inactiveCount})
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={statusFilter === 'all' ? 'default' : 'ghost'}
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => handleStatusFilterChange('all')}
-                >
-                  {t('companyReports.statusFilterAll', { defaultValue: 'Todas' })} ({allCount})
-                </Button>
+          {embedded && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge variant="outline" className="text-xs">
+                  {scopeBadgeLabel}
+                </Badge>
+                {validSelectedTenantIds.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setSelectedTenantIds([])}
+                  >
+                    {t('companyReports.clearSelection', { defaultValue: 'Limpar seleção' })} ({validSelectedTenantIds.length})
+                  </Button>
+                )}
+                {overview ? (
+                  <span>
+                    {overview.range.label} · {overview.range.start_date} → {overview.range.end_date}
+                  </span>
+                ) : null}
               </div>
-
-              {validSelectedTenantIds.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-8 text-xs"
-                  onClick={() => setSelectedTenantIds([])}
-                >
-                  {t('companyReports.clearSelection', { defaultValue: 'Limpar seleção' })} ({validSelectedTenantIds.length})
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {/* Selects de Período, Ano, Mês e Idioma */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1">
-              <Label className="text-xs">{t('companyReports.periodicity', { defaultValue: 'Periodicidade' })}</Label>
-              <select
-                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                value={periodicity}
-                onChange={(e) => {
-                  const next = e.target.value as CompanyPayrollReportPeriodicity
-                  setPeriodicity(next)
-                  if (next !== 'monthly' && viewMode === 'monthly_companies') {
-                    setViewMode('compliance')
-                  }
-                }}
-              >
-                <option value="monthly">{t('companyReports.periodicities.monthly', { defaultValue: 'Mensal' })}</option>
-                <option value="quarterly">{t('companyReports.periodicities.quarterly', { defaultValue: 'Trimestral' })}</option>
-                <option value="semiannual">{t('companyReports.periodicities.semiannual', { defaultValue: 'Semestral' })}</option>
-                <option value="annual">{t('companyReports.periodicities.annual', { defaultValue: 'Anual' })}</option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs">{t('payroll.periodsPage.year', { defaultValue: 'Ano' })}</Label>
-              <Input
-                type="number"
-                min={2000}
-                max={2100}
-                className="h-9 text-xs"
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value) || now.getFullYear())}
-              />
-            </div>
-
-            {periodicity === 'monthly' && (
-              <div className="space-y-1">
-                <Label className="text-xs">{t('schedules.month', { defaultValue: 'Mês' })}</Label>
-                <select
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  value={month}
-                  onChange={(e) => setMonth(Number(e.target.value))}
-                >
-                  {MONTHS.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {localizedMonthName(m.value, i18n.language)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {periodicity === 'quarterly' && (
-              <div className="space-y-1">
-                <Label className="text-xs">{t('companyReports.quarter', { defaultValue: 'Trimestre' })}</Label>
-                <select
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  value={quarter}
-                  onChange={(e) => setQuarter(Number(e.target.value))}
-                >
-                  <option value={1}>1º Trimestre (Jan – Mar)</option>
-                  <option value={2}>2º Trimestre (Abr – Jun)</option>
-                  <option value={3}>3º Trimestre (Jul – Set)</option>
-                  <option value={4}>4º Trimestre (Out – Dez)</option>
-                </select>
-              </div>
-            )}
-
-            {periodicity === 'semiannual' && (
-              <div className="space-y-1">
-                <Label className="text-xs">{t('companyReports.semester', { defaultValue: 'Semestre' })}</Label>
-                <select
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  value={semester}
-                  onChange={(e) => setSemester(Number(e.target.value))}
-                >
-                  <option value={1}>1º Semestre (Jan – Jun)</option>
-                  <option value={2}>2º Semestre (Jul – Dez)</option>
-                </select>
-              </div>
-            )}
-
-            <div className="space-y-1">
-              <Label className="text-xs">{t('companyReports.pdfLanguage', { defaultValue: 'Idioma PDF' })}</Label>
-              <select
-                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                value={lang}
-                onChange={(e) => setLang(e.target.value as 'bilingual' | 'pt')}
-              >
-                <option value="bilingual">{t('pdfLanguage.bilingual', { defaultValue: 'Bilingue (PT + 中文)' })}</option>
-                <option value="pt">{t('pdfLanguage.portuguese', { defaultValue: 'Português (PT)' })}</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Botões de download logo acima da tabela */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <Badge variant="outline" className="text-xs">
-                {scopeBadgeLabel}
-              </Badge>
-              {overview ? (
-                <span>
-                  {overview.range.label} · {overview.range.start_date} → {overview.range.end_date}
-                </span>
-              ) : null}
-            </div>
-            {reportActionButtons}
-          </div>
-        </div>
-
-        <CardContent className="p-0">
-          {isMonthlyMode && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-primary/5 px-4 py-2 text-xs">
-              <span className="font-semibold text-foreground">
-                {t('companyReports.trackingFormTitle', {
-                  defaultValue: 'Formulário de Acompanhamento das Empresas',
-                })}
-              </span>
-              <span className="text-muted-foreground">
-                {t('companyReports.trackingFormSubtitle', {
-                  defaultValue: 'Preencha Estado, Observação e Situação; o PDF acompanha o idioma selecionado (PT ou Bilíngue).',
-                })}
-              </span>
+              {reportActionButtons}
             </div>
           )}
-          {overviewQuery.isLoading ? (
-            <div className="flex justify-center py-10">
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+
+          <div
+            className={
+              embedded
+                ? 'overflow-hidden rounded-md border'
+                : 'overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm'
+            }
+          >
+            {!embedded && (
+              <div className="space-y-3 border-b p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="relative min-w-[220px] flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={companySearch}
+                      onChange={(e) => setCompanySearch(e.target.value)}
+                      placeholder={t('superAdminPage.searchCompanies', { defaultValue: 'Pesquisar empresas por nome ou NIF...' })}
+                      className="h-9 pl-8 text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-md border bg-muted/40 p-0.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={statusFilter === 'active' ? 'default' : 'ghost'}
+                        className="h-7 px-2.5 text-xs"
+                        onClick={() => handleStatusFilterChange('active')}
+                      >
+                        {t('companyReports.statusFilterActive', { defaultValue: 'Ativas' })} ({activeCount})
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={statusFilter === 'inactive' ? 'default' : 'ghost'}
+                        className="h-7 px-2.5 text-xs"
+                        onClick={() => handleStatusFilterChange('inactive')}
+                      >
+                        {t('companyReports.statusFilterInactive', { defaultValue: 'Inativas' })} ({inactiveCount})
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={statusFilter === 'all' ? 'default' : 'ghost'}
+                        className="h-7 px-2.5 text-xs"
+                        onClick={() => handleStatusFilterChange('all')}
+                      >
+                        {t('companyReports.statusFilterAll', { defaultValue: 'Todas' })} ({allCount})
+                      </Button>
+                    </div>
+                    {validSelectedTenantIds.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 text-xs"
+                        onClick={() => setSelectedTenantIds([])}
+                      >
+                        {t('companyReports.clearSelection', { defaultValue: 'Limpar seleção' })} ({validSelectedTenantIds.length})
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="space-y-1">
+                    <Label className="text-xs">{t('companyReports.periodicity', { defaultValue: 'Periodicidade' })}</Label>
+                    <select
+                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                      value={periodicity}
+                      onChange={(e) => {
+                        const next = e.target.value as CompanyPayrollReportPeriodicity
+                        setPeriodicity(next)
+                        if (next !== 'monthly' && viewMode === 'monthly_companies') {
+                          setViewMode('compliance')
+                        }
+                      }}
+                    >
+                      <option value="monthly">{t('companyReports.periodicities.monthly', { defaultValue: 'Mensal' })}</option>
+                      <option value="quarterly">{t('companyReports.periodicities.quarterly', { defaultValue: 'Trimestral' })}</option>
+                      <option value="semiannual">{t('companyReports.periodicities.semiannual', { defaultValue: 'Semestral' })}</option>
+                      <option value="annual">{t('companyReports.periodicities.annual', { defaultValue: 'Anual' })}</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">{t('payroll.periodsPage.year', { defaultValue: 'Ano' })}</Label>
+                    <Input
+                      type="number"
+                      min={2000}
+                      max={2100}
+                      className="h-9 text-xs"
+                      value={year}
+                      onChange={(e) => setYear(Number(e.target.value) || initialNow.getFullYear())}
+                    />
+                  </div>
+
+                  {periodicity === 'monthly' && (
+                    <div className="space-y-1">
+                      <Label className="text-xs">{t('schedules.month', { defaultValue: 'Mês' })}</Label>
+                      <select
+                        className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                        value={month}
+                        onChange={(e) => setMonth(Number(e.target.value))}
+                      >
+                        {MONTHS.map((m) => (
+                          <option key={m.value} value={m.value}>
+                            {localizedMonthName(m.value, i18n.language)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {periodicity === 'quarterly' && (
+                    <div className="space-y-1">
+                      <Label className="text-xs">{t('companyReports.quarter', { defaultValue: 'Trimestre' })}</Label>
+                      <select
+                        className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                        value={quarter}
+                        onChange={(e) => setQuarter(Number(e.target.value))}
+                      >
+                        <option value={1}>1º Trimestre (Jan – Mar)</option>
+                        <option value={2}>2º Trimestre (Abr – Jun)</option>
+                        <option value={3}>3º Trimestre (Jul – Set)</option>
+                        <option value={4}>4º Trimestre (Out – Dez)</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {periodicity === 'semiannual' && (
+                    <div className="space-y-1">
+                      <Label className="text-xs">{t('companyReports.semester', { defaultValue: 'Semestre' })}</Label>
+                      <select
+                        className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                        value={semester}
+                        onChange={(e) => setSemester(Number(e.target.value))}
+                      >
+                        <option value={1}>1º Semestre (Jan – Jun)</option>
+                        <option value={2}>2º Semestre (Jul – Dez)</option>
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">{t('companyReports.pdfLanguage', { defaultValue: 'Idioma PDF' })}</Label>
+                    <select
+                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                      value={lang}
+                      onChange={(e) => setLang(e.target.value as 'bilingual' | 'pt')}
+                    >
+                      <option value="bilingual">{t('pdfLanguage.bilingual', { defaultValue: 'Bilingue (PT + 中文)' })}</option>
+                      <option value="pt">{t('pdfLanguage.portuguese', { defaultValue: 'Português (PT)' })}</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <Badge variant="outline" className="text-xs">
+                      {scopeBadgeLabel}
+                    </Badge>
+                    {overview ? (
+                      <span>
+                        {overview.range.label} · {overview.range.start_date} → {overview.range.end_date}
+                      </span>
+                    ) : null}
+                  </div>
+                  {reportActionButtons}
+                </div>
+              </div>
+            )}
+
+            {isMonthlyMode && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-primary/5 px-4 py-2 text-xs">
+                <span className="font-semibold text-foreground">
+                  {t('companyReports.trackingFormTitle', {
+                    defaultValue: 'Formulário de Acompanhamento das Empresas',
+                  })}
+                </span>
+                <span className="text-muted-foreground">
+                  {t('companyReports.trackingFormSubtitle', {
+                    defaultValue: 'Preencha Estado, Observação e Situação; o PDF acompanha o idioma selecionado (PT ou Bilíngue).',
+                  })}
+                </span>
+              </div>
+            )}
+            {overviewQuery.isLoading ? (
+              <div className="flex justify-center py-10">
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
                 <thead className="bg-muted/50 text-left text-muted-foreground">
                   <tr>
                     <th className="w-10 px-3 py-2.5">
@@ -1372,7 +1498,12 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                           <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="font-medium text-foreground">{c.name}</p>
+                              <Link
+                                to={`/admin/tenants/${c.tenant_id}`}
+                                className="font-medium text-foreground hover:text-primary hover:underline"
+                              >
+                                {c.name}
+                              </Link>
                               {companyStatus !== 'active' && (
                                 <Badge
                                   variant={companyStatus === 'suspended' ? 'warning' : 'secondary'}
@@ -1536,7 +1667,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                             </td>
                             <td className="px-3 py-2.5 text-right">
                               <div className="flex items-center justify-end gap-1">
-                                {periodicity === 'monthly' && c.has_approved_payroll && (
+                                {effectivePeriodicity === 'monthly' && c.has_approved_payroll && (
                                   <>
                                     <Button
                                       type="button"
@@ -1596,8 +1727,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
               </table>
             </div>
           )}
-        </CardContent>
-      </Card>
+          </div>
         </>
       )}
 
@@ -1605,8 +1735,8 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
       <CompanyDossierModal
         tenants={tenants}
         initialTenantId={dossierTargetId}
-        initialYear={year}
-        initialMonth={month}
+        initialYear={effectiveYear}
+        initialMonth={effectiveMonth}
         open={dossierTargetId != null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setDossierTargetId(null)
@@ -1637,16 +1767,16 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                   min={2000}
                   max={2100}
                   className="h-9 text-xs"
-                  value={year}
-                  onChange={(e) => setYear(Number(e.target.value) || now.getFullYear())}
+                  value={effectiveYear}
+                  onChange={(e) => updateYear(Number(e.target.value) || initialNow.getFullYear())}
                 />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">{t('schedules.month', { defaultValue: 'Mês' })}</Label>
                 <select
                   className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  value={month}
-                  onChange={(e) => setMonth(Number(e.target.value))}
+                  value={effectiveMonth}
+                  onChange={(e) => updateMonth(Number(e.target.value))}
                 >
                   {MONTHS.map((m) => (
                     <option key={m.value} value={m.value}>
