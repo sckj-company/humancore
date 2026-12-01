@@ -27,6 +27,8 @@ export interface Tenant {
   phone?: string
   tax_id?: string          // NIF angolano (10 dígitos)
   inss_number?: string     // Nº INSS
+  inss_portal_number?: string | null
+  inss_portal_password?: string | null
   legal_entity_type?: string  // lda, sa, unipessoal, etc.
   economic_sector?: string    // Sector de actividade
   logo_path?: string
@@ -39,6 +41,7 @@ export interface Tenant {
   currency: string
   locale: string
   timezone: string
+  work_start_date?: string | null
   status: 'active' | 'inactive' | 'suspended'
   origin_type?: 'platform' | 'agency' | 'self_service'
   created_by_tenant_id?: number | null
@@ -594,7 +597,12 @@ export interface PayrollPeriodReportMandatoryItem {
   file_name?: string | null
   is_sent: boolean
   is_paid: boolean
+  sent_not_needed?: boolean
+  paid_not_needed?: boolean
+  not_needed?: boolean
 }
+
+export type PayrollReportNotNeededFlags = Record<string, { sent?: boolean; paid?: boolean }>
 
 export interface PayrollPeriodReport {
   id: number | null
@@ -604,6 +612,7 @@ export interface PayrollPeriodReport {
   is_external?: boolean
   records_count?: number
   included_items?: PayrollPeriodReportDocumentType[]
+  not_needed_flags?: PayrollReportNotNeededFlags
   title?: string | null
   notes?: string | null
   inss_guide_sent: boolean
@@ -624,7 +633,9 @@ export interface PayrollPeriodReport {
     all_mandatory_attached: boolean
     all_mandatory_sent: boolean
     has_inss_payment_proof: boolean
+    inss_payment_proof_not_needed?: boolean
     inss_paid: boolean
+    inss_paid_not_needed?: boolean
     is_summary_complete: boolean
   }
   documents_count: number
@@ -664,11 +675,16 @@ export interface CompanyPayrollPeriodOverviewRow {
   total_net: number
   total_employer_cost: number
   inss_guide_sent: boolean
+  inss_guide_not_needed?: boolean
   inss_payment_proof_attached: boolean
   inss_payment_proof_sent: boolean
+  inss_payment_proof_sent_not_needed?: boolean
   inss_paid: boolean
+  inss_paid_not_needed?: boolean
   payslips_summary_sent: boolean
+  payslips_summary_not_needed?: boolean
   payroll_sheet_sent: boolean
+  payroll_sheet_not_needed?: boolean
   is_summary_complete: boolean
   documents_count: number
 }
@@ -708,11 +724,16 @@ export interface CompanyPayrollOverviewItem {
   documents_count: number
   compliance: {
     inss_guide_sent: boolean
+    inss_guide_not_needed?: boolean
     inss_payment_proof_attached: boolean
     inss_payment_proof_sent: boolean
+    inss_payment_proof_sent_not_needed?: boolean
     inss_paid: boolean
+    inss_paid_not_needed?: boolean
     payslips_summary_sent: boolean
+    payslips_summary_not_needed?: boolean
     payroll_sheet_sent: boolean
+    payroll_sheet_not_needed?: boolean
     is_summary_complete: boolean
     counts?: {
       inss_guide_sent: number

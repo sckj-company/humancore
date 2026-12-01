@@ -167,15 +167,13 @@
     <div class="section">
         <div class="section-title">2. Discriminação de Proveitos e Direitos Legais (Créditos)</div>
         <table>
-            <thead>
+            <tbody>
                 <tr>
                     <th>Rubrica / Direito Legal</th>
                     <th class="text-right" style="width: 16%;">Qtd. / Ref.</th>
                     <th class="text-right" style="width: 20%;">Valor Unitário</th>
                     <th class="text-right" style="width: 22%;">Total ({{ $currency }})</th>
                 </tr>
-            </thead>
-            <tbody>
                 @foreach(($settlement['earnings_breakdown'] ?? []) as $item)
                 <tr>
                     <td>{{ $item['name'] }}</td>
@@ -195,14 +193,12 @@
     <div class="section">
         <div class="section-title">3. Descontos Legais, Adiantamentos, Activos e Pendências (Débitos)</div>
         <table>
-            <thead>
+            <tbody>
                 <tr>
                     <th>Descrição do Desconto / Pendência</th>
                     <th style="width: 24%;">Categoria</th>
                     <th class="text-right" style="width: 22%;">Valor Descontado ({{ $currency }})</th>
                 </tr>
-            </thead>
-            <tbody>
                 @forelse(($settlement['deductions_breakdown'] ?? []) as $ded)
                 <tr>
                     <td>{{ $ded['name'] }}</td>

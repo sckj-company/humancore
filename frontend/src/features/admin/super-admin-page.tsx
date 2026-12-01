@@ -34,6 +34,14 @@ import {
   Copy,
   ClipboardPaste,
   FileSpreadsheet,
+  Printer,
+  Download,
+  Calendar,
+  Eye,
+  EyeOff,
+  Check,
+  Briefcase,
+  Clock,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -117,10 +125,17 @@ function createTenantSchema(t: TFunction) {
   return z.object({
     // Identificação
     name: z.string().min(2, t('superAdminPage.validation.nameRequired')),
-    slug: z.string().min(2, t('superAdminPage.validation.slugInvalid')).regex(/^[a-z0-9-]+$/, t('superAdminPage.validation.slugInvalid')),
+    slug: z
+      .string()
+      .trim()
+      .refine((val) => val === '' || /^[a-z0-9-]+$/.test(val), t('superAdminPage.validation.slugInvalid'))
+      .optional()
+      .or(z.literal('')),
     legal_entity_type: z.string().optional().or(z.literal('')),
     tax_id: z.string().optional().or(z.literal('')),
     inss_number: z.string().optional().or(z.literal('')),
+    inss_portal_number: z.string().optional().or(z.literal('')),
+    inss_portal_password: z.string().optional().or(z.literal('')),
     economic_sector: z.string().optional().or(z.literal('')),
 
     // Contactos
@@ -139,6 +154,7 @@ function createTenantSchema(t: TFunction) {
     currency: z.string().length(3, t('superAdminPage.validation.currencyLength')).optional().or(z.literal('')),
     locale: z.string().optional().or(z.literal('')),
     timezone: z.string().optional().or(z.literal('')),
+    work_start_date: z.string().optional().or(z.literal('')),
     status: z.enum(['active', 'inactive', 'suspended']),
 
     // Admin inicial
@@ -156,6 +172,8 @@ const emptyForm: TenantForm = {
   legal_entity_type: '',
   tax_id: '',
   inss_number: '',
+  inss_portal_number: '',
+  inss_portal_password: '',
   economic_sector: '',
   email: '',
   phone: '',
@@ -168,6 +186,7 @@ const emptyForm: TenantForm = {
   currency: 'AOA',
   locale: 'pt',
   timezone: 'Africa/Luanda',
+  work_start_date: '',
   status: 'active',
   admin_name: '',
   admin_email: '',
@@ -359,8 +378,17 @@ export function SuperAdminPage() {
       ? urlStatus
       : 'active',
   )
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [selectedTenantIds, setSelectedTenantIds] = useState<number[]>([])
+  const [exportLang, setExportLang] = useState<'bilingual' | 'pt'>('bilingual')
+  const [exportingPdf, setExportingPdf] = useState(false)
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(20)
+
+  useEffect(() => {
+    setSelectedTenantIds([])
+  }, [statusFilter, startDate, endDate, search])
 
   useEffect(() => {
     if (urlStatus && ['all', 'active', 'inactive', 'suspended', 'inactive_or_suspended'].includes(urlStatus)) {
@@ -375,6 +403,10 @@ export function SuperAdminPage() {
   const [activeTab, setActiveTab] = useState<'info' | 'address' | 'config' | 'admin'>('info')
 
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null)
+  const [detailTenant, setDetailTenant] = useState<Tenant | null>(null)
+  const [showDetailInssPassword, setShowDetailInssPassword] = useState(false)
+  const [showFormInssPassword, setShowFormInssPassword] = useState(false)
+  const [copiedFieldKey, setCopiedFieldKey] = useState<string | null>(null)
   const [dossierTenantId, setDossierTenantId] = useState<number | null>(null)
   const [usersDialogOpen, setUsersDialogOpen] = useState(false)
   const [userDialogOpen, setUserDialogOpen] = useState(false)
@@ -420,11 +452,13 @@ export function SuperAdminPage() {
   })
 
   const { data: tenants, isLoading: loadingTenants } = useQuery({
-    queryKey: ['superadmin', 'tenants', search, statusFilter, page, perPage],
+    queryKey: ['superadmin', 'tenants', search, statusFilter, startDate, endDate, page, perPage],
     queryFn: () =>
       api.get<Paginated<Tenant>>('superadmin/tenants', {
         search: search || undefined,
         status: statusFilter === 'all' ? undefined : statusFilter,
+        start_date: startDate || undefined,
+        end_date: endDate || undefined,
         page,
         per_page: perPage,
       }),
@@ -482,10 +516,18 @@ export function SuperAdminPage() {
       .catch(() => {})
   }
 
+  const detailTenantQuery = useQuery({
+    queryKey: ['superadmin', 'tenants', detailTenant?.id, 'detail'],
+    queryFn: () => api.get<Tenant>(`superadmin/tenants/${detailTenant!.id}`),
+    enabled: !!detailTenant,
+  })
+  const activeDetailTenant = detailTenantQuery.data ?? detailTenant
+
   const openCreate = () => {
     setEditing(null)
     setForm(emptyForm)
     setErrors({})
+    setShowFormInssPassword(false)
     setActiveTab('info')
     setDialogOpen(true)
   }
@@ -498,6 +540,8 @@ export function SuperAdminPage() {
       legal_entity_type: (t as any).legal_entity_type ?? '',
       tax_id: t.tax_id ?? '',
       inss_number: (t as any).inss_number ?? '',
+      inss_portal_number: t.inss_portal_number ?? '',
+      inss_portal_password: t.inss_portal_password ?? '',
       economic_sector: (t as any).economic_sector ?? '',
       email: t.email ?? '',
       phone: t.phone ?? '',
@@ -510,12 +554,14 @@ export function SuperAdminPage() {
       currency: t.currency ?? 'AOA',
       locale: t.locale ?? 'pt',
       timezone: t.timezone ?? 'Africa/Luanda',
+      work_start_date: t.work_start_date ? t.work_start_date.slice(0, 10) : '',
       status: t.status,
       admin_name: '',
       admin_email: '',
       admin_password: '',
     })
     setErrors({})
+    setShowFormInssPassword(false)
     setActiveTab('info')
     setDialogOpen(true)
   }
@@ -526,10 +572,18 @@ export function SuperAdminPage() {
   }
 
   const saveTenant = useMutation({
-    mutationFn: (data: TenantForm) =>
-      editing
-        ? api.put<Tenant>(`superadmin/tenants/${editing.id}`, data)
-        : api.post<Tenant>('superadmin/tenants', data),
+    mutationFn: (data: TenantForm) => {
+      const payload = {
+        ...data,
+        slug: data.slug?.trim() || undefined,
+        work_start_date: data.work_start_date || null,
+        inss_portal_number: data.inss_portal_number?.trim() || null,
+        inss_portal_password: data.inss_portal_password || null,
+      }
+      return editing
+        ? api.put<Tenant>(`superadmin/tenants/${editing.id}`, payload)
+        : api.post<Tenant>('superadmin/tenants', payload)
+    },
     onSuccess: () => {
       toast.success(editing ? t('superAdminPage.companyUpdated') : t('superAdminPage.companyCreated'))
       setDialogOpen(false)
@@ -1018,6 +1072,165 @@ export function SuperAdminPage() {
     return [...list].sort((a, b) => rank(a.status) - rank(b.status))
   }, [tenants?.data])
 
+  const allDisplayedSelected =
+    displayedTenants.length > 0 && displayedTenants.every((item) => selectedTenantIds.includes(item.id))
+
+  const toggleSelectAllDisplayed = () => {
+    if (allDisplayedSelected) {
+      setSelectedTenantIds([])
+    } else {
+      setSelectedTenantIds(displayedTenants.map((item) => item.id))
+    }
+  }
+
+  const toggleSelectTenant = (tenantId: number) => {
+    setSelectedTenantIds((prev) =>
+      prev.includes(tenantId) ? prev.filter((id) => id !== tenantId) : [...prev, tenantId],
+    )
+  }
+
+  const formatDateOnly = (iso?: string | null) => {
+    if (!iso) return '—'
+    const dt = new Date(`${iso.slice(0, 10)}T00:00:00`)
+    if (Number.isNaN(dt.getTime())) return '—'
+    return dt.toLocaleDateString(i18n.language)
+  }
+
+  const formatActivityDuration = (workStartDate?: string | null) => {
+    if (!workStartDate) return '—'
+    const start = new Date(`${workStartDate.slice(0, 10)}T00:00:00`)
+    if (Number.isNaN(start.getTime())) return '—'
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+
+    if (start > today) {
+      return i18n.language.startsWith('zh')
+        ? '尚未开始'
+        : i18n.language.startsWith('en')
+          ? 'Not started yet'
+          : 'Por iniciar'
+    }
+
+    if (start.getTime() === today.getTime()) {
+      return i18n.language.startsWith('zh')
+        ? '今天 (0天)'
+        : i18n.language.startsWith('en')
+          ? 'Today (0 days)'
+          : 'Hoje (0 dias)'
+    }
+
+    let years = today.getFullYear() - start.getFullYear()
+    let months = today.getMonth() - start.getMonth()
+    let days = today.getDate() - start.getDate()
+
+    if (days < 0) {
+      months -= 1
+      const prevMonthLastDay = new Date(today.getFullYear(), today.getMonth(), 0).getDate()
+      days += prevMonthLastDay
+    }
+    if (months < 0) {
+      years -= 1
+      months += 12
+    }
+
+    if (i18n.language.startsWith('zh')) {
+      return `${years > 0 ? `${years}年` : ''}${months > 0 ? `${months}个月` : ''}${days > 0 ? `${days}天` : ''}` || '今天 (0天)'
+    }
+
+    if (i18n.language.startsWith('en')) {
+      const parts: string[] = []
+      if (years > 0) parts.push(`${years} ${years === 1 ? 'year' : 'years'}`)
+      if (months > 0) parts.push(`${months} ${months === 1 ? 'month' : 'months'}`)
+      if (days > 0) parts.push(`${days} ${days === 1 ? 'day' : 'days'}`)
+      return parts.join(', ') || 'Today (0 days)'
+    }
+
+    const parts: string[] = []
+    if (years > 0) parts.push(`${years} ${years === 1 ? 'ano' : 'anos'}`)
+    if (months > 0) parts.push(`${months} ${months === 1 ? 'mês' : 'meses'}`)
+    if (days > 0) parts.push(`${days} ${days === 1 ? 'dia' : 'dias'}`)
+    if (parts.length <= 1) return parts[0] ?? 'Hoje (0 dias)'
+    const last = parts.pop()
+    return `${parts.join(', ')} e ${last}`
+  }
+
+  const copyToClipboard = async (value: string, label: string, fieldKey: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedFieldKey(fieldKey)
+      toast.success(
+        t('superAdminPage.copiedValue', {
+          label,
+          defaultValue: '{{label}} copiado para a área de transferência.',
+        }),
+      )
+      window.setTimeout(() => {
+        setCopiedFieldKey((curr) => (curr === fieldKey ? null : curr))
+      }, 2000)
+    } catch {
+      toast.error(t('common.error', { defaultValue: 'Erro ao copiar.' }))
+    }
+  }
+
+  const handleExportTenantsPdf = async (disposition: 'inline' | 'attachment') => {
+    if (startDate && endDate && endDate < startDate) {
+      toast.error(
+        t('superAdminPage.invalidPeriodRange', {
+          defaultValue: 'A data final deve ser igual ou posterior à data inicial.',
+        }),
+      )
+      return
+    }
+
+    const previewTab = disposition === 'inline' ? window.open('', '_blank') : null
+    if (previewTab) {
+      const loadingMsg = t('superAdminPage.generatingPdfMessage', {
+        defaultValue: 'A gerar listagem de empresas em PDF...',
+      })
+      previewTab.document.write(`<p style="font-family:sans-serif;padding:24px;">${loadingMsg}</p>`)
+    }
+
+    setExportingPdf(true)
+    try {
+      const payload = {
+        tenant_ids: selectedTenantIds.length > 0 ? selectedTenantIds : undefined,
+        status: statusFilter,
+        search: search || undefined,
+        start_date: startDate || undefined,
+        end_date: endDate || undefined,
+        lang: exportLang,
+        disposition,
+      }
+
+      if (disposition === 'inline') {
+        const blob = await api.fetchBlobPost('superadmin/tenants/export.pdf', payload)
+        const blobUrl = URL.createObjectURL(blob)
+        if (previewTab && !previewTab.closed) {
+          previewTab.location.href = blobUrl
+        } else {
+          window.open(blobUrl, '_blank')
+        }
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+      } else {
+        const filename = `listagem-empresas-${new Date().toISOString().slice(0, 10)}.pdf`
+        await api.downloadFilePost('superadmin/tenants/export.pdf', payload, filename)
+      }
+      toast.success(t('common.success'))
+    } catch (error) {
+      if (previewTab && !previewTab.closed) previewTab.close()
+      toast.error(
+        getApiErrorMessage(
+          error,
+          t('superAdminPage.exportPdfError', {
+            defaultValue: 'Erro ao exportar listagem de empresas em PDF.',
+          }),
+        ),
+      )
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
   const platformUsersList = platformUsersQuery.data?.users ?? []
   const fullPlatformAdminsCount = platformUsersList.filter((u) => u.roles.includes('super-admin')).length
   const limitedPlatformAdminsCount = platformUsersList.length - fullPlatformAdminsCount
@@ -1058,7 +1271,7 @@ export function SuperAdminPage() {
         <TabsList className="h-auto w-full flex-wrap justify-start gap-1.5 rounded-lg border border-border/60 bg-muted/60 p-1.5">
           <TabsTrigger value="tenants" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
             <Building2 className="h-4 w-4" />
-            {t('superAdminPage.registeredTenantsTab', { defaultValue: 'Empresas registadas' })}
+            {t('superAdminPage.registeredTenantsTab', { defaultValue: 'Lista de empresas' })}
           </TabsTrigger>
           {canManagePlatform && (
             <TabsTrigger value="plans" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
@@ -1176,22 +1389,57 @@ export function SuperAdminPage() {
           )}
 
           <Card>
-            <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
+            <CardHeader className="flex flex-col gap-3 space-y-0 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <CardTitle className="text-base">{t('superAdminPage.registeredTenantsTab')}</CardTitle>
                 <CardDescription>{t('superAdminPage.registeredTenantsDescription')}</CardDescription>
               </div>
-              {canCreateTenant && (
-                <Button size="sm" className="shrink-0" onClick={openCreate}>
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  {t('superAdminPage.newCompany')}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label={t('companyReports.languageLabel', { defaultValue: 'Idioma do PDF' })}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                  value={exportLang}
+                  onChange={(e) => setExportLang(e.target.value as 'bilingual' | 'pt')}
+                >
+                  <option value="bilingual">PT + 中文</option>
+                  <option value="pt">PT</option>
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={exportingPdf || displayedTenants.length === 0}
+                  onClick={() => void handleExportTenantsPdf('inline')}
+                >
+                  {exportingPdf ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Printer className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  {t('superAdminPage.printList', { defaultValue: 'Imprimir lista' })}
                 </Button>
-              )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={exportingPdf || displayedTenants.length === 0}
+                  onClick={() => void handleExportTenantsPdf('attachment')}
+                >
+                  <Download className="mr-1.5 h-3.5 w-3.5" />
+                  {t('superAdminPage.downloadPdf', { defaultValue: 'Baixar PDF' })}
+                </Button>
+                {canCreateTenant && (
+                  <Button size="sm" className="shrink-0" onClick={openCreate}>
+                    <Plus className="mr-1.5 h-4 w-4" />
+                    {t('superAdminPage.newCompany')}
+                  </Button>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
               {/* Filtros */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative flex-1">
+              <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                <div className="relative flex-1 min-w-[200px]">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     className="pl-9"
@@ -1203,59 +1451,128 @@ export function SuperAdminPage() {
                     }}
                   />
                 </div>
-                <div className="inline-flex flex-wrap rounded-md border bg-muted/40 p-0.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={statusFilter === 'active' ? 'default' : 'ghost'}
-                    className="h-8 px-3 text-xs"
-                    onClick={() => {
-                      setStatusFilter('active')
-                      setPage(1)
-                    }}
-                  >
-                    {t('companyReports.statusFilterActive', { defaultValue: 'Ativas' })} ({activeTenantsCount})
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={statusFilter === 'inactive_or_suspended' || statusFilter === 'inactive' ? 'default' : 'ghost'}
-                    className="h-8 px-3 text-xs"
-                    onClick={() => {
-                      setStatusFilter('inactive_or_suspended')
-                      setPage(1)
-                    }}
-                  >
-                    {t('companyReports.statusFilterInactive', { defaultValue: 'Inativas' })} ({inactiveAndSuspendedCount})
-                  </Button>
-                  {statusFilter === 'suspended' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/20 px-2 py-1">
+                    <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                    <label className="text-[11px] text-muted-foreground" htmlFor="tenants-period-start">
+                      {t('superAdminPage.periodFrom', { defaultValue: 'De' })}
+                    </label>
+                    <input
+                      id="tenants-period-start"
+                      type="date"
+                      className="h-7 rounded border border-input bg-background px-1.5 text-xs"
+                      value={startDate}
+                      onChange={(e) => {
+                        setStartDate(e.target.value)
+                        setPage(1)
+                      }}
+                    />
+                    <label className="text-[11px] text-muted-foreground" htmlFor="tenants-period-end">
+                      {t('superAdminPage.periodTo', { defaultValue: 'Até' })}
+                    </label>
+                    <input
+                      id="tenants-period-end"
+                      type="date"
+                      className="h-7 rounded border border-input bg-background px-1.5 text-xs"
+                      value={endDate}
+                      onChange={(e) => {
+                        setEndDate(e.target.value)
+                        setPage(1)
+                      }}
+                    />
+                    {(startDate || endDate) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                        title={t('superAdminPage.clearPeriod', { defaultValue: 'Limpar período' })}
+                        aria-label={t('superAdminPage.clearPeriod', { defaultValue: 'Limpar período' })}
+                        onClick={() => {
+                          setStartDate('')
+                          setEndDate('')
+                          setPage(1)
+                        }}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                  <div className="inline-flex flex-wrap rounded-md border bg-muted/40 p-0.5">
                     <Button
                       type="button"
                       size="sm"
-                      variant="default"
+                      variant={statusFilter === 'active' ? 'default' : 'ghost'}
                       className="h-8 px-3 text-xs"
                       onClick={() => {
-                        setStatusFilter('suspended')
+                        setStatusFilter('active')
                         setPage(1)
                       }}
                     >
-                      {t('superAdminPage.tenantStatuses.suspended', { defaultValue: 'Suspensas' })} ({suspendedTenantsCount})
+                      {t('companyReports.statusFilterActive', { defaultValue: 'Ativas' })} ({activeTenantsCount})
                     </Button>
-                  )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={statusFilter === 'inactive_or_suspended' || statusFilter === 'inactive' ? 'default' : 'ghost'}
+                      className="h-8 px-3 text-xs"
+                      onClick={() => {
+                        setStatusFilter('inactive_or_suspended')
+                        setPage(1)
+                      }}
+                    >
+                      {t('companyReports.statusFilterInactive', { defaultValue: 'Inativas' })} ({inactiveAndSuspendedCount})
+                    </Button>
+                    {statusFilter === 'suspended' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="default"
+                        className="h-8 px-3 text-xs"
+                        onClick={() => {
+                          setStatusFilter('suspended')
+                          setPage(1)
+                        }}
+                      >
+                        {t('superAdminPage.tenantStatuses.suspended', { defaultValue: 'Suspensas' })} ({suspendedTenantsCount})
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={statusFilter === 'all' ? 'default' : 'ghost'}
+                      className="h-8 px-3 text-xs"
+                      onClick={() => {
+                        setStatusFilter('all')
+                        setPage(1)
+                      }}
+                    >
+                      {t('companyReports.statusFilterAll', { defaultValue: 'Todas' })} ({totalTenantsCount})
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              {selectedTenantIds.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-1.5 text-xs">
+                  <span className="font-medium">
+                    {t('superAdminPage.selectedCount', {
+                      count: selectedTenantIds.length,
+                      defaultValue: '{{count}} empresa(s) selecionada(s)',
+                    })}
+                  </span>
                   <Button
                     type="button"
                     size="sm"
-                    variant={statusFilter === 'all' ? 'default' : 'ghost'}
-                    className="h-8 px-3 text-xs"
-                    onClick={() => {
-                      setStatusFilter('all')
-                      setPage(1)
-                    }}
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setSelectedTenantIds([])}
                   >
-                    {t('companyReports.statusFilterAll', { defaultValue: 'Todas' })} ({totalTenantsCount})
+                    <X className="mr-1 h-3 w-3" />
+                    {t('superAdminPage.clearSelection', { defaultValue: 'Limpar seleção' })}
                   </Button>
                 </div>
-              </div>
+              )}
 
               {/* Tabela */}
               {loadingTenants ? (
@@ -1265,6 +1582,15 @@ export function SuperAdminPage() {
                   <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-left">
                       <tr className="text-xs text-muted-foreground">
+                        <th className="w-10 px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 rounded border-input accent-primary"
+                            aria-label={t('superAdminPage.selectAllCompanies', { defaultValue: 'Selecionar todas as empresas' })}
+                            checked={allDisplayedSelected}
+                            onChange={toggleSelectAllDisplayed}
+                          />
+                        </th>
                         <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel')}</th>
                         <th className="px-3 py-2.5 font-medium">{t('superAdminPage.taxIdShort')}</th>
                         <th className="px-3 py-2.5 font-medium">{t('superAdminPage.locationLabel')}</th>
@@ -1272,13 +1598,25 @@ export function SuperAdminPage() {
                         <th className="px-3 py-2.5 font-medium">{t('superAdminPage.employeesCol')}</th>
                         <th className="px-3 py-2.5 font-medium">{t('superAdminPage.departmentsCol')}</th>
                         <th className="px-3 py-2.5 font-medium">{t('superAdminPage.usersCol', { defaultValue: 'Utilizadores' })}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.createdAtCol')}</th>
+                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.workStartDateCol', { defaultValue: 'Início de trabalho' })}</th>
                         <th className="px-3 py-2.5 text-right font-medium">{t('superAdminPage.actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {displayedTenants.map((tenantItem) => (
                         <tr key={tenantItem.id} className="hover:bg-muted/40">
+                          <td className="px-3 py-2.5">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 rounded border-input accent-primary"
+                              aria-label={t('superAdminPage.selectCompany', {
+                                name: tenantItem.name,
+                                defaultValue: 'Selecionar {{name}}',
+                              })}
+                              checked={selectedTenantIds.includes(tenantItem.id)}
+                              onChange={() => toggleSelectTenant(tenantItem.id)}
+                            />
+                          </td>
                           <td className="px-3 py-2.5">
                             <div className="flex items-center gap-3">
                               <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary">
@@ -1323,10 +1661,22 @@ export function SuperAdminPage() {
                             </span>
                           </td>
                           <td className="px-3 py-2.5 text-muted-foreground">
-                            {tenantItem.created_at ? new Date(tenantItem.created_at).toLocaleDateString(i18n.language) : '—'}
+                            {formatDateOnly(tenantItem.work_start_date)}
                           </td>
                           <td className="px-3 py-2.5">
                             <div className="flex justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title={t('superAdminPage.viewCompanyDetails', { defaultValue: 'Ver perfil / detalhes da empresa' })}
+                                aria-label={t('superAdminPage.viewCompanyDetails', { defaultValue: 'Ver perfil / detalhes da empresa' })}
+                                onClick={() => {
+                                  setShowDetailInssPassword(false)
+                                  setDetailTenant(tenantItem)
+                                }}
+                              >
+                                <Eye className="h-3.5 w-3.5 text-sky-600" />
+                              </Button>
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -1418,7 +1768,7 @@ export function SuperAdminPage() {
                       ))}
                       {!loadingTenants && displayedTenants.length === 0 && (
                         <tr>
-                          <td colSpan={9} className="px-3 py-10 text-center text-muted-foreground">
+                          <td colSpan={10} className="px-3 py-10 text-center text-muted-foreground">
                             {t('superAdminPage.noCompaniesFound')}
                           </td>
                         </tr>
@@ -1824,22 +2174,27 @@ export function SuperAdminPage() {
                     <Input
                       placeholder={t('superAdminPage.companyNamePlaceholder')}
                       value={form.name}
-                      onChange={(e) => {
-                        const name = e.target.value
-                        const slug = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-                        setForm({ ...form, name, slug: form.slug || slug })
-                      }}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
                     />
                     {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
                   </div>
                   <div className="space-y-1.5">
-                    <Label>{t('superAdminPage.slugLabel')} *</Label>
+                    <Label>{t('superAdminPage.slugLabel')}</Label>
                     <Input
-                      placeholder={t('superAdminPage.slugPlaceholder')}
-                      value={form.slug}
+                      placeholder={t('superAdminPage.slugOptionalPlaceholder', {
+                        defaultValue: 'Gerado automaticamente se ficar vazio',
+                      })}
+                      value={form.slug ?? ''}
                       disabled={!!editing}
                       onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/\s+/g, '-') })}
                     />
+                    {!editing && (
+                      <p className="text-[10px] text-muted-foreground">
+                        {t('superAdminPage.slugOptionalHint', {
+                          defaultValue: 'Opcional no registo: se não indicar, será gerado automaticamente um identificador único.',
+                        })}
+                      </p>
+                    )}
                     {errors.slug && <p className="text-xs text-destructive">{errors.slug}</p>}
                   </div>
                 </div>
@@ -1900,6 +2255,59 @@ export function SuperAdminPage() {
                   </div>
                 </div>
 
+                <div className="rounded-lg border border-primary/20 bg-primary/5 p-3.5 space-y-3">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <KeyRound className="h-3.5 w-3.5 text-primary" />
+                      {t('superAdminPage.inssPortalSectionTitle', { defaultValue: 'Acesso ao Portal do INSS' })}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {t('superAdminPage.inssPortalSectionHint', {
+                        defaultValue: 'Credenciais da empresa no portal oficial do INSS para consulta rápida.',
+                      })}
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">
+                        {t('superAdminPage.inssPortalNumberLabel', { defaultValue: 'Nº de acesso ao Portal INSS' })}
+                      </Label>
+                      <Input
+                        placeholder={t('superAdminPage.inssPortalNumberPlaceholder', { defaultValue: 'Ex: 0012345678 / utilizador' })}
+                        value={form.inss_portal_number ?? ''}
+                        onChange={(e) => setForm({ ...form, inss_portal_number: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">
+                        {t('superAdminPage.inssPortalPasswordLabel', { defaultValue: 'Senha do Portal INSS' })}
+                      </Label>
+                      <div className="relative">
+                        <Input
+                          type={showFormInssPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          className="pr-9"
+                          placeholder={t('superAdminPage.inssPortalPasswordPlaceholder', { defaultValue: 'Inserir palavra-passe do portal' })}
+                          value={form.inss_portal_password ?? ''}
+                          onChange={(e) => setForm({ ...form, inss_portal_password: e.target.value })}
+                        />
+                        <button
+                          type="button"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                          aria-label={
+                            showFormInssPassword
+                              ? t('superAdminPage.hidePassword', { defaultValue: 'Ocultar senha' })
+                              : t('superAdminPage.showPassword', { defaultValue: 'Mostrar senha' })
+                          }
+                          onClick={() => setShowFormInssPassword((prev) => !prev)}
+                        >
+                          {showFormInssPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label className="flex items-center gap-1.5">
@@ -1935,6 +2343,25 @@ export function SuperAdminPage() {
                       <option value="inactive">{t('superAdminPage.tenantStatuses.inactive')}</option>
                       <option value="suspended">{t('superAdminPage.tenantStatuses.suspended')}</option>
                     </select>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                      {t('superAdminPage.workStartDateLabel', { defaultValue: 'Data de início de trabalho' })}
+                    </Label>
+                    <Input
+                      type="date"
+                      value={form.work_start_date ?? ''}
+                      onChange={(e) => setForm({ ...form, work_start_date: e.target.value })}
+                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      {t('superAdminPage.workStartDateHint', {
+                        defaultValue: 'Data em que iniciou a prestação de serviços ou colaboração com a empresa.',
+                      })}
+                    </p>
                   </div>
                 </div>
 
@@ -2893,6 +3320,434 @@ export function SuperAdminPage() {
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Dialog: Perfil / Detalhes da Empresa ─────────────────────── */}
+      <Dialog
+        open={!!detailTenant}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setDetailTenant(null)
+            setShowDetailInssPassword(false)
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-[860px] w-[95vw] max-h-[90vh] flex flex-col p-0 overflow-hidden gap-0">
+          {activeDetailTenant && (
+            <>
+              <div className="border-b bg-muted/30 px-6 py-5 shrink-0">
+                <DialogHeader>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <Building2 className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <DialogTitle className="flex flex-wrap items-center gap-2 text-lg">
+                          <span>{activeDetailTenant.name}</span>
+                          <Badge variant={STATUS_VARIANT[activeDetailTenant.status] ?? 'secondary'}>
+                            {t(`superAdminPage.tenantStatuses.${activeDetailTenant.status}`, {
+                              defaultValue: activeDetailTenant.status,
+                            })}
+                          </Badge>
+                        </DialogTitle>
+                        <DialogDescription className="text-xs mt-0.5">
+                          {activeDetailTenant.slug}
+                          {activeDetailTenant.legal_entity_type
+                            ? ` · ${activeDetailTenant.legal_entity_type.toUpperCase()}`
+                            : ''}
+                          {activeDetailTenant.tax_id ? ` · NIF ${activeDetailTenant.tax_id}` : ''}
+                        </DialogDescription>
+                      </div>
+                    </div>
+                  </div>
+                </DialogHeader>
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-md border bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground">{t('superAdminPage.employeesCol')}</p>
+                    <p className="text-base font-semibold tabular-nums">
+                      {activeDetailTenant.stats?.employees ?? 0}
+                    </p>
+                  </div>
+                  <div className="rounded-md border bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground">{t('superAdminPage.departmentsCol')}</p>
+                    <p className="text-base font-semibold tabular-nums">
+                      {activeDetailTenant.stats?.departments ?? 0}
+                    </p>
+                  </div>
+                  <div className="rounded-md border bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      {t('superAdminPage.usersCol', { defaultValue: 'Utilizadores' })}
+                    </p>
+                    <p className="text-base font-semibold tabular-nums">
+                      {activeDetailTenant.stats?.users ?? 0}
+                    </p>
+                  </div>
+                  <div className="rounded-md border bg-background px-3 py-2">
+                    <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <Clock className="h-3 w-3" />
+                      {t('superAdminPage.activityDurationLabel', { defaultValue: 'Tempo de actividade' })}
+                    </p>
+                    <p className="text-xs font-semibold truncate mt-0.5">
+                      {formatActivityDuration(activeDetailTenant.work_start_date)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+                {detailTenantQuery.isFetching && !detailTenantQuery.data && (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {t('common.loading', { defaultValue: 'A carregar detalhes...' })}
+                  </div>
+                )}
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  {/* Card 1: Identificação & Fiscalidade */}
+                  <div className="rounded-lg border bg-card p-4 space-y-3">
+                    <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
+                      <Briefcase className="h-3.5 w-3.5" />
+                      {t('superAdminPage.profileIdentificationSection', { defaultValue: 'Identificação & Fiscalidade' })}
+                    </h4>
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.companyNameLabel')}</dt>
+                        <dd className="font-medium break-words">{activeDetailTenant.name}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.slugLabel')}</dt>
+                        <dd className="font-mono text-[11px] break-all">{activeDetailTenant.slug}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.legalEntityTypeLabel')}</dt>
+                        <dd className="font-medium">
+                          {activeDetailTenant.legal_entity_type
+                            ? t(`superAdminPage.legalEntityTypes.${activeDetailTenant.legal_entity_type}`, {
+                                defaultValue: activeDetailTenant.legal_entity_type.toUpperCase(),
+                              })
+                            : '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.economicSectorLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.economic_sector || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.taxIdShort')}</dt>
+                        <dd className="font-mono">{activeDetailTenant.tax_id || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.inssNumberLabel')}</dt>
+                        <dd className="font-mono">{activeDetailTenant.inss_number || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">
+                          {t('superAdminPage.workStartDateCol', { defaultValue: 'Início de trabalho' })}
+                        </dt>
+                        <dd className="font-medium">{formatDateOnly(activeDetailTenant.work_start_date)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">
+                          {t('superAdminPage.activityDurationLabel', { defaultValue: 'Tempo de actividade' })}
+                        </dt>
+                        <dd className="font-medium">{formatActivityDuration(activeDetailTenant.work_start_date)}</dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {/* Card 2: Credenciais de Acesso ao Portal INSS */}
+                  <div className="rounded-lg border border-primary/25 bg-primary/5 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
+                        <KeyRound className="h-3.5 w-3.5" />
+                        {t('superAdminPage.profileInssPortalSection', { defaultValue: 'Credenciais de Acesso ao Portal INSS' })}
+                      </h4>
+                      {canUpdateTenant && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => {
+                            const target = activeDetailTenant
+                            setDetailTenant(null)
+                            openEdit(target)
+                          }}
+                        >
+                          <Pencil className="mr-1 h-3 w-3" />
+                          {t('common.edit', { defaultValue: 'Editar' })}
+                        </Button>
+                      )}
+                    </div>
+
+                    {!activeDetailTenant.inss_portal_number && !activeDetailTenant.inss_portal_password ? (
+                      <div className="rounded-md border border-dashed bg-background/60 p-3 text-xs text-muted-foreground">
+                        {t('superAdminPage.inssPortalNotConfigured', {
+                          defaultValue: 'Credenciais do Portal INSS ainda não configuradas.',
+                        })}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="rounded-md border bg-background p-2.5">
+                          <p className="text-[11px] text-muted-foreground">
+                            {t('superAdminPage.inssPortalNumberLabel', { defaultValue: 'Nº de acesso ao Portal INSS' })}
+                          </p>
+                          <div className="mt-1 flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-semibold break-all">
+                              {activeDetailTenant.inss_portal_number || t('superAdminPage.notConfigured', { defaultValue: 'Não definido' })}
+                            </span>
+                            {activeDetailTenant.inss_portal_number && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-xs shrink-0"
+                                title={t('superAdminPage.copyValue', { defaultValue: 'Copiar' })}
+                                onClick={() =>
+                                  void copyToClipboard(
+                                    activeDetailTenant.inss_portal_number!,
+                                    t('superAdminPage.inssPortalNumberLabel', { defaultValue: 'Nº de acesso ao Portal INSS' }),
+                                    'inss_portal_number',
+                                  )
+                                }
+                              >
+                                {copiedFieldKey === 'inss_portal_number' ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="rounded-md border bg-background p-2.5">
+                          <p className="text-[11px] text-muted-foreground">
+                            {t('superAdminPage.inssPortalPasswordLabel', { defaultValue: 'Senha do Portal INSS' })}
+                          </p>
+                          <div className="mt-1 flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-semibold break-all">
+                              {activeDetailTenant.inss_portal_password
+                                ? showDetailInssPassword
+                                  ? activeDetailTenant.inss_portal_password
+                                  : '••••••••••••'
+                                : t('superAdminPage.notConfigured', { defaultValue: 'Não definido' })}
+                            </span>
+                            {activeDetailTenant.inss_portal_password && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2 text-xs"
+                                  aria-label={
+                                    showDetailInssPassword
+                                      ? t('superAdminPage.hidePassword', { defaultValue: 'Ocultar senha' })
+                                      : t('superAdminPage.showPassword', { defaultValue: 'Mostrar senha' })
+                                  }
+                                  title={
+                                    showDetailInssPassword
+                                      ? t('superAdminPage.hidePassword', { defaultValue: 'Ocultar senha' })
+                                      : t('superAdminPage.showPassword', { defaultValue: 'Mostrar senha' })
+                                  }
+                                  onClick={() => setShowDetailInssPassword((prev) => !prev)}
+                                >
+                                  {showDetailInssPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2 text-xs"
+                                  title={t('superAdminPage.copyValue', { defaultValue: 'Copiar' })}
+                                  onClick={() =>
+                                    void copyToClipboard(
+                                      activeDetailTenant.inss_portal_password!,
+                                      t('superAdminPage.inssPortalPasswordLabel', { defaultValue: 'Senha do Portal INSS' }),
+                                      'inss_portal_password',
+                                    )
+                                  }
+                                >
+                                  {copiedFieldKey === 'inss_portal_password' ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Card 3: Contactos & Localização */}
+                  <div className="rounded-lg border bg-card p-4 space-y-3">
+                    <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {t('superAdminPage.profileContactLocationSection', { defaultValue: 'Contactos & Localização' })}
+                    </h4>
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.email')}</dt>
+                        <dd className="font-medium break-all">{activeDetailTenant.email || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">
+                          {t('superAdminPage.billingEmailLabel', { defaultValue: 'Email de faturação' })}
+                        </dt>
+                        <dd className="font-medium break-all">{activeDetailTenant.billing_email || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.phoneLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.phone || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.websiteLabel')}</dt>
+                        <dd className="font-medium break-all">{activeDetailTenant.website || '—'}</dd>
+                      </div>
+                      <div className="col-span-2">
+                        <dt className="text-muted-foreground">{t('superAdminPage.addressLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.address || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.cityLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.city || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.provinceLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.province || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.postalCodeLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.postal_code || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.countryLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.country || '—'}</dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {/* Card 4: Configurações & Plataforma */}
+                  <div className="rounded-lg border bg-card p-4 space-y-3">
+                    <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
+                      <Globe2 className="h-3.5 w-3.5" />
+                      {t('superAdminPage.profileConfigPlatformSection', { defaultValue: 'Configurações & Plataforma' })}
+                    </h4>
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.currencyLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.currency || 'AOA'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.localeLabel')}</dt>
+                        <dd className="font-medium uppercase">{activeDetailTenant.locale || 'pt'}</dd>
+                      </div>
+                      <div className="col-span-2">
+                        <dt className="text-muted-foreground">{t('superAdminPage.timezoneLabel')}</dt>
+                        <dd className="font-medium">{activeDetailTenant.timezone || 'Africa/Luanda'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">
+                          {t('superAdminPage.subscriptionPlanLabel', { defaultValue: 'Plano / Subscrição' })}
+                        </dt>
+                        <dd className="font-medium">
+                          {activeDetailTenant.subscription?.plan_name
+                            ? `${activeDetailTenant.subscription.plan_name} (${activeDetailTenant.subscription.status})`
+                            : '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">
+                          {t('superAdminPage.managedByLabel', { defaultValue: 'Empresa gestora' })}
+                        </dt>
+                        <dd className="font-medium">
+                          {activeDetailTenant.managed_by?.manager_tenant_name || '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">{t('superAdminPage.createdAtCol')}</dt>
+                        <dd className="font-medium">
+                          {activeDetailTenant.created_at ? formatDateOnly(activeDetailTenant.created_at) : '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">
+                          {t('superAdminPage.updatedAtLabel', { defaultValue: 'Última atualização' })}
+                        </dt>
+                        <dd className="font-medium">
+                          {activeDetailTenant.updated_at ? formatDateOnly(activeDetailTenant.updated_at) : '—'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-6 py-3 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      localStorage.setItem('hrms_selected_tenant', String(activeDetailTenant.id))
+                      navigate('/')
+                      window.location.reload()
+                    }}
+                  >
+                    <ArrowUpRight className="mr-1.5 h-3.5 w-3.5" />
+                    {t('superAdminPage.openTenantPanel')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const targetId = activeDetailTenant.id
+                      setDetailTenant(null)
+                      setDossierTenantId(targetId)
+                    }}
+                  >
+                    <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                    {t('companyReports.dossierRowAction', { defaultValue: 'Gerar Dossiê Completo PDF' })}
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  {canUpdateTenant && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        const target = activeDetailTenant
+                        setDetailTenant(null)
+                        openEdit(target)
+                      }}
+                    >
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                      {t('superAdminPage.editCompany')}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setDetailTenant(null)
+                      setShowDetailInssPassword(false)
+                    }}
+                  >
+                    {t('common.close', { defaultValue: 'Fechar' })}
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
         </DialogContent>
       </Dialog>
 

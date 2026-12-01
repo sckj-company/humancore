@@ -458,7 +458,7 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
             'situation' => 'Cancelada no período',
         ]);
 
-        // Rendered blade view contains the inserted values and current date column
+        // Rendered blade view contains the inserted values, current date, and bilingual tracking title
         $todayFormatted = now()->format('d/m/Y');
         $renderedHtml = view('pdf.companies-monthly-status', [
             'range' => app(\App\Services\Payroll\CompanyPayrollDossierService::class)->resolvePeriodRange('monthly', 2026, 6),
@@ -468,7 +468,7 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
                     'name' => $this->tenantA->name,
                     'tax_id' => $this->tenantA->tax_id,
                     'company_status' => 'active',
-                    'service_provided' => 'Serviço de Recursos Humanos',
+                    'service_provided' => 'Serviço de Recursos Humanos - Mensal',
                     'status' => 'ok',
                     'observation' => 'Folha conferida e enviada',
                     'situation' => 'Regularizada no INSS',
@@ -479,7 +479,7 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
                     'name' => $this->tenantB->name,
                     'tax_id' => $this->tenantB->tax_id,
                     'company_status' => 'active',
-                    'service_provided' => 'Serviço de Recursos Humanos',
+                    'service_provided' => 'Serviço de Recursos Humanos - Mensal',
                     'status' => 'cancelado',
                     'observation' => 'Empresa sem movimento no mês',
                     'situation' => 'Cancelada no período',
@@ -490,14 +490,21 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
             'reportDate' => $todayFormatted,
             'scopeLabel' => '2 empresa(s) selecionada(s)',
             'operatorName' => 'Super Admin',
-            'lang' => 'pt',
-            'isBilingual' => false,
+            'lang' => 'bilingual',
+            'isBilingual' => true,
         ])->render();
 
+        $this->assertStringContainsString('Formulário de Acompanhamento das Empresas', $renderedHtml);
+        $this->assertStringContainsString('企业跟踪表', $renderedHtml);
         $this->assertStringContainsString('Serviço Prestado', $renderedHtml);
-        $this->assertStringContainsString('Serviço de Recursos Humanos', $renderedHtml);
+        $this->assertStringContainsString('Serviço de Recursos Humanos - Mensal', $renderedHtml);
+        $this->assertStringContainsString('人力资源服务 - 月度', $renderedHtml);
         $this->assertStringContainsString('Data', $renderedHtml);
         $this->assertStringContainsString($todayFormatted, $renderedHtml);
+        $this->assertTrue(
+            strpos($renderedHtml, 'Nº') < strpos($renderedHtml, 'Data')
+            && strpos($renderedHtml, 'Data') < strpos($renderedHtml, 'Empresa / NIF')
+        );
         $this->assertStringContainsString('Folha conferida e enviada', $renderedHtml);
         $this->assertStringContainsString('Regularizada no INSS', $renderedHtml);
         $this->assertStringContainsString('Cancelado', $renderedHtml);
@@ -530,6 +537,141 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
                 ],
             ])
             ->assertForbidden();
+    }
+
+    public function test_report_documents_marked_not_needed_persist_and_render_zero_in_pdfs(): void
+    {
+        $this->actingAs($this->superAdmin, 'sanctum');
+        $headers = ['X-Tenant-ID' => (string) $this->tenantA->id];
+
+        $this->putJson("/api/v1/payroll/periods/{$this->periodAJune->id}/report", [
+            'inss_guide_sent' => false,
+            'inss_payment_proof_sent' => false,
+            'inss_paid' => false,
+            'payslips_summary_sent' => false,
+            'payroll_sheet_sent' => true,
+            'is_summary_complete' => true,
+            'not_needed_flags' => [
+                'inss_guide' => ['sent' => true, 'paid' => false],
+                'inss_payment_proof' => ['sent' => true, 'paid' => true],
+                'payslips_summary_pdf' => ['sent' => true, 'paid' => false],
+            ],
+        ], $headers)
+            ->assertOk()
+            ->assertJsonPath('data.not_needed_flags.inss_guide.sent', true)
+            ->assertJsonPath('data.not_needed_flags.inss_payment_proof.sent', true)
+            ->assertJsonPath('data.not_needed_flags.inss_payment_proof.paid', true)
+            ->assertJsonPath('data.mandatory_status.inss_guide.sent_not_needed', true)
+            ->assertJsonPath('data.mandatory_status.inss_paid_not_needed', true)
+            ->assertJsonPath('data.mandatory_status.inss_payment_proof_not_needed', true);
+
+        // Overview reflects not_needed flags
+        $overviewRes = $this->getJson('/api/v1/superadmin/payroll-reports/overview?periodicity=monthly&year=2026&month=6')
+            ->assertOk();
+        $companies = collect($overviewRes->json('data.companies'))->keyBy('tenant_id');
+        $compA = $companies[$this->tenantA->id]['compliance'];
+        $this->assertTrue($compA['inss_guide_not_needed']);
+        $this->assertTrue($compA['inss_payment_proof_sent_not_needed']);
+        $this->assertTrue($compA['inss_paid_not_needed']);
+        $this->assertTrue($compA['payslips_summary_not_needed']);
+        $this->assertFalse($compA['payroll_sheet_not_needed']);
+
+        // General summary PDF blade renders 0 for not-needed items
+        $summaryHtml = view('pdf.companies-general-summary', [
+            'overview' => $overviewRes->json('data'),
+            'scopeLabel' => $this->tenantA->name,
+            'skippedCompanies' => [],
+            'operatorName' => 'Super Admin',
+            'lang' => 'pt',
+            'isBilingual' => false,
+        ])->render();
+        $this->assertStringContainsString('<span class="badge b-na">0</span>', $summaryHtml);
+
+        // Dossier PDF succeeds even without uploaded INSS proof when marked not_needed, and cover renders 0
+        $dossierRes = $this->postJson("/api/v1/superadmin/payroll-reports/tenants/{$this->tenantA->id}/dossier.pdf", [
+            'year' => 2026,
+            'month' => 6,
+            'sections' => ['payroll_sheet'],
+            'lang' => 'pt',
+        ]);
+        $dossierRes->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $dossierRes->getContent());
+
+        $period = $this->periodAJune->fresh(['tenant', 'report.documents', 'records.employee.department', 'records.contract.position', 'records.items.deduction']);
+        $report = $period->report;
+        $report->setRelation('period', $period);
+        $coverHtml = view('pdf.company-dossier-cover', [
+            'tenant' => $this->tenantA,
+            'period' => $period,
+            'report' => $report,
+            'mandatoryStatus' => $report->mandatoryStatus(),
+            'financials' => app(\App\Services\Payroll\CompanyPayrollDossierService::class)->extractPeriodFinancials($period),
+            'sections' => ['payroll_sheet'],
+            'inssPaid' => false,
+            'inssPaidNotNeeded' => true,
+            'inssProofSent' => false,
+            'inssProofSentNotNeeded' => true,
+            'inssProofDoc' => null,
+            'operatorName' => 'Super Admin',
+            'lang' => 'pt',
+            'isBilingual' => false,
+        ])->render();
+        $this->assertStringContainsString('<span class="badge badge-na">0</span>', $coverHtml);
+    }
+
+    public function test_general_summary_pdf_removes_folhas_adds_numbering_separates_sections_and_does_not_repeat_headers(): void
+    {
+        $this->actingAs($this->superAdmin, 'sanctum');
+
+        $overview = $this->getJson('/api/v1/superadmin/payroll-reports/overview?periodicity=annual&year=2026')
+            ->assertOk()
+            ->json('data');
+
+        $html = view('pdf.companies-general-summary', [
+            'overview' => $overview,
+            'scopeLabel' => 'Todas as empresas',
+            'skippedCompanies' => [
+                ['tenant_id' => 999, 'tenant_name' => 'Empresa Sem Comprovativo', 'reason' => 'Sem comprovativo INSS'],
+            ],
+            'operatorName' => 'Super Admin',
+            'lang' => 'bilingual',
+            'isBilingual' => true,
+        ])->render();
+
+        $this->assertStringNotContainsString('<thead>', $html);
+        $this->assertStringNotContainsString('table-header-group', $html);
+        $this->assertStringNotContainsString('>Folhas', $html);
+        $this->assertStringNotContainsString('期数', $html);
+
+        // Nº appears as the first column before Empresa / NIF and rows are numbered 1, 2
+        $posSection1 = strpos($html, '1. ESTADOS DE ENVIO E CONFORMIDADE POR EMPRESA');
+        $posNumHeader = strpos($html, 'Nº', $posSection1);
+        $posEmpresaHeader = strpos($html, 'Empresa / NIF', $posSection1);
+        $this->assertNotFalse($posSection1);
+        $this->assertNotFalse($posNumHeader);
+        $this->assertNotFalse($posEmpresaHeader);
+        $this->assertLessThan($posEmpresaHeader, $posNumHeader);
+        $this->assertStringContainsString('<td class="center">1</td>', $html);
+        $this->assertStringContainsString('<td class="center">2</td>', $html);
+
+        // Section 2, Section 3 and Skipped Companies always start on a new page
+        $this->assertStringContainsString('<div class="section-title page-break">2. RESUMO FINANCEIRO POR EMPRESA', $html);
+        $this->assertStringContainsString('<div class="section-title page-break">3. EVOLUÇÃO MENSAL E DETALHE DE PERÍODOS', $html);
+        $this->assertStringContainsString('<div class="section-title page-break">EMPRESAS EXCLUÍDAS DO LOTE DE DOSSIÊS', $html);
+
+        // Generated monthly PDF (2 companies, Section 1 + Section 2) produces >= 2 pages
+        $pdfRes = $this->postJson('/api/v1/superadmin/payroll-reports/general-summary.pdf', [
+            'periodicity' => 'monthly',
+            'year' => 2026,
+            'month' => 6,
+            'lang' => 'pt',
+        ]);
+        $pdfRes->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $pdfContent = $pdfRes->getContent();
+        $this->assertStringStartsWith('%PDF-', $pdfContent);
+
+        preg_match_all('/\/Type\s*\/Page\b(?!s)/', $pdfContent, $pageMatches);
+        $this->assertGreaterThanOrEqual(2, count($pageMatches[0]));
     }
 
     private function createApprovedPeriodForTenant(

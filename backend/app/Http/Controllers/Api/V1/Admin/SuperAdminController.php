@@ -19,6 +19,9 @@ use App\Services\SaaS\PlanEntitlementService;
 use App\Services\SaaS\TenantHierarchyService;
 use App\Services\SaaS\TenantProvisioningService;
 use App\Services\Tenant\TenantManager;
+use App\Support\PdfDocument;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -27,6 +30,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class SuperAdminController extends BaseController
 {
@@ -471,10 +475,17 @@ class SuperAdminController extends BaseController
     {
         $this->authorize('viewAny', Tenant::class);
 
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'string', 'in:all,active,inactive,suspended,inactive_or_suspended'],
+            'start_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+        ]);
+
         $scopedIds = $this->scopedTenantIds($request->user());
         $scopedFilter = $scopedIds === [] ? [0] : $scopedIds;
 
-        $tenants = Tenant::query()
+        $query = Tenant::query()
             ->when($scopedFilter !== null, fn ($q) => $q->whereIn('id', $scopedFilter))
             ->with([
                 'latestSubscription.plan:id,name,slug,currency,base_price',
@@ -485,60 +496,164 @@ class SuperAdminController extends BaseController
                 'users',
                 'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
                 'activeManagedRelationships',
-            ])
-            ->when($request->filled('search'), function ($q) use ($request) {
-                $term = $request->string('search');
-                $q->where(function ($sub) use ($term) {
-                    $sub->where('name', 'like', "%{$term}%")
-                        ->orWhere('slug', 'like', "%{$term}%")
-                        ->orWhere('email', 'like', "%{$term}%")
-                        ->orWhere('tax_id', 'like', "%{$term}%");
-                });
-            })
-            ->when($request->filled('status'), function ($q) use ($request) {
-                $status = (string) $request->string('status');
-                if ($status === 'inactive_or_suspended') {
-                    $q->whereIn('status', ['inactive', 'suspended']);
-                } else {
-                    $q->where('status', $status);
-                }
-            })
+            ]);
+
+        $this->applyTenantListFilters(
+            $query,
+            $filters['search'] ?? null,
+            $filters['status'] ?? null,
+            $filters['start_date'] ?? null,
+            $filters['end_date'] ?? null,
+        );
+
+        $tenants = $query
             ->orderByRaw("CASE WHEN status = 'active' THEN 0 WHEN status = 'inactive' THEN 1 ELSE 2 END")
             ->orderBy($request->string('sort_by', 'created_at'), $request->string('sort_dir', 'desc'))
             ->paginate($request->integer('per_page', 20));
 
-        return $this->paginated($tenants->through(function (Tenant $tenant) {
-            $sub = $tenant->latestSubscription;
-            $managerRel = $tenant->activeManagerRelationship;
+        return $this->paginated($tenants->through(
+            fn (Tenant $tenant) => $this->serializeTenantForSuperAdmin($tenant)
+        ));
+    }
 
-            return array_merge(
-                (new TenantResource($tenant))->resolve(),
-                [
-                    'stats' => [
-                        'employees' => $tenant->employees_count,
-                        'departments' => $tenant->departments_count,
-                        'users' => $tenant->users_count,
-                        'managed_tenants' => $tenant->active_managed_relationships_count,
-                    ],
-                    'subscription' => $sub ? [
-                        'id' => $sub->id,
-                        'plan_id' => $sub->plan_id,
-                        'plan_name' => $sub->plan?->name,
-                        'status' => $sub->status,
-                        'ends_at' => $sub->ends_at?->toIso8601String(),
-                        'custom_price' => $sub->custom_price,
-                    ] : null,
-                    'managed_by' => $managerRel?->managerTenant ? [
-                        'relationship_id' => $managerRel->id,
-                        'relationship_type' => $managerRel->relationship_type,
-                        'manager_tenant_id' => $managerRel->managerTenant->id,
-                        'manager_tenant_name' => $managerRel->managerTenant->name,
-                    ] : null,
-                    'created_at' => $tenant->created_at?->toIso8601String(),
-                    'updated_at' => $tenant->updated_at?->toIso8601String(),
-                ],
-            );
-        }));
+    public function exportTenantsPdf(Request $request): SymfonyResponse
+    {
+        $this->authorize('viewAny', Tenant::class);
+
+        $data = $request->validate([
+            'tenant_ids' => ['nullable', 'array'],
+            'tenant_ids.*' => ['integer', 'exists:tenants,id'],
+            'status' => ['nullable', 'string', 'in:all,active,inactive,suspended,inactive_or_suspended'],
+            'search' => ['nullable', 'string', 'max:255'],
+            'start_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'lang' => ['nullable', 'in:pt,bilingual'],
+            'disposition' => ['nullable', 'in:inline,attachment'],
+        ]);
+
+        $scopedIds = $this->scopedTenantIds($request->user());
+        $scopedFilter = $scopedIds === [] ? [0] : $scopedIds;
+        $selectedIds = ! empty($data['tenant_ids'])
+            ? array_values(array_unique(array_map('intval', $data['tenant_ids'])))
+            : [];
+
+        if ($selectedIds !== [] && $scopedFilter !== null && array_diff($selectedIds, $scopedFilter) !== []) {
+            return $this->error('Sem permissão para aceder a uma ou mais empresas solicitadas.', 403);
+        }
+
+        $query = Tenant::query()
+            ->when($scopedFilter !== null, fn ($q) => $q->whereIn('id', $scopedFilter))
+            ->when($selectedIds !== [], fn ($q) => $q->whereIn('id', $selectedIds))
+            ->withCount([
+                'employees' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'users',
+                'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+            ]);
+
+        $this->applyTenantListFilters(
+            $query,
+            $data['search'] ?? null,
+            $data['status'] ?? null,
+            $data['start_date'] ?? null,
+            $data['end_date'] ?? null,
+        );
+
+        $tenants = $query
+            ->orderByRaw("CASE WHEN status = 'active' THEN 0 WHEN status = 'inactive' THEN 1 ELSE 2 END")
+            ->orderByDesc('created_at')
+            ->get();
+
+        $referenceDate = now()->startOfDay();
+
+        $rows = $tenants->map(function (Tenant $tenant) use ($referenceDate): array {
+            $duration = $this->formatActivityDuration($tenant->work_start_date, $referenceDate);
+            $location = $tenant->province ?: ($tenant->city ?: '');
+
+            return [
+                'id' => $tenant->id,
+                'name' => $tenant->name,
+                'slug' => $tenant->slug,
+                'tax_id' => $tenant->tax_id,
+                'legal_entity_type' => $tenant->legal_entity_type,
+                'location' => $location,
+                'status' => $tenant->status,
+                'employees_count' => (int) $tenant->employees_count,
+                'departments_count' => (int) $tenant->departments_count,
+                'users_count' => (int) $tenant->users_count,
+                'work_start_date' => $tenant->work_start_date?->format('d/m/Y'),
+                'activity_duration_pt' => $duration['pt'],
+                'activity_duration_zh' => $duration['zh'],
+            ];
+        })->values()->all();
+
+        $counts = [
+            'total' => $tenants->count(),
+            'active' => $tenants->where('status', 'active')->count(),
+            'inactive_or_suspended' => $tenants->whereIn('status', ['inactive', 'suspended'])->count(),
+            'total_employees' => $tenants->sum('employees_count'),
+        ];
+
+        $statusFilter = $data['status'] ?? 'all';
+        [$statusLabelPt, $statusLabelZh] = match ($statusFilter) {
+            'active' => ['Ativas', '启用'],
+            'inactive' => ['Inativas', '停用'],
+            'suspended' => ['Suspensas', '暂停'],
+            'inactive_or_suspended' => ['Inativas e Suspensas', '停用及暂停'],
+            default => ['Todas', '全部'],
+        };
+
+        $startFormatted = ! empty($data['start_date']) ? Carbon::parse($data['start_date'])->format('d/m/Y') : null;
+        $endFormatted = ! empty($data['end_date']) ? Carbon::parse($data['end_date'])->format('d/m/Y') : null;
+
+        if ($startFormatted && $endFormatted) {
+            $periodLabelPt = "{$startFormatted} a {$endFormatted}";
+            $periodLabelZh = "{$startFormatted} 至 {$endFormatted}";
+        } elseif ($startFormatted) {
+            $periodLabelPt = "A partir de {$startFormatted}";
+            $periodLabelZh = "自 {$startFormatted} 起";
+        } elseif ($endFormatted) {
+            $periodLabelPt = "Até {$endFormatted}";
+            $periodLabelZh = "截至 {$endFormatted}";
+        } else {
+            $periodLabelPt = 'Todo o período';
+            $periodLabelZh = '全部期间';
+        }
+
+        if ($selectedIds !== []) {
+            $count = count($rows);
+            $scopeLabelPt = "{$count} empresa(s) selecionada(s)";
+            $scopeLabelZh = "已选 {$count} 家企业";
+        } else {
+            $scopeLabelPt = 'Todas as empresas do filtro';
+            $scopeLabelZh = '筛选范围内的所有企业';
+        }
+
+        $lang = $data['lang'] ?? 'bilingual';
+        $disposition = $data['disposition'] ?? 'attachment';
+        $filename = 'listagem-empresas-'.now()->format('Y-m-d').'.pdf';
+
+        $pdfBinary = PdfDocument::make(
+            view: 'pdf.tenants-list',
+            data: [
+                'rows' => $rows,
+                'counts' => $counts,
+                'statusLabelPt' => $statusLabelPt,
+                'statusLabelZh' => $statusLabelZh,
+                'periodLabelPt' => $periodLabelPt,
+                'periodLabelZh' => $periodLabelZh,
+                'scopeLabelPt' => $scopeLabelPt,
+                'scopeLabelZh' => $scopeLabelZh,
+                'operatorName' => $request->user()?->name ?? 'Sistema',
+            ],
+            paper: 'a4',
+            orientation: 'landscape',
+            lang: $lang,
+        )->output();
+
+        return response($pdfBinary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+        ]);
     }
 
     public function storeTenant(Request $request): JsonResponse
@@ -546,14 +661,16 @@ class SuperAdminController extends BaseController
         $this->authorize('create', Tenant::class);
 
         $data = $request->validate([
-            'name'               => ['required', 'string', 'max:255'],
-            'slug'               => ['required', 'string', 'max:255', 'regex:/^[a-z0-9-]+$/', 'unique:tenants,slug'],
-            'email'              => ['nullable', 'email', 'max:255'],
-            'billing_email'      => ['nullable', 'email', 'max:255'],
-            'phone'              => ['nullable', 'string', 'max:50'],
-            'website'            => ['nullable', 'url', 'max:255'],
-            'tax_id'             => ['nullable', 'string', 'max:100'],
-            'inss_number'        => ['nullable', 'string', 'max:100'],
+            'name'                 => ['required', 'string', 'max:255'],
+            'slug'                 => ['nullable', 'string', 'max:255', 'regex:/^[a-z0-9-]+$/', 'unique:tenants,slug'],
+            'email'                => ['nullable', 'email', 'max:255'],
+            'billing_email'        => ['nullable', 'email', 'max:255'],
+            'phone'                => ['nullable', 'string', 'max:50'],
+            'website'              => ['nullable', 'url', 'max:255'],
+            'tax_id'               => ['nullable', 'string', 'max:100'],
+            'inss_number'          => ['nullable', 'string', 'max:100'],
+            'inss_portal_number'   => ['nullable', 'string', 'max:150'],
+            'inss_portal_password' => ['nullable', 'string', 'max:255'],
             'legal_entity_type'  => ['nullable', 'string', 'max:50'],
             'economic_sector'    => ['nullable', 'string', 'max:150'],
             'address'            => ['nullable', 'string', 'max:500'],
@@ -564,6 +681,7 @@ class SuperAdminController extends BaseController
             'currency'           => ['nullable', 'string', 'size:3'],
             'locale'             => ['nullable', 'string', 'max:10'],
             'timezone'           => ['nullable', 'string', 'max:100'],
+            'work_start_date'    => ['nullable', 'date'],
             'status'             => ['nullable', 'in:active,inactive,suspended'],
             // Admin user (optional)
             'admin_name'         => ['nullable', 'string', 'max:255'],
@@ -610,7 +728,7 @@ class SuperAdminController extends BaseController
         $this->flushTenantCaches($tenant->id);
 
         return $this->success(
-            new TenantResource($tenant->fresh()),
+            $this->serializeTenantForSuperAdmin($this->loadTenantForSuperAdmin($tenant->fresh())),
             'Empresa criada com sucesso.',
             201,
         );
@@ -1041,13 +1159,9 @@ class SuperAdminController extends BaseController
             return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
         }
 
-        return $this->success(new TenantResource(
-            $tenant->loadCount([
-                'employees' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
-                'users',
-                'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
-            ])
-        ));
+        return $this->success(
+            $this->serializeTenantForSuperAdmin($this->loadTenantForSuperAdmin($tenant))
+        );
     }
 
     public function updateTenant(Request $request, Tenant $tenant): JsonResponse
@@ -1066,6 +1180,8 @@ class SuperAdminController extends BaseController
             'website' => ['nullable', 'url', 'max:255'],
             'tax_id' => ['nullable', 'string', 'max:100'],
             'inss_number' => ['nullable', 'string', 'max:100'],
+            'inss_portal_number' => ['nullable', 'string', 'max:150'],
+            'inss_portal_password' => ['nullable', 'string', 'max:255'],
             'legal_entity_type' => ['nullable', 'string', 'max:50'],
             'economic_sector' => ['nullable', 'string', 'max:150'],
             'address' => ['nullable', 'string', 'max:500'],
@@ -1076,6 +1192,7 @@ class SuperAdminController extends BaseController
             'currency' => ['nullable', 'string', 'size:3'],
             'locale' => ['nullable', 'string', 'max:10'],
             'timezone' => ['nullable', 'string', 'max:100'],
+            'work_start_date' => ['nullable', 'date'],
             'status' => ['sometimes', 'in:active,inactive,suspended'],
         ]);
 
@@ -1083,7 +1200,7 @@ class SuperAdminController extends BaseController
         $this->flushTenantCaches($tenant->id);
 
         return $this->success(
-            new TenantResource($tenant->fresh()),
+            $this->serializeTenantForSuperAdmin($this->loadTenantForSuperAdmin($tenant->fresh())),
             'Empresa atualizada com sucesso.',
         );
     }
@@ -1190,6 +1307,164 @@ class SuperAdminController extends BaseController
         app(TenantHierarchyService::class)->revokeRelationship($relationship);
 
         return $this->success(null, 'Relação entre empresas revogada com sucesso.');
+    }
+
+    /**
+     * @param  Builder<Tenant>  $query
+     */
+    private function applyTenantListFilters(
+        Builder $query,
+        ?string $search,
+        ?string $status,
+        ?string $startDate,
+        ?string $endDate,
+    ): void {
+        if ($search !== null && trim($search) !== '') {
+            $term = trim($search);
+            $query->where(function (Builder $sub) use ($term): void {
+                $sub->where('name', 'like', "%{$term}%")
+                    ->orWhere('slug', 'like', "%{$term}%")
+                    ->orWhere('email', 'like', "%{$term}%")
+                    ->orWhere('tax_id', 'like', "%{$term}%");
+            });
+        }
+
+        if ($status !== null && $status !== '' && $status !== 'all') {
+            if ($status === 'inactive_or_suspended') {
+                $query->whereIn('status', ['inactive', 'suspended']);
+            } else {
+                $query->where('status', $status);
+            }
+        }
+
+        if ($startDate !== null && $startDate !== '') {
+            $query->where(function (Builder $sub) use ($startDate): void {
+                $sub->whereDate('work_start_date', '>=', $startDate)
+                    ->orWhere(function (Builder $fallback) use ($startDate): void {
+                        $fallback->whereNull('work_start_date')
+                            ->whereDate('created_at', '>=', $startDate);
+                    });
+            });
+        }
+
+        if ($endDate !== null && $endDate !== '') {
+            $query->where(function (Builder $sub) use ($endDate): void {
+                $sub->whereDate('work_start_date', '<=', $endDate)
+                    ->orWhere(function (Builder $fallback) use ($endDate): void {
+                        $fallback->whereNull('work_start_date')
+                            ->whereDate('created_at', '<=', $endDate);
+                    });
+            });
+        }
+    }
+
+    /**
+     * @return array{pt: string, zh: string}
+     */
+    private function formatActivityDuration(?Carbon $workStartDate, Carbon $referenceDate): array
+    {
+        if ($workStartDate === null) {
+            return ['pt' => '—', 'zh' => '—'];
+        }
+
+        $start = $workStartDate->copy()->startOfDay();
+        $ref = $referenceDate->copy()->startOfDay();
+
+        if ($start->gt($ref)) {
+            return ['pt' => 'Por iniciar', 'zh' => '尚未开始'];
+        }
+
+        if ($start->equalTo($ref)) {
+            return ['pt' => 'Hoje (0 dias)', 'zh' => '今天 (0天)'];
+        }
+
+        $diff = $start->diff($ref);
+
+        $ptParts = [];
+        $zhParts = [];
+
+        if ($diff->y > 0) {
+            $ptParts[] = $diff->y === 1 ? '1 ano' : "{$diff->y} anos";
+            $zhParts[] = "{$diff->y}年";
+        }
+        if ($diff->m > 0) {
+            $ptParts[] = $diff->m === 1 ? '1 mês' : "{$diff->m} meses";
+            $zhParts[] = "{$diff->m}个月";
+        }
+        if ($diff->d > 0) {
+            $ptParts[] = $diff->d === 1 ? '1 dia' : "{$diff->d} dias";
+            $zhParts[] = "{$diff->d}天";
+        }
+
+        if ($ptParts === []) {
+            return ['pt' => 'Hoje (0 dias)', 'zh' => '今天 (0天)'];
+        }
+
+        if (count($ptParts) === 1) {
+            $ptText = $ptParts[0];
+        } else {
+            $last = array_pop($ptParts);
+            $ptText = implode(', ', $ptParts).' e '.$last;
+        }
+
+        return [
+            'pt' => $ptText,
+            'zh' => implode('', $zhParts),
+        ];
+    }
+
+    private function loadTenantForSuperAdmin(Tenant $tenant): Tenant
+    {
+        return $tenant
+            ->load([
+                'latestSubscription.plan:id,name,slug,currency,base_price',
+                'activeManagerRelationship.managerTenant:id,name,slug',
+            ])
+            ->loadCount([
+                'employees' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'users',
+                'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'activeManagedRelationships',
+            ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeTenantForSuperAdmin(Tenant $tenant): array
+    {
+        $sub = $tenant->latestSubscription;
+        $managerRel = $tenant->activeManagerRelationship;
+
+        return array_merge(
+            (new TenantResource($tenant))->resolve(),
+            [
+                'inss_portal_number' => $tenant->inss_portal_number,
+                'inss_portal_password' => $tenant->inss_portal_password,
+                'stats' => [
+                    'employees' => (int) ($tenant->employees_count ?? 0),
+                    'departments' => (int) ($tenant->departments_count ?? 0),
+                    'users' => (int) ($tenant->users_count ?? 0),
+                    'managed_tenants' => (int) ($tenant->active_managed_relationships_count ?? 0),
+                ],
+                'subscription' => $sub ? [
+                    'id' => $sub->id,
+                    'plan_id' => $sub->plan_id,
+                    'plan_name' => $sub->plan?->name,
+                    'status' => $sub->status,
+                    'ends_at' => $sub->ends_at?->toIso8601String(),
+                    'custom_price' => $sub->custom_price,
+                ] : null,
+                'managed_by' => $managerRel?->managerTenant ? [
+                    'relationship_id' => $managerRel->id,
+                    'relationship_type' => $managerRel->relationship_type,
+                    'manager_tenant_id' => $managerRel->managerTenant->id,
+                    'manager_tenant_name' => $managerRel->managerTenant->name,
+                ] : null,
+                'created_at' => $tenant->created_at?->toIso8601String(),
+                'updated_at' => $tenant->updated_at?->toIso8601String(),
+            ],
+        );
     }
 
     private function flushTenantCaches(?int $tenantId = null): void

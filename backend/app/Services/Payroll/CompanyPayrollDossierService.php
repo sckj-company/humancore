@@ -205,10 +205,16 @@ class CompanyPayrollDossierService
             ->all();
 
         $report = $period?->report()->with(['documents.uploadedBy:id,name', 'updatedBy:id,name'])->first();
-        $hasProof = $report?->hasInssPaymentProof() ?? false;
+        if ($report && $period) {
+            $report->setRelation('period', $period);
+        }
+        $inssProofNotNeeded = $report?->isDocumentNotNeeded('inss_payment_proof') ?? false;
+        $hasProof = ($report?->hasInssPaymentProof() ?? false) || $inssProofNotNeeded;
         $isReportable = $period?->isReportable() ?? false;
-        $inssPaid = (bool) ($report?->inss_paid || ($report?->inssPaymentProofDocument()?->is_paid ?? false));
-        $inssProofSent = (bool) ($report?->inss_payment_proof_sent || ($report?->inssPaymentProofDocument()?->is_sent ?? false));
+        $inssPaid = ! ($report?->isFlagNotNeeded('inss_payment_proof', 'paid') ?? false)
+            && (bool) ($report?->inss_paid || ($report?->inssPaymentProofDocument()?->is_paid ?? false));
+        $inssProofSent = ! $inssProofNotNeeded
+            && (bool) ($report?->inss_payment_proof_sent || ($report?->inssPaymentProofDocument()?->is_sent ?? false));
 
         $blockingReason = null;
         if (! $period) {
@@ -430,8 +436,12 @@ class CompanyPayrollDossierService
         ]);
 
         $report = $period->report;
+        if ($report) {
+            $report->setRelation('period', $period);
+        }
         $inssProofDoc = $report?->inssPaymentProofDocument();
-        if (! $inssProofDoc) {
+        $inssProofNotNeeded = $report?->isDocumentNotNeeded('inss_payment_proof') ?? false;
+        if (! $inssProofDoc && ! $inssProofNotNeeded) {
             throw ValidationException::withMessages([
                 'inss_payment_proof' => 'Não é possível imprimir o resumo completo sem o comprovativo de pagamento do INSS enviado no relatório da folha salarial.',
             ]);
@@ -447,8 +457,11 @@ class CompanyPayrollDossierService
         }
 
         $financials = $this->extractPeriodFinancials($period);
-        $inssPaid = (bool) ($report->inss_paid || $inssProofDoc->is_paid);
-        $inssProofSent = (bool) ($report->inss_payment_proof_sent || $inssProofDoc->is_sent);
+        $mandatoryStatus = $report ? $report->mandatoryStatus() : [];
+        $inssPaidNotNeeded = (bool) ($mandatoryStatus['inss_paid_not_needed'] ?? false);
+        $inssProofSentNotNeeded = (bool) ($mandatoryStatus['inss_payment_proof_not_needed'] ?? false);
+        $inssPaid = ! $inssPaidNotNeeded && (bool) (($report?->inss_paid ?? false) || ($inssProofDoc?->is_paid ?? false));
+        $inssProofSent = ! $inssProofSentNotNeeded && (bool) (($report?->inss_payment_proof_sent ?? false) || ($inssProofDoc?->is_sent ?? false));
         $operatorName = $actor->name ?: 'Sistema';
 
         $chunks = [];
@@ -460,11 +473,13 @@ class CompanyPayrollDossierService
                 'tenant' => $tenant,
                 'period' => $period,
                 'report' => $report,
-                'mandatoryStatus' => $report->mandatoryStatus(),
+                'mandatoryStatus' => $mandatoryStatus,
                 'financials' => $financials,
                 'sections' => $normalizedSections,
                 'inssPaid' => $inssPaid,
+                'inssPaidNotNeeded' => $inssPaidNotNeeded,
                 'inssProofSent' => $inssProofSent,
+                'inssProofSentNotNeeded' => $inssProofSentNotNeeded,
                 'inssProofDoc' => $inssProofDoc,
                 'operatorName' => $operatorName,
             ],
@@ -555,7 +570,7 @@ class CompanyPayrollDossierService
         }
 
         // 6. INSS Payment Proof (Cover + Embedded image or appended PDF)
-        if (in_array('inss_payment_proof', $normalizedSections, true)) {
+        if (in_array('inss_payment_proof', $normalizedSections, true) && $inssProofDoc !== null) {
             $proofFile = $this->storage->readBinary($inssProofDoc->file_path);
             $imageDataUri = null;
             $externalPdfBinary = null;
@@ -842,25 +857,41 @@ class CompanyPayrollDossierService
             $inssProofAttachedPeriods = 0;
             $payslipsSentPeriods = 0;
             $payrollSheetSentPeriods = 0;
+            $inssGuideNotNeededPeriods = 0;
+            $inssProofSentNotNeededPeriods = 0;
+            $inssPaidNotNeededPeriods = 0;
+            $payslipsNotNeededPeriods = 0;
+            $payrollSheetNotNeededPeriods = 0;
             $docsTotal = 0;
             $companyPeriodDetails = [];
 
             foreach ($tPeriods as $p) {
                 $fin = $this->extractPeriodFinancials($p);
                 $report = $p->report;
+                if ($report) {
+                    $report->setRelation('period', $p);
+                }
                 $mandatory = $report?->mandatoryStatus();
 
                 $inssGuideSent = (bool) ($mandatory['inss_guide']['is_sent'] ?? false);
+                $inssGuideNotNeeded = (bool) ($mandatory['inss_guide']['sent_not_needed'] ?? false);
                 $inssProofAttached = (bool) ($mandatory['has_inss_payment_proof'] ?? false);
                 $inssProofSent = (bool) ($mandatory['inss_payment_proof']['is_sent'] ?? false);
+                $inssProofSentNotNeeded = (bool) ($mandatory['inss_payment_proof']['sent_not_needed'] ?? false);
                 $inssPaid = (bool) ($mandatory['inss_paid'] ?? false);
+                $inssPaidNotNeeded = (bool) ($mandatory['inss_paid_not_needed'] ?? false);
                 $payslipsSent = (bool) ($mandatory['payslips_summary_pdf']['is_sent'] ?? false);
+                $payslipsNotNeeded = (bool) ($mandatory['payslips_summary_pdf']['sent_not_needed'] ?? false);
                 $payrollSheetSent = (bool) ($mandatory['payroll_sheet']['is_sent'] ?? false);
+                $payrollSheetNotNeeded = (bool) ($mandatory['payroll_sheet']['sent_not_needed'] ?? false);
                 $isComplete = (bool) ($mandatory['is_summary_complete'] ?? false);
                 $docsCount = $report ? $report->documents->count() : 0;
 
                 if ($inssGuideSent) {
                     $inssGuideSentPeriods++;
+                }
+                if ($inssGuideNotNeeded) {
+                    $inssGuideNotNeededPeriods++;
                 }
                 if ($inssProofAttached) {
                     $inssProofAttachedPeriods++;
@@ -868,14 +899,26 @@ class CompanyPayrollDossierService
                 if ($inssProofSent) {
                     $inssProofSentPeriods++;
                 }
+                if ($inssProofSentNotNeeded) {
+                    $inssProofSentNotNeededPeriods++;
+                }
                 if ($inssPaid) {
                     $inssPaidPeriods++;
+                }
+                if ($inssPaidNotNeeded) {
+                    $inssPaidNotNeededPeriods++;
                 }
                 if ($payslipsSent) {
                     $payslipsSentPeriods++;
                 }
+                if ($payslipsNotNeeded) {
+                    $payslipsNotNeededPeriods++;
+                }
                 if ($payrollSheetSent) {
                     $payrollSheetSentPeriods++;
+                }
+                if ($payrollSheetNotNeeded) {
+                    $payrollSheetNotNeededPeriods++;
                 }
                 if ($isComplete) {
                     $completePeriods++;
@@ -913,11 +956,16 @@ class CompanyPayrollDossierService
                     'total_net' => $fin['total_net'],
                     'total_employer_cost' => $fin['total_employer_cost'],
                     'inss_guide_sent' => $inssGuideSent,
+                    'inss_guide_not_needed' => $inssGuideNotNeeded,
                     'inss_payment_proof_attached' => $inssProofAttached,
                     'inss_payment_proof_sent' => $inssProofSent,
+                    'inss_payment_proof_sent_not_needed' => $inssProofSentNotNeeded,
                     'inss_paid' => $inssPaid,
+                    'inss_paid_not_needed' => $inssPaidNotNeeded,
                     'payslips_summary_sent' => $payslipsSent,
+                    'payslips_summary_not_needed' => $payslipsNotNeeded,
                     'payroll_sheet_sent' => $payrollSheetSent,
+                    'payroll_sheet_not_needed' => $payrollSheetNotNeeded,
                     'is_summary_complete' => $isComplete,
                     'documents_count' => $docsCount,
                 ];
@@ -1010,11 +1058,16 @@ class CompanyPayrollDossierService
                 'documents_count' => $docsTotal,
                 'compliance' => [
                     'inss_guide_sent' => $hasApproved && $inssGuideSentPeriods === $pCount,
+                    'inss_guide_not_needed' => $hasApproved && $inssGuideNotNeededPeriods === $pCount,
                     'inss_payment_proof_attached' => $hasApproved && $inssProofAttachedPeriods > 0,
                     'inss_payment_proof_sent' => $hasApproved && $inssProofSentPeriods === $pCount,
+                    'inss_payment_proof_sent_not_needed' => $hasApproved && $inssProofSentNotNeededPeriods === $pCount,
                     'inss_paid' => $hasApproved && $inssPaidPeriods === $pCount,
+                    'inss_paid_not_needed' => $hasApproved && $inssPaidNotNeededPeriods === $pCount,
                     'payslips_summary_sent' => $hasApproved && $payslipsSentPeriods === $pCount,
+                    'payslips_summary_not_needed' => $hasApproved && $payslipsNotNeededPeriods === $pCount,
                     'payroll_sheet_sent' => $hasApproved && $payrollSheetSentPeriods === $pCount,
+                    'payroll_sheet_not_needed' => $hasApproved && $payrollSheetNotNeededPeriods === $pCount,
                     'is_summary_complete' => $hasApproved && $completePeriods === $pCount,
                     'counts' => [
                         'inss_guide_sent' => $inssGuideSentPeriods,
@@ -1180,7 +1233,7 @@ class CompanyPayrollDossierService
                 'name' => $tenant->name,
                 'tax_id' => $tenant->tax_id,
                 'company_status' => $tenant->status,
-                'service_provided' => 'Serviço de Recursos Humanos',
+                'service_provided' => 'Serviço de Recursos Humanos - Mensal',
                 'status' => $status,
                 'observation' => $entry?->observation ?? '',
                 'situation' => $entry?->situation ?? '',

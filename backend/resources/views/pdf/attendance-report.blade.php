@@ -137,7 +137,7 @@
             font-size: 8px;
             vertical-align: middle;
         }
-        .data-table tr:nth-child(even) td { background: #f8fafc; }
+        .data-table tr:nth-child(odd) td { background: #f8fafc; }
         .num { text-align: right !important; }
         .center { text-align: center !important; }
         .badge {
@@ -216,7 +216,7 @@
 
     <div class="section-title">{!! $bi('1. Resumo Consolidado por Funcionário', '1. 员工考勤汇总') !!}</div>
     <table class="data-table">
-        <thead>
+        <tbody>
             <tr>
                 <th>{!! $biBlock('Código', '工号') !!}</th>
                 <th>{!! $biBlock('Nome do Funcionário', '员工姓名') !!}</th>
@@ -231,8 +231,6 @@
                 <th class="num">{!! $biBlock('H. Extras', '加班(小时)') !!}</th>
                 <th class="num">{!! $biBlock('Assiduidade', '出勤率') !!}</th>
             </tr>
-        </thead>
-        <tbody>
             @forelse($employees as $row)
                 <tr>
                     <td>{{ $row['employee_code'] }}</td>
@@ -258,7 +256,7 @@
 
     <div class="section-title">{!! $bi('2. Registos Diários Detalhados', '2. 每日考勤明细') !!} ({{ count($entries) }})</div>
     <table class="data-table">
-        <thead>
+        <tbody>
             <tr>
                 <th>{!! $biBlock('Data', '日期') !!}</th>
                 @if(! $isSingleEmployee)
@@ -275,8 +273,6 @@
                 <th class="center">{!! $biBlock('Estado', '状态') !!}</th>
                 <th>{!! $biBlock('Observações', '备注') !!}</th>
             </tr>
-        </thead>
-        <tbody>
             @forelse($entries as $entry)
                 <tr>
                     <td>{{ $entry['date_formatted'] }}</td>

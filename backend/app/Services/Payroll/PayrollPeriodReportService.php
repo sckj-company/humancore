@@ -40,8 +40,15 @@ class PayrollPeriodReportService
         $recordsCount = $period->records()->count();
         $isExternal = $period->isExternalHistorical();
         $includedItems = $this->normalizeIncludedItems($period->totals_snapshot['complete_report_items'] ?? []);
+        $notNeededFlags = $this->normalizeNotNeededFlags($period->totals_snapshot['not_needed_report_flags'] ?? []);
 
         if (! $report) {
+            $inssGuideNN = (bool) ($notNeededFlags['inss_guide']['sent'] ?? false);
+            $inssProofNN = (bool) ($notNeededFlags['inss_payment_proof']['sent'] ?? false);
+            $inssPaidNN = (bool) ($notNeededFlags['inss_payment_proof']['paid'] ?? false);
+            $payslipsNN = (bool) ($notNeededFlags['payslips_summary_pdf']['sent'] ?? false);
+            $sheetNN = (bool) ($notNeededFlags['payroll_sheet']['sent'] ?? false);
+
             return [
                 'id' => null,
                 'tenant_id' => $period->tenant_id,
@@ -50,6 +57,7 @@ class PayrollPeriodReportService
                 'is_external' => $isExternal,
                 'records_count' => $recordsCount,
                 'included_items' => $includedItems,
+                'not_needed_flags' => $notNeededFlags,
                 'title' => null,
                 'notes' => null,
                 'inss_guide_sent' => false,
@@ -61,22 +69,26 @@ class PayrollPeriodReportService
                 'submitted_at' => null,
                 'updated_by' => null,
                 'updated_by_user' => null,
-                'has_inss_payment_proof' => false,
+                'has_inss_payment_proof' => $inssProofNN,
                 'mandatory_status' => [
-                    'inss_guide' => ['attached' => false, 'document_id' => null, 'file_name' => null, 'is_sent' => false, 'is_paid' => false],
-                    'inss_payment_proof' => ['attached' => false, 'document_id' => null, 'file_name' => null, 'is_sent' => false, 'is_paid' => false],
-                    'payslips_summary_pdf' => ['attached' => false, 'document_id' => null, 'file_name' => null, 'is_sent' => false, 'is_paid' => false],
-                    'payroll_sheet' => ['attached' => false, 'document_id' => null, 'file_name' => null, 'is_sent' => false, 'is_paid' => false],
-                    'all_mandatory_attached' => false,
-                    'all_mandatory_sent' => false,
-                    'has_inss_payment_proof' => false,
+                    'inss_guide' => ['attached' => false, 'document_id' => null, 'file_name' => null, 'is_sent' => false, 'is_paid' => false, 'sent_not_needed' => $inssGuideNN, 'paid_not_needed' => (bool) ($notNeededFlags['inss_guide']['paid'] ?? false), 'not_needed' => $inssGuideNN],
+                    'inss_payment_proof' => ['attached' => false, 'document_id' => null, 'file_name' => null, 'is_sent' => false, 'is_paid' => false, 'sent_not_needed' => $inssProofNN, 'paid_not_needed' => $inssPaidNN, 'not_needed' => $inssProofNN || $inssPaidNN],
+                    'payslips_summary_pdf' => ['attached' => false, 'document_id' => null, 'file_name' => null, 'is_sent' => false, 'is_paid' => false, 'sent_not_needed' => $payslipsNN, 'paid_not_needed' => (bool) ($notNeededFlags['payslips_summary_pdf']['paid'] ?? false), 'not_needed' => $payslipsNN],
+                    'payroll_sheet' => ['attached' => false, 'document_id' => null, 'file_name' => null, 'is_sent' => false, 'is_paid' => false, 'sent_not_needed' => $sheetNN, 'paid_not_needed' => (bool) ($notNeededFlags['payroll_sheet']['paid'] ?? false), 'not_needed' => $sheetNN],
+                    'all_mandatory_attached' => $inssGuideNN && $inssProofNN && $payslipsNN && $sheetNN,
+                    'all_mandatory_sent' => $inssGuideNN && $inssProofNN && $payslipsNN && $sheetNN,
+                    'has_inss_payment_proof' => $inssProofNN,
+                    'inss_payment_proof_not_needed' => $inssProofNN,
                     'inss_paid' => false,
+                    'inss_paid_not_needed' => $inssPaidNN,
                     'is_summary_complete' => false,
                 ],
                 'documents_count' => 0,
                 'documents' => [],
             ];
         }
+
+        $report->setRelation('period', $period);
 
         return [
             'id' => $report->id,
@@ -86,6 +98,7 @@ class PayrollPeriodReportService
             'is_external' => $isExternal,
             'records_count' => $recordsCount,
             'included_items' => $includedItems,
+            'not_needed_flags' => $notNeededFlags,
             'title' => $report->title,
             'notes' => $report->notes,
             'inss_guide_sent' => (bool) $report->inss_guide_sent,
@@ -139,21 +152,32 @@ class PayrollPeriodReportService
             if (array_key_exists('included_items', $data)) {
                 $this->persistIncludedItems($period, $data['included_items']);
             }
+            if (array_key_exists('not_needed_flags', $data)) {
+                $this->persistNotNeededFlags($period, $data['not_needed_flags']);
+            }
+
+            $notNeededFlags = $this->normalizeNotNeededFlags($period->totals_snapshot['not_needed_report_flags'] ?? []);
 
             $report = PayrollPeriodReport::query()->firstOrNew([
                 'payroll_period_id' => $period->id,
             ]);
             $report->tenant_id = $period->tenant_id;
 
+            $inssGuideSent = ! (bool) ($notNeededFlags['inss_guide']['sent'] ?? false) && (bool) $data['inss_guide_sent'];
+            $inssProofSent = ! (bool) ($notNeededFlags['inss_payment_proof']['sent'] ?? false) && (bool) $data['inss_payment_proof_sent'];
+            $inssPaid = ! (bool) ($notNeededFlags['inss_payment_proof']['paid'] ?? false) && (bool) $data['inss_paid'];
+            $payslipsSent = ! (bool) ($notNeededFlags['payslips_summary_pdf']['sent'] ?? false) && (bool) $data['payslips_summary_sent'];
+            $payrollSheetSent = ! (bool) ($notNeededFlags['payroll_sheet']['sent'] ?? false) && (bool) $data['payroll_sheet_sent'];
+
             $isComplete = (bool) $data['is_summary_complete'];
             $report->fill([
                 'title' => array_key_exists('title', $data) ? $data['title'] : $report->title,
                 'notes' => array_key_exists('notes', $data) ? $data['notes'] : $report->notes,
-                'inss_guide_sent' => (bool) $data['inss_guide_sent'],
-                'inss_payment_proof_sent' => (bool) $data['inss_payment_proof_sent'],
-                'inss_paid' => (bool) $data['inss_paid'],
-                'payslips_summary_sent' => (bool) $data['payslips_summary_sent'],
-                'payroll_sheet_sent' => (bool) $data['payroll_sheet_sent'],
+                'inss_guide_sent' => $inssGuideSent,
+                'inss_payment_proof_sent' => $inssProofSent,
+                'inss_paid' => $inssPaid,
+                'payslips_summary_sent' => $payslipsSent,
+                'payroll_sheet_sent' => $payrollSheetSent,
                 'is_summary_complete' => $isComplete,
                 'submitted_at' => $isComplete ? ($report->submitted_at ?? now()) : null,
                 'updated_by' => $actor->id,
@@ -161,18 +185,15 @@ class PayrollPeriodReportService
             $report->save();
 
             // Sync matching mandatory document types with checklist changes
-            $this->syncDocumentTypeFlags($report, 'inss_guide', (bool) $data['inss_guide_sent'], null);
-            $this->syncDocumentTypeFlags($report, 'inss_payment_proof', (bool) $data['inss_payment_proof_sent'], (bool) $data['inss_paid']);
-            $this->syncDocumentTypeFlags($report, 'payslips_summary_pdf', (bool) $data['payslips_summary_sent'], null);
-            $this->syncDocumentTypeFlags($report, 'payroll_sheet', (bool) $data['payroll_sheet_sent'], null);
+            $this->syncDocumentTypeFlags($report, 'inss_guide', $inssGuideSent, null);
+            $this->syncDocumentTypeFlags($report, 'inss_payment_proof', $inssProofSent, $inssPaid);
+            $this->syncDocumentTypeFlags($report, 'payslips_summary_pdf', $payslipsSent, null);
+            $this->syncDocumentTypeFlags($report, 'payroll_sheet', $payrollSheetSent, null);
 
             $completeIsSent = array_key_exists('is_sent', $data)
                 ? (bool) $data['is_sent']
-                : ((bool) $data['inss_guide_sent']
-                    || (bool) $data['inss_payment_proof_sent']
-                    || (bool) $data['payslips_summary_sent']
-                    || (bool) $data['payroll_sheet_sent']);
-            $this->syncDocumentTypeFlags($report, 'complete_report', $completeIsSent, (bool) $data['inss_paid']);
+                : ($inssGuideSent || $inssProofSent || $payslipsSent || $payrollSheetSent);
+            $this->syncDocumentTypeFlags($report, 'complete_report', $completeIsSent, $inssPaid);
 
             $period->recordEvent('report_updated', $actor->id, 'Estados do relatório da folha atualizados.', [
                 'is_summary_complete' => $report->is_summary_complete,
@@ -213,11 +234,16 @@ class PayrollPeriodReportService
             if ($validated['document_type'] === 'complete_report' && array_key_exists('included_items', $validated)) {
                 $this->persistIncludedItems($period, $validated['included_items']);
             }
+            if (array_key_exists('not_needed_flags', $validated)) {
+                $this->persistNotNeededFlags($period, $validated['not_needed_flags']);
+            }
 
             $report = $this->firstOrCreateReport($period, $actor);
 
-            $isPaid = (bool) $validated['is_paid'];
-            $isSent = (bool) $validated['is_sent'];
+            $sentNotNeeded = (bool) ($validated['sent_not_needed'] ?? false);
+            $paidNotNeeded = (bool) ($validated['paid_not_needed'] ?? false);
+            $isPaid = ! $paidNotNeeded && (bool) $validated['is_paid'];
+            $isSent = ! $sentNotNeeded && (bool) $validated['is_sent'];
 
             $document = $report->documents()->create([
                 'tenant_id' => $period->tenant_id,
@@ -234,6 +260,16 @@ class PayrollPeriodReportService
                 'notes' => $validated['notes'] ?? null,
                 'uploaded_by' => $actor->id,
             ]);
+
+            if (array_key_exists('sent_not_needed', $validated) || array_key_exists('paid_not_needed', $validated)) {
+                $flagKey = $document->document_type === 'other' ? "doc_{$document->id}" : $document->document_type;
+                $this->mergeDocumentNotNeededFlag(
+                    $period,
+                    $flagKey,
+                    array_key_exists('sent_not_needed', $validated) ? $sentNotNeeded : null,
+                    array_key_exists('paid_not_needed', $validated) ? $paidNotNeeded : null,
+                );
+            }
 
             if ($document->document_type === 'complete_report') {
                 $this->syncReportFromCompleteDocument($report, $period, $document, $validated, $actor);
@@ -381,11 +417,23 @@ class PayrollPeriodReportService
                 $updates['sent_at'] = $isSent ? ($document->sent_at ?? now()) : null;
             }
 
-            $document->update($updates);
+            if ($updates !== []) {
+                $document->update($updates);
+            }
             $document->refresh();
 
             $report = $document->report;
             if ($report) {
+                $period = $report->period;
+                if ($period && (array_key_exists('sent_not_needed', $validated) || array_key_exists('paid_not_needed', $validated))) {
+                    $flagKey = $document->document_type === 'other' ? "doc_{$document->id}" : $document->document_type;
+                    $this->mergeDocumentNotNeededFlag(
+                        $period,
+                        $flagKey,
+                        array_key_exists('sent_not_needed', $validated) ? (bool) $validated['sent_not_needed'] : null,
+                        array_key_exists('paid_not_needed', $validated) ? (bool) $validated['paid_not_needed'] : null,
+                    );
+                }
                 $this->syncReportFromMandatoryDocument($report, $document, $actor);
             }
 
@@ -578,6 +626,65 @@ class PayrollPeriodReportService
         $snapshot = is_array($period->totals_snapshot) ? $period->totals_snapshot : [];
         $snapshot['complete_report_items'] = $items;
         $period->update(['totals_snapshot' => $snapshot]);
+    }
+
+    /**
+     * @param  mixed  $rawFlags
+     * @return array<string, array{sent: bool, paid: bool}>
+     */
+    private function normalizeNotNeededFlags(mixed $rawFlags): array
+    {
+        if (! is_array($rawFlags)) {
+            return [];
+        }
+
+        $normalized = [];
+        foreach ($rawFlags as $key => $entry) {
+            if (! is_string($key) || ! is_array($entry)) {
+                continue;
+            }
+            $sent = (bool) ($entry['sent'] ?? false);
+            $paid = (bool) ($entry['paid'] ?? false);
+            if ($sent || $paid) {
+                $normalized[$key] = ['sent' => $sent, 'paid' => $paid];
+            }
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param  mixed  $rawFlags
+     */
+    private function persistNotNeededFlags(PayrollPeriod $period, mixed $rawFlags): void
+    {
+        $flags = $this->normalizeNotNeededFlags($rawFlags);
+        $snapshot = is_array($period->totals_snapshot) ? $period->totals_snapshot : [];
+        $snapshot['not_needed_report_flags'] = $flags;
+        $period->update(['totals_snapshot' => $snapshot]);
+        $period->totals_snapshot = $snapshot;
+    }
+
+    private function mergeDocumentNotNeededFlag(
+        PayrollPeriod $period,
+        string $key,
+        ?bool $sentNotNeeded,
+        ?bool $paidNotNeeded,
+    ): void {
+        $flags = $this->normalizeNotNeededFlags($period->totals_snapshot['not_needed_report_flags'] ?? []);
+        $current = $flags[$key] ?? ['sent' => false, 'paid' => false];
+        if ($sentNotNeeded !== null) {
+            $current['sent'] = $sentNotNeeded;
+        }
+        if ($paidNotNeeded !== null) {
+            $current['paid'] = $paidNotNeeded;
+        }
+        if ($current['sent'] || $current['paid']) {
+            $flags[$key] = $current;
+        } else {
+            unset($flags[$key]);
+        }
+        $this->persistNotNeededFlags($period, $flags);
     }
 
     private function syncDocumentTypeFlags(PayrollPeriodReport $report, string $type, bool $isSent, ?bool $isPaid): void

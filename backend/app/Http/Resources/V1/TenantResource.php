@@ -34,6 +34,7 @@ class TenantResource extends JsonResource
             'locale'             => $this->locale,
             'timezone'           => $this->timezone,
             'date_format'        => $this->date_format,
+            'work_start_date'    => $this->work_start_date?->format('Y-m-d'),
             'status'             => $this->status,
             'origin_type'        => $this->origin_type ?? 'platform',
             'created_by_tenant_id' => $this->created_by_tenant_id,

@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\Tenant\TenantManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class TenantProvisioningService
 {
@@ -25,6 +26,10 @@ class TenantProvisioningService
      */
     public function createTenant(array $tenantData, array $options = []): Tenant
     {
+        if (empty($tenantData['slug'])) {
+            $tenantData['slug'] = $this->generateUniqueSlug((string) ($tenantData['name'] ?? 'empresa'));
+        }
+
         $tenantData['currency'] = $tenantData['currency'] ?? 'AOA';
         $tenantData['locale'] = $tenantData['locale'] ?? 'pt';
         $tenantData['timezone'] = $tenantData['timezone'] ?? 'Africa/Luanda';
@@ -75,6 +80,20 @@ class TenantProvisioningService
 
             return $tenant;
         });
+    }
+
+    public function generateUniqueSlug(string $name): string
+    {
+        $base = Str::limit(Str::slug($name) ?: 'empresa', 240, '');
+        $candidate = $base;
+        $suffix = 2;
+
+        while (Tenant::withTrashed()->where('slug', $candidate)->exists()) {
+            $candidate = "{$base}-{$suffix}";
+            $suffix++;
+        }
+
+        return $candidate;
     }
 
     public function seedAngolaDefaults(Tenant $tenant): void

@@ -35,10 +35,9 @@
         .meta { font-size: 7.5px; color: #64748b; }
         .title { font-size: 12px; font-weight: bold; color: #1d4ed8; text-align: right; }
         .zh-inline { color: #64748b; font-size: 7px; font-weight: normal; }
-        .data-table thead { display: table-header-group; }
         .data-table th { background: #1e293b; color: #ffffff; padding: 4.5px 5px; border: 1px solid #334155; font-size: 7px; text-align: left; }
         .data-table td { padding: 4px 5px; border: 1px solid #cbd5e1; font-size: 7.5px; }
-        .data-table tr:nth-child(even) td { background: #f8fafc; }
+        .data-table tr:nth-child(odd) td { background: #f8fafc; }
         .num { text-align: right !important; white-space: nowrap; }
         .center { text-align: center !important; }
         .totals-row td { background: #e2e8f0 !important; font-weight: bold; border-top: 1.5px solid #475569; }
@@ -65,7 +64,7 @@
     </table>
 
     <table class="data-table">
-        <thead>
+        <tbody>
             <tr>
                 <th class="center" style="width: 3.5%;">N.º</th>
                 <th style="width: 8%;">{!! $bi('Código', '编号') !!}</th>
@@ -78,8 +77,6 @@
                 <th class="num" style="width: 8.5%;">{!! $bi('IRT Retido', '代扣个税') !!}</th>
                 <th class="num" style="width: 9%;">{!! $bi('Salário Líquido', '实发工资') !!}</th>
             </tr>
-        </thead>
-        <tbody>
             @foreach($rows as $idx => $row)
                 <tr>
                     <td class="center">{{ $idx + 1 }}</td>

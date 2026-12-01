@@ -329,7 +329,7 @@
         <div class="section-title">{!! $bi('3. Plano de Amortização / Parcelas', '3. 还款/扣款计划') !!}</div>
         @if($visibleInstallments->isNotEmpty())
             <table class="installments-table">
-                <thead>
+                <tbody>
                     <tr>
                         <th style="width: 8%;" class="center">#</th>
                         <th style="width: 24%;">{!! $bi('Mês de Desconto', '扣款月份') !!}</th>
@@ -337,8 +337,6 @@
                         <th style="width: 26%;" class="num">{!! $bi('Valor (' . $currency . ')', '金额') !!}</th>
                         <th style="width: 24%;" class="center">{!! $bi('Estado', '状态') !!}</th>
                     </tr>
-                </thead>
-                <tbody>
                     @foreach($visibleInstallments as $item)
                         <tr>
                             <td class="center">{{ $item->installment_number }}</td>

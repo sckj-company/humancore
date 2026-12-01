@@ -105,14 +105,13 @@
         .total-label { color: #475569; }
         .total-value { font-size: 8.5px; font-weight: bold; margin-top: 1.5px; }
         .records { table-layout: fixed; width: 100%; }
-        .records thead { display: table-header-group; }
         .records tbody tr { page-break-inside: avoid; }
         .records th, .records td { border: 1px solid #94a3b8; padding: 2px 1.8px; vertical-align: middle; overflow: hidden; }
         .records th { background: #eaf0f8; text-align: center; font-weight: bold; font-size: 5.7px; line-height: 1.15; word-wrap: break-word; }
-        .records thead tr:first-child th { background: #dce6f2; font-size: 6.5px; padding: 2.5px 2px; }
-        .records thead tr:first-child th.group-earnings,
-        .records thead tr:first-child th.group-deductions,
-        .records thead tr:first-child th.group-net { border-left: 1.5px solid #475569; }
+        .records tbody tr:first-child th { background: #dce6f2; font-size: 6.5px; padding: 2.5px 2px; }
+        .records tbody tr:first-child th.group-earnings,
+        .records tbody tr:first-child th.group-deductions,
+        .records tbody tr:first-child th.group-net { border-left: 1.5px solid #475569; }
         .records .number { text-align: center; }
         .records td.text-cell { white-space: normal; word-wrap: break-word; overflow-wrap: break-word; line-height: 1.15; font-size: 5.9px; }
         .records td.amount { text-align: right; white-space: nowrap; font-size: 5.9px; padding: 2px 1.8px; }
@@ -169,7 +168,7 @@
             <col style="width: 5.2%;">
             <col style="width: 5.8%;">
         </colgroup>
-        <thead>
+        <tbody>
             <tr>
                 <th class="number" rowspan="2">{!! $bilingualLabel('N.º', '序号') !!}</th>
                 <th rowspan="2">{!! $bilingualLabel('Nome', '姓名') !!}</th>
@@ -197,8 +196,6 @@
                 <th>{!! $bilingualLabel('Outros desc.', '其他扣款') !!}</th>
                 <th class="subtotal-deductions">{!! $bilingualLabel('Total desc.', '扣款合计') !!}</th>
             </tr>
-        </thead>
-        <tbody>
             @foreach($period->records as $index => $record)
                 @php
                     $items = $recordItems($record);

@@ -106,7 +106,7 @@
             border: 1px solid #cbd5e1;
             font-size: 8.2px;
         }
-        .data-table tr:nth-child(even) td { background: #f8fafc; }
+        .data-table tr:nth-child(odd) td { background: #f8fafc; }
         .toc-list { width: 100%; border: 1px solid #cbd5e1; }
         .toc-list td { padding: 4.5px 8px; border-bottom: 1px solid #e2e8f0; font-size: 8.4px; }
         .toc-list tr:last-child td { border-bottom: none; }
@@ -117,6 +117,7 @@
         .sig-role { font-size: 8px; font-weight: bold; color: #0f172a; }
         .sig-sub { font-size: 7px; color: #64748b; margin-top: 1px; }
         .footer { margin-top: 14px; text-align: center; color: #64748b; font-size: 7.2px; border-top: 1px solid #e2e8f0; padding-top: 5px; }
+        .badge-na { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
     </style>
 </head>
 <body>
@@ -145,23 +146,35 @@
     <table class="status-banner">
         <tr>
             <td style="width: 55%;">
-                <div style="font-size: 9px; font-weight: bold; color: {{ $inssPaid ? '#166534' : '#991b1b' }};">
+                <div style="font-size: 9px; font-weight: bold; color: {{ ! empty($inssPaidNotNeeded) ? '#475569' : ($inssPaid ? '#166534' : '#991b1b') }};">
                     {!! $bi('SITUAÇÃO DO PAGAMENTO DO INSS', '社保缴费状态') !!}
                 </div>
                 <div style="font-size: 8px; color: #334155; margin-top: 2px;">
-                    {!! $bi('Comprovativo anexado', '已附凭证') !!}: <strong>{{ $inssProofDoc->file_name }}</strong>
-                    @if($inssProofDoc->paid_at)
-                        · {{ $inssProofDoc->paid_at->format('d/m/Y') }}
+                    @if($inssProofDoc)
+                        {!! $bi('Comprovativo anexado', '已附凭证') !!}: <strong>{{ $inssProofDoc->file_name }}</strong>
+                        @if($inssProofDoc->paid_at)
+                            · {{ $inssProofDoc->paid_at->format('d/m/Y') }}
+                        @endif
+                    @else
+                        {!! $bi('Comprovativo anexado', '已附凭证') !!}: <strong>0</strong>
                     @endif
                 </div>
             </td>
             <td style="width: 45%; text-align: right;">
-                <span class="badge {{ $inssPaid ? 'badge-ok' : 'badge-no' }}">
-                    {!! $inssPaid ? $bi('INSS PAGO', '社保已缴') : $bi('INSS NÃO PAGO', '社保未缴') !!}
-                </span>
-                <span class="badge {{ $inssProofSent ? 'badge-ok' : 'badge-warn' }}" style="margin-left: 4px;">
-                    {!! $inssProofSent ? $bi('COMPROVATIVO ENVIADO', '凭证已发送') : $bi('NÃO ENVIADO', '未发送') !!}
-                </span>
+                @if(! empty($inssPaidNotNeeded))
+                    <span class="badge badge-na">0</span>
+                @else
+                    <span class="badge {{ $inssPaid ? 'badge-ok' : 'badge-no' }}">
+                        {!! $inssPaid ? $bi('INSS PAGO', '社保已缴') : $bi('INSS NÃO PAGO', '社保未缴') !!}
+                    </span>
+                @endif
+                @if(! empty($inssProofSentNotNeeded))
+                    <span class="badge badge-na" style="margin-left: 4px;">0</span>
+                @else
+                    <span class="badge {{ $inssProofSent ? 'badge-ok' : 'badge-warn' }}" style="margin-left: 4px;">
+                        {!! $inssProofSent ? $bi('COMPROVATIVO ENVIADO', '凭证已发送') : $bi('NÃO ENVIADO', '未发送') !!}
+                    </span>
+                @endif
             </td>
         </tr>
     </table>
@@ -208,34 +221,50 @@
 
     <div class="section-title">{!! $bi('ESTADO DOS DOCUMENTOS OBRIGATÓRIOS DO RELATÓRIO', '合规文件及状态清单') !!}</div>
     <table class="data-table">
-        <thead>
+        <tbody>
             <tr>
                 <th style="width: 38%;">{!! $bi('Documento Obrigatório', '必备文件') !!}</th>
                 <th style="width: 24%;">{!! $bi('Anexo', '附件状态') !!}</th>
                 <th style="width: 19%;">{!! $bi('Enviado', '发送状态') !!}</th>
                 <th style="width: 19%;">{!! $bi('Pago', '付款状态') !!}</th>
             </tr>
-        </thead>
-        <tbody>
             @foreach($mandatoryRows as $row)
-                @php($st = $mandatoryStatus[$row['key']] ?? ['attached' => false, 'is_sent' => false, 'is_paid' => false, 'file_name' => null])
+                @php($st = $mandatoryStatus[$row['key']] ?? ['attached' => false, 'is_sent' => false, 'is_paid' => false, 'sent_not_needed' => false, 'paid_not_needed' => false, 'file_name' => null])
                 <tr>
                     <td><strong>{!! $bi($row['pt'], $row['zh']) !!}</strong></td>
-                    <td>{{ $st['attached'] ? ($st['file_name'] ?? 'Anexado') : 'Não anexado' }}</td>
                     <td>
-                        <span class="badge {{ $st['is_sent'] ? 'badge-ok' : 'badge-no' }}">
-                            {!! $st['is_sent'] ? $bi('ENVIADO', '已发送') : $bi('NÃO ENVIADO', '未发送') !!}
-                        </span>
+                        @if(! $st['attached'] && ! empty($st['sent_not_needed']))
+                            <span class="badge badge-na">0</span>
+                        @else
+                            {{ $st['attached'] ? ($st['file_name'] ?? 'Anexado') : 'Não anexado' }}
+                        @endif
+                    </td>
+                    <td>
+                        @if(! empty($st['sent_not_needed']))
+                            <span class="badge badge-na">0</span>
+                        @else
+                            <span class="badge {{ $st['is_sent'] ? 'badge-ok' : 'badge-no' }}">
+                                {!! $st['is_sent'] ? $bi('ENVIADO', '已发送') : $bi('NÃO ENVIADO', '未发送') !!}
+                            </span>
+                        @endif
                     </td>
                     <td>
                         @if($row['key'] === 'inss_payment_proof')
-                            <span class="badge {{ ($mandatoryStatus['inss_paid'] ?? false) ? 'badge-ok' : 'badge-no' }}">
-                                {!! ($mandatoryStatus['inss_paid'] ?? false) ? $bi('PAGO', '已缴') : $bi('NÃO PAGO', '未缴') !!}
-                            </span>
+                            @if(! empty($mandatoryStatus['inss_paid_not_needed']))
+                                <span class="badge badge-na">0</span>
+                            @else
+                                <span class="badge {{ ($mandatoryStatus['inss_paid'] ?? false) ? 'badge-ok' : 'badge-no' }}">
+                                    {!! ($mandatoryStatus['inss_paid'] ?? false) ? $bi('PAGO', '已缴') : $bi('NÃO PAGO', '未缴') !!}
+                                </span>
+                            @endif
                         @else
-                            <span class="badge {{ $st['is_paid'] ? 'badge-ok' : 'badge-warn' }}">
-                                {!! $st['is_paid'] ? $bi('PAGO', '已付') : $bi('N/A', '—') !!}
-                            </span>
+                            @if(! empty($st['paid_not_needed']))
+                                <span class="badge badge-na">0</span>
+                            @else
+                                <span class="badge {{ $st['is_paid'] ? 'badge-ok' : 'badge-warn' }}">
+                                    {!! $st['is_paid'] ? $bi('PAGO', '已付') : $bi('N/A', '—') !!}
+                                </span>
+                            @endif
                         @endif
                     </td>
                 </tr>

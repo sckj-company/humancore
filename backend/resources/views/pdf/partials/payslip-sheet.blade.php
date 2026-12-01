@@ -108,13 +108,11 @@
 <div class="block">
     <div class="section-title">{!! $bilingualInline('SUBSÍDIOS E RENDIMENTOS', '津贴与收入') !!}</div>
     <table class="items">
-        <thead>
+        <tbody>
             <tr>
                 <th class="col-desc">{!! $bilingualInline('Descrição', '说明') !!}</th>
                 <th class="col-amount">{!! $bilingualInline('Valor (' . $currency . ')', '金额') !!}</th>
             </tr>
-        </thead>
-        <tbody>
             @forelse($earnings as $item)
                 <tr>
                     <td class="col-desc">{{ $item['name'] ?? $item['code'] ?? '—' }}@if($isBilingual) <span class="zh-inline">/ {{ $mandarinName($item) }}</span>@endif</td>
@@ -134,13 +132,11 @@
 <div class="block">
     <div class="section-title">{!! $bilingualInline('DESCONTOS E IMPOSTOS', '扣款与税费') !!}</div>
     <table class="items">
-        <thead>
+        <tbody>
             <tr>
                 <th class="col-desc">{!! $bilingualInline('Descrição', '说明') !!}</th>
                 <th class="col-amount">{!! $bilingualInline('Valor (' . $currency . ')', '金额') !!}</th>
             </tr>
-        </thead>
-        <tbody>
             @forelse($deductions as $item)
                 <tr>
                     <td class="col-desc">{{ $item['name'] ?? $item['code'] ?? '—' }}@if($isBilingual) <span class="zh-inline">/ {{ $mandarinName($item) }}</span>@endif</td>

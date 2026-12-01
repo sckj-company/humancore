@@ -345,7 +345,7 @@ class CompanyPayrollReportController extends BaseController
             actor: $request->user(),
         );
 
-        $filename = sprintf('relatorio-mensal-empresas-%04d-%02d.pdf', $year, $month);
+        $filename = sprintf('formulario-acompanhamento-empresas-%04d-%02d.pdf', $year, $month);
         if (($validated['disposition'] ?? 'attachment') === 'inline') {
             return $pdf->stream($filename);
         }

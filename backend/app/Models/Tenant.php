@@ -20,6 +20,8 @@ class Tenant extends Model
         'phone',
         'tax_id',           // NIF angolano (10 dígitos numéricos)
         'inss_number',      // Nº INSS
+        'inss_portal_number',
+        'inss_portal_password',
         'legal_entity_type',// lda, sa, unipessoal, em, cooperativa, epe, ong
         'economic_sector',  // Sector de actividade económica
         'logo_path',
@@ -34,6 +36,7 @@ class Tenant extends Model
         'timezone',
         'date_format',
         'fiscal_year_start',
+        'work_start_date',
         'status',
         'created_by_tenant_id',
         'origin_type',
@@ -42,10 +45,16 @@ class Tenant extends Model
         'branding',
     ];
 
+    protected $hidden = [
+        'inss_portal_password',
+    ];
+
     protected function casts(): array
     {
         return [
             'fiscal_year_start' => 'date',
+            'work_start_date' => 'date',
+            'inss_portal_password' => 'encrypted',
             'config' => 'array',
             'branding' => 'array',
         ];

@@ -96,15 +96,22 @@ const STANDARD_DOC_DEFINITIONS: StandardDocDefinition[] = [
   },
 ]
 
+type FlagSelectValue = '0' | '1' | 'not_needed'
+
 interface OtherDraftRow {
   uid: string
   title: string
-  is_sent: boolean
-  is_paid: boolean
+  sent: FlagSelectValue
+  paid: FlagSelectValue
   file: File | null
 }
 
 function boolToSelect(v: boolean): '1' | '0' {
+  return v ? '1' : '0'
+}
+
+function toFlagChoice(v: boolean, notNeeded?: boolean): FlagSelectValue {
+  if (notNeeded) return 'not_needed'
   return v ? '1' : '0'
 }
 
@@ -220,21 +227,47 @@ function HistoricalCompleteReportDialogBody({
     }
     return ['payroll_sheet', 'payslips_summary_pdf', 'inss_guide', 'inss_payment_proof']
   })
-  const [isSent, setIsSent] = useState<boolean>(
-    () =>
+  const [isSentChoice, setIsSentChoice] = useState<FlagSelectValue>(() => {
+    const nn = initialReport.not_needed_flags
+    if (nn?.complete_report?.sent || (nn?.inss_guide?.sent && nn?.inss_payment_proof?.sent && nn?.payslips_summary_pdf?.sent && nn?.payroll_sheet?.sent)) {
+      return 'not_needed'
+    }
+    const val =
       completeDoc?.is_sent ??
       (initialReport.inss_guide_sent ||
         initialReport.inss_payment_proof_sent ||
         initialReport.payroll_sheet_sent ||
         initialReport.payslips_summary_sent ||
-        initialReport.id === null),
-  )
-  const [inssPaid, setInssPaid] = useState<boolean>(
-    () => initialReport.inss_paid || Boolean(completeDoc?.is_paid),
-  )
+        initialReport.id === null)
+    return val ? '1' : '0'
+  })
+  const [inssPaidChoice, setInssPaidChoice] = useState<FlagSelectValue>(() => {
+    const nn = initialReport.not_needed_flags
+    if (nn?.inss_payment_proof?.paid || nn?.complete_report?.paid) {
+      return 'not_needed'
+    }
+    return initialReport.inss_paid || Boolean(completeDoc?.is_paid) ? '1' : '0'
+  })
   const [isSummaryComplete, setIsSummaryComplete] = useState<boolean>(initialReport.is_summary_complete)
   const [title, setTitle] = useState<string>(initialReport.title ?? completeDoc?.title ?? '')
   const [notes, setNotes] = useState<string>(initialReport.notes ?? '')
+
+  const buildHistoricalNotNeededFlags = () => {
+    const flags: Record<string, { sent: boolean; paid: boolean }> = {}
+    const sentNN = isSentChoice === 'not_needed'
+    const paidNN = inssPaidChoice === 'not_needed'
+    if (sentNN || paidNN) {
+      flags.complete_report = { sent: sentNN, paid: paidNN }
+      for (const item of STANDARD_DOC_DEFINITIONS) {
+        const itemSentNN = sentNN
+        const itemPaidNN = item.type === 'inss_payment_proof' ? paidNN : false
+        if (itemSentNN || itemPaidNN) {
+          flags[item.type] = { sent: itemSentNN, paid: itemPaidNN }
+        }
+      }
+    }
+    return flags
+  }
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ['payroll-period-report', periodId] })
@@ -261,12 +294,19 @@ function HistoricalCompleteReportDialogBody({
       const fd = new FormData()
       fd.append('document_type', 'complete_report')
       fd.append('title', title.trim() || defaultTitle)
-      fd.append('is_sent', isSent ? '1' : '0')
-      fd.append('is_paid', inssPaid ? '1' : '0')
+      fd.append('is_sent', isSentChoice === '1' ? '1' : '0')
+      fd.append('is_paid', inssPaidChoice === '1' ? '1' : '0')
+      fd.append('sent_not_needed', isSentChoice === 'not_needed' ? '1' : '0')
+      fd.append('paid_not_needed', inssPaidChoice === 'not_needed' ? '1' : '0')
       fd.append('is_summary_complete', isSummaryComplete ? '1' : '0')
       if (notes.trim()) fd.append('notes', notes.trim())
       for (const item of includedItems) {
         fd.append('included_items[]', item)
+      }
+      const nnFlags = buildHistoricalNotNeededFlags()
+      for (const [k, v] of Object.entries(nnFlags)) {
+        fd.append(`not_needed_flags[${k}][sent]`, v.sent ? '1' : '0')
+        fd.append(`not_needed_flags[${k}][paid]`, v.paid ? '1' : '0')
       }
       fd.append('file', processed)
 
@@ -288,19 +328,23 @@ function HistoricalCompleteReportDialogBody({
   })
 
   const saveStatesMutation = useMutation({
-    mutationFn: () =>
-      api.put<PayrollPeriodReport>(`payroll/periods/${periodId}/report`, {
+    mutationFn: () => {
+      const isSentBool = isSentChoice === '1'
+      const inssPaidBool = inssPaidChoice === '1'
+      return api.put<PayrollPeriodReport>(`payroll/periods/${periodId}/report`, {
         title: title.trim() || null,
         notes: notes.trim() || null,
-        inss_guide_sent: isSent && includedItems.includes('inss_guide'),
-        inss_payment_proof_sent: isSent && includedItems.includes('inss_payment_proof'),
-        inss_paid: inssPaid,
-        payslips_summary_sent: isSent && includedItems.includes('payslips_summary_pdf'),
-        payroll_sheet_sent: isSent && includedItems.includes('payroll_sheet'),
+        inss_guide_sent: isSentBool && includedItems.includes('inss_guide'),
+        inss_payment_proof_sent: isSentBool && includedItems.includes('inss_payment_proof'),
+        inss_paid: inssPaidBool,
+        payslips_summary_sent: isSentBool && includedItems.includes('payslips_summary_pdf'),
+        payroll_sheet_sent: isSentBool && includedItems.includes('payroll_sheet'),
         is_summary_complete: isSummaryComplete,
-        is_sent: isSent,
+        is_sent: isSentBool,
         included_items: includedItems,
-      }),
+        not_needed_flags: buildHistoricalNotNeededFlags(),
+      })
+    },
     onSuccess: () => {
       toast.success(t('payrollReport.savedSuccess', { defaultValue: 'Estados do relatório guardados com sucesso.' }))
       invalidateAll()
@@ -511,11 +555,12 @@ function HistoricalCompleteReportDialogBody({
             <Label className="text-xs">{t('payrollReport.sentStateLabel', { defaultValue: 'Estado de envio' })}</Label>
             <select
               className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-              value={boolToSelect(isSent)}
-              onChange={(e) => setIsSent(e.target.value === '1')}
+              value={isSentChoice}
+              onChange={(e) => setIsSentChoice(e.target.value as FlagSelectValue)}
             >
               <option value="0">{t('payrollReport.notSent', { defaultValue: 'Não enviado' })}</option>
               <option value="1">{t('payrollReport.sent', { defaultValue: 'Enviado' })}</option>
+              <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
             </select>
           </div>
 
@@ -523,11 +568,12 @@ function HistoricalCompleteReportDialogBody({
             <Label className="text-xs">{t('payrollReport.inssPaidLabel', { defaultValue: 'INSS Pago?' })}</Label>
             <select
               className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-              value={boolToSelect(inssPaid)}
-              onChange={(e) => setInssPaid(e.target.value === '1')}
+              value={inssPaidChoice}
+              onChange={(e) => setInssPaidChoice(e.target.value as FlagSelectValue)}
             >
               <option value="0">{t('payrollReport.notPaid', { defaultValue: 'Não pago' })}</option>
               <option value="1">{t('payrollReport.paid', { defaultValue: 'Pago' })}</option>
+              <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
             </select>
           </div>
 
@@ -704,44 +750,77 @@ function PayrollPeriodReportDialogBody({
   const [notes, setNotes] = useState(initialReport.notes ?? '')
   const [isSummaryComplete, setIsSummaryComplete] = useState(initialReport.is_summary_complete)
 
-  const [rowStates, setRowStates] = useState<Record<string, { is_sent: boolean; is_paid: boolean }>>(() => ({
-    inss_guide: {
-      is_sent: initialReport.inss_guide_sent || Boolean(latestOf('inss_guide')?.is_sent),
-      is_paid: Boolean(latestOf('inss_guide')?.is_paid),
-    },
-    inss_payment_proof: {
-      is_sent: initialReport.inss_payment_proof_sent || Boolean(latestOf('inss_payment_proof')?.is_sent),
-      is_paid: initialReport.inss_paid || Boolean(latestOf('inss_payment_proof')?.is_paid),
-    },
-    payslips_summary_pdf: {
-      is_sent: initialReport.payslips_summary_sent || Boolean(latestOf('payslips_summary_pdf')?.is_sent),
-      is_paid: Boolean(latestOf('payslips_summary_pdf')?.is_paid),
-    },
-    payroll_sheet: {
-      is_sent: initialReport.payroll_sheet_sent || Boolean(latestOf('payroll_sheet')?.is_sent),
-      is_paid: Boolean(latestOf('payroll_sheet')?.is_paid),
-    },
-    irt_guide: {
-      is_sent: Boolean(latestOf('irt_guide')?.is_sent),
-      is_paid: Boolean(latestOf('irt_guide')?.is_paid),
-    },
-    irt_payment_proof: {
-      is_sent: Boolean(latestOf('irt_payment_proof')?.is_sent),
-      is_paid: Boolean(latestOf('irt_payment_proof')?.is_paid),
-    },
-    bank_transfer_proof: {
-      is_sent: Boolean(latestOf('bank_transfer_proof')?.is_sent),
-      is_paid: Boolean(latestOf('bank_transfer_proof')?.is_paid),
-    },
-    attendance_report: {
-      is_sent: Boolean(latestOf('attendance_report')?.is_sent),
-      is_paid: Boolean(latestOf('attendance_report')?.is_paid),
-    },
-  }))
+  const [rowStates, setRowStates] = useState<Record<string, { sent: FlagSelectValue; paid: FlagSelectValue }>>(() => {
+    const nn = initialReport.not_needed_flags ?? {}
+    return {
+      inss_guide: {
+        sent: toFlagChoice(initialReport.inss_guide_sent || Boolean(latestOf('inss_guide')?.is_sent), nn.inss_guide?.sent),
+        paid: toFlagChoice(Boolean(latestOf('inss_guide')?.is_paid), nn.inss_guide?.paid),
+      },
+      inss_payment_proof: {
+        sent: toFlagChoice(
+          initialReport.inss_payment_proof_sent || Boolean(latestOf('inss_payment_proof')?.is_sent),
+          nn.inss_payment_proof?.sent,
+        ),
+        paid: toFlagChoice(
+          initialReport.inss_paid || Boolean(latestOf('inss_payment_proof')?.is_paid),
+          nn.inss_payment_proof?.paid,
+        ),
+      },
+      payslips_summary_pdf: {
+        sent: toFlagChoice(
+          initialReport.payslips_summary_sent || Boolean(latestOf('payslips_summary_pdf')?.is_sent),
+          nn.payslips_summary_pdf?.sent,
+        ),
+        paid: toFlagChoice(Boolean(latestOf('payslips_summary_pdf')?.is_paid), nn.payslips_summary_pdf?.paid),
+      },
+      payroll_sheet: {
+        sent: toFlagChoice(
+          initialReport.payroll_sheet_sent || Boolean(latestOf('payroll_sheet')?.is_sent),
+          nn.payroll_sheet?.sent,
+        ),
+        paid: toFlagChoice(Boolean(latestOf('payroll_sheet')?.is_paid), nn.payroll_sheet?.paid),
+      },
+      irt_guide: {
+        sent: toFlagChoice(Boolean(latestOf('irt_guide')?.is_sent), nn.irt_guide?.sent),
+        paid: toFlagChoice(Boolean(latestOf('irt_guide')?.is_paid), nn.irt_guide?.paid),
+      },
+      irt_payment_proof: {
+        sent: toFlagChoice(Boolean(latestOf('irt_payment_proof')?.is_sent), nn.irt_payment_proof?.sent),
+        paid: toFlagChoice(Boolean(latestOf('irt_payment_proof')?.is_paid), nn.irt_payment_proof?.paid),
+      },
+      bank_transfer_proof: {
+        sent: toFlagChoice(Boolean(latestOf('bank_transfer_proof')?.is_sent), nn.bank_transfer_proof?.sent),
+        paid: toFlagChoice(Boolean(latestOf('bank_transfer_proof')?.is_paid), nn.bank_transfer_proof?.paid),
+      },
+      attendance_report: {
+        sent: toFlagChoice(Boolean(latestOf('attendance_report')?.is_sent), nn.attendance_report?.sent),
+        paid: toFlagChoice(Boolean(latestOf('attendance_report')?.is_paid), nn.attendance_report?.paid),
+      },
+    }
+  })
 
   const [pendingFiles, setPendingFiles] = useState<Record<string, File | null>>({})
   const [otherDrafts, setOtherDrafts] = useState<OtherDraftRow[]>([])
   const [busyKey, setBusyKey] = useState<string | null>(null)
+
+  const buildNotNeededFlagsPayload = () => {
+    const flags: Record<string, { sent: boolean; paid: boolean }> = {}
+    const existing = initialReport.not_needed_flags ?? {}
+    for (const [key, val] of Object.entries(existing)) {
+      if (key.startsWith('doc_') && (val.sent || val.paid)) {
+        flags[key] = { sent: Boolean(val.sent), paid: Boolean(val.paid) }
+      }
+    }
+    for (const [type, st] of Object.entries(rowStates)) {
+      const sentNN = st.sent === 'not_needed'
+      const paidNN = st.paid === 'not_needed'
+      if (sentNN || paidNN) {
+        flags[type] = { sent: sentNN, paid: paidNN }
+      }
+    }
+    return flags
+  }
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ['payroll-period-report', periodId] })
@@ -756,12 +835,13 @@ function PayrollPeriodReportDialogBody({
       api.put<PayrollPeriodReport>(`payroll/periods/${periodId}/report`, {
         title: title.trim() || null,
         notes: notes.trim() || null,
-        inss_guide_sent: rowStates.inss_guide?.is_sent ?? false,
-        inss_payment_proof_sent: rowStates.inss_payment_proof?.is_sent ?? false,
-        inss_paid: rowStates.inss_payment_proof?.is_paid ?? false,
-        payslips_summary_sent: rowStates.payslips_summary_pdf?.is_sent ?? false,
-        payroll_sheet_sent: rowStates.payroll_sheet?.is_sent ?? false,
+        inss_guide_sent: rowStates.inss_guide?.sent === '1',
+        inss_payment_proof_sent: rowStates.inss_payment_proof?.sent === '1',
+        inss_paid: rowStates.inss_payment_proof?.paid === '1',
+        payslips_summary_sent: rowStates.payslips_summary_pdf?.sent === '1',
+        payroll_sheet_sent: rowStates.payroll_sheet?.sent === '1',
         is_summary_complete: isSummaryComplete,
+        not_needed_flags: buildNotNeededFlagsPayload(),
       }),
     onSuccess: () => {
       toast.success(t('payrollReport.savedSuccess', { defaultValue: 'Estados do relatório guardados com sucesso.' }))
@@ -777,12 +857,14 @@ function PayrollPeriodReportDialogBody({
         throw new Error(t('payrollReport.fileRequired', { defaultValue: 'Selecione um ficheiro.' }))
       }
       const processed = await compressImageIfNeeded(file)
-      const state = rowStates[def.type] ?? { is_sent: false, is_paid: false }
+      const state = rowStates[def.type] ?? { sent: '0' as FlagSelectValue, paid: '0' as FlagSelectValue }
       const fd = new FormData()
       fd.append('document_type', def.type)
       fd.append('title', t(def.labelKey, { defaultValue: def.defaultLabel }))
-      fd.append('is_sent', state.is_sent ? '1' : '0')
-      fd.append('is_paid', state.is_paid ? '1' : '0')
+      fd.append('is_sent', state.sent === '1' ? '1' : '0')
+      fd.append('is_paid', state.paid === '1' ? '1' : '0')
+      fd.append('sent_not_needed', state.sent === 'not_needed' ? '1' : '0')
+      fd.append('paid_not_needed', state.paid === 'not_needed' ? '1' : '0')
       fd.append('file', processed)
       setBusyKey(`upload-${def.type}`)
       return api.upload(`payroll/periods/${periodId}/report/documents`, fd)
@@ -805,8 +887,10 @@ function PayrollPeriodReportDialogBody({
       const fd = new FormData()
       fd.append('document_type', 'other')
       fd.append('title', draft.title.trim() || t('payrollReport.types.other', { defaultValue: 'Outro Documento' }))
-      fd.append('is_sent', draft.is_sent ? '1' : '0')
-      fd.append('is_paid', draft.is_paid ? '1' : '0')
+      fd.append('is_sent', draft.sent === '1' ? '1' : '0')
+      fd.append('is_paid', draft.paid === '1' ? '1' : '0')
+      fd.append('sent_not_needed', draft.sent === 'not_needed' ? '1' : '0')
+      fd.append('paid_not_needed', draft.paid === 'not_needed' ? '1' : '0')
       fd.append('file', processed)
       setBusyKey(`other-${draft.uid}`)
       return api.upload(`payroll/periods/${periodId}/report/documents`, fd)
@@ -838,8 +922,13 @@ function PayrollPeriodReportDialogBody({
   })
 
   const updateDocMutation = useMutation({
-    mutationFn: ({ docId, patch }: { docId: number; patch: Partial<Pick<PayrollPeriodReportDocument, 'is_paid' | 'is_sent'>> }) =>
-      api.patch(`payroll/periods/${periodId}/report/documents/${docId}`, patch),
+    mutationFn: ({
+      docId,
+      patch,
+    }: {
+      docId: number
+      patch: { is_paid?: boolean; is_sent?: boolean; sent_not_needed?: boolean; paid_not_needed?: boolean }
+    }) => api.patch(`payroll/periods/${periodId}/report/documents/${docId}`, patch),
     onSuccess: () => {
       toast.success(t('payrollReport.docUpdated', { defaultValue: 'Estado do documento atualizado.' }))
       invalidateAll()
@@ -894,19 +983,23 @@ function PayrollPeriodReportDialogBody({
   const handleStandardFlagChange = (
     type: string,
     attachedDoc: PayrollPeriodReportDocument | null,
-    field: 'is_sent' | 'is_paid',
-    value: boolean,
+    field: 'sent' | 'paid',
+    value: FlagSelectValue,
   ) => {
     setRowStates((prev) => ({
       ...prev,
       [type]: {
-        is_sent: prev[type]?.is_sent ?? false,
-        is_paid: prev[type]?.is_paid ?? false,
+        sent: prev[type]?.sent ?? '0',
+        paid: prev[type]?.paid ?? '0',
         [field]: value,
       },
     }))
     if (attachedDoc) {
-      updateDocMutation.mutate({ docId: attachedDoc.id, patch: { [field]: value } })
+      const patch =
+        field === 'sent'
+          ? { is_sent: value === '1', sent_not_needed: value === 'not_needed' }
+          : { is_paid: value === '1', paid_not_needed: value === 'not_needed' }
+      updateDocMutation.mutate({ docId: attachedDoc.id, patch })
     }
   }
 
@@ -916,8 +1009,8 @@ function PayrollPeriodReportDialogBody({
       {
         uid: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         title: '',
-        is_sent: false,
-        is_paid: false,
+        sent: '0',
+        paid: '0',
         file: null,
       },
     ])
@@ -983,7 +1076,8 @@ function PayrollPeriodReportDialogBody({
         {STANDARD_DOC_DEFINITIONS.map((def, idx) => {
           const doc = latestOf(def.type)
           const extraCount = (docsByType.get(def.type)?.length ?? 0) - 1
-          const state = rowStates[def.type] ?? { is_sent: false, is_paid: false }
+          const state = rowStates[def.type] ?? { sent: '0' as FlagSelectValue, paid: '0' as FlagSelectValue }
+          const isSentNotNeeded = state.sent === 'not_needed'
           const selectedFile = pendingFiles[def.type] ?? null
           const isRowUploading = busyKey === `upload-${def.type}`
           const isRowSystem = busyKey === `sys-${def.systemAttachType}`
@@ -992,7 +1086,11 @@ function PayrollPeriodReportDialogBody({
             <div
               key={def.type}
               className={`space-y-2.5 rounded-lg border p-3 transition-colors ${
-                doc ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-border bg-card'
+                doc
+                  ? 'border-emerald-500/40 bg-emerald-500/5'
+                  : isSentNotNeeded
+                    ? 'border-border/70 bg-muted/20'
+                    : 'border-border bg-card'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1005,15 +1103,17 @@ function PayrollPeriodReportDialogBody({
                   <span className="text-xs font-semibold text-foreground">
                     {idx + 1}. {t(def.labelKey, { defaultValue: def.defaultLabel })}
                   </span>
-                  {def.mandatory && (
+                  {def.mandatory && !isSentNotNeeded && (
                     <Badge variant={doc ? 'success' : 'destructive'} className="text-[10px]">
                       {t('payrollReport.mandatoryBadge', { defaultValue: 'Obrigatório' })}
                     </Badge>
                   )}
-                  <Badge variant={doc ? 'secondary' : 'outline'} className="text-[10px]">
+                  <Badge variant={doc ? 'secondary' : isSentNotNeeded ? 'secondary' : 'outline'} className="text-[10px]">
                     {doc
                       ? t('payrollReport.attached', { defaultValue: 'Anexado' })
-                      : t('payrollReport.notAttached', { defaultValue: 'Por anexar' })}
+                      : isSentNotNeeded
+                        ? t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })
+                        : t('payrollReport.notAttached', { defaultValue: 'Por anexar' })}
                   </Badge>
                   {extraCount > 0 && (
                     <Badge variant="outline" className="text-[10px]">
@@ -1027,23 +1127,25 @@ function PayrollPeriodReportDialogBody({
                   <select
                     aria-label={`${def.defaultLabel} — ${t('payrollReport.sentStateLabel', { defaultValue: 'Estado de envio' })}`}
                     className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                    value={boolToSelect(doc ? doc.is_sent : state.is_sent)}
+                    value={state.sent}
                     disabled={updateDocMutation.isPending}
-                    onChange={(e) => handleStandardFlagChange(def.type, doc, 'is_sent', e.target.value === '1')}
+                    onChange={(e) => handleStandardFlagChange(def.type, doc, 'sent', e.target.value as FlagSelectValue)}
                   >
                     <option value="0">{t('payrollReport.notSent', { defaultValue: 'Não enviado' })}</option>
                     <option value="1">{t('payrollReport.sent', { defaultValue: 'Enviado' })}</option>
+                    <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
                   </select>
 
                   <select
                     aria-label={`${def.defaultLabel} — ${t('payrollReport.docPaidState', { defaultValue: 'Já foi pago?' })}`}
                     className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                    value={boolToSelect(doc ? doc.is_paid : state.is_paid)}
+                    value={state.paid}
                     disabled={updateDocMutation.isPending}
-                    onChange={(e) => handleStandardFlagChange(def.type, doc, 'is_paid', e.target.value === '1')}
+                    onChange={(e) => handleStandardFlagChange(def.type, doc, 'paid', e.target.value as FlagSelectValue)}
                   >
                     <option value="0">{t('payrollReport.notPaid', { defaultValue: 'Não pago' })}</option>
                     <option value="1">{t('payrollReport.paid', { defaultValue: 'Pago' })}</option>
+                    <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
                   </select>
                 </div>
               </div>
@@ -1134,8 +1236,8 @@ function PayrollPeriodReportDialogBody({
                       onClick={() =>
                         attachSystemMutation.mutate({
                           docType: def.systemAttachType!,
-                          isSent: state.is_sent,
-                          isPaid: state.is_paid,
+                          isSent: state.sent === '1',
+                          isPaid: state.paid === '1',
                         })
                       }
                     >
@@ -1154,7 +1256,9 @@ function PayrollPeriodReportDialogBody({
         })}
 
         {/* Documentos "Outros" já guardados */}
-        {otherDocuments.map((doc) => (
+        {otherDocuments.map((doc) => {
+          const docNN = initialReport.not_needed_flags?.[`doc_${doc.id}`]
+          return (
           <div key={doc.id} className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
@@ -1168,22 +1272,36 @@ function PayrollPeriodReportDialogBody({
                 <select
                   aria-label={`${doc.title} — ${t('payrollReport.sentStateLabel', { defaultValue: 'Envio' })}`}
                   className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  value={boolToSelect(doc.is_sent)}
+                  value={toFlagChoice(doc.is_sent, docNN?.sent)}
                   disabled={updateDocMutation.isPending}
-                  onChange={(e) => updateDocMutation.mutate({ docId: doc.id, patch: { is_sent: e.target.value === '1' } })}
+                  onChange={(e) => {
+                    const val = e.target.value as FlagSelectValue
+                    updateDocMutation.mutate({
+                      docId: doc.id,
+                      patch: { is_sent: val === '1', sent_not_needed: val === 'not_needed' },
+                    })
+                  }}
                 >
                   <option value="0">{t('payrollReport.notSent', { defaultValue: 'Não enviado' })}</option>
                   <option value="1">{t('payrollReport.sent', { defaultValue: 'Enviado' })}</option>
+                  <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
                 </select>
                 <select
                   aria-label={`${doc.title} — ${t('payrollReport.docPaidState', { defaultValue: 'Pagamento' })}`}
                   className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  value={boolToSelect(doc.is_paid)}
+                  value={toFlagChoice(doc.is_paid, docNN?.paid)}
                   disabled={updateDocMutation.isPending}
-                  onChange={(e) => updateDocMutation.mutate({ docId: doc.id, patch: { is_paid: e.target.value === '1' } })}
+                  onChange={(e) => {
+                    const val = e.target.value as FlagSelectValue
+                    updateDocMutation.mutate({
+                      docId: doc.id,
+                      patch: { is_paid: val === '1', paid_not_needed: val === 'not_needed' },
+                    })
+                  }}
                 >
                   <option value="0">{t('payrollReport.notPaid', { defaultValue: 'Não pago' })}</option>
                   <option value="1">{t('payrollReport.paid', { defaultValue: 'Pago' })}</option>
+                  <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
                 </select>
               </div>
             </div>
@@ -1233,7 +1351,8 @@ function PayrollPeriodReportDialogBody({
               </div>
             </div>
           </div>
-        ))}
+          )
+        })}
 
         {/* Novos rascunhos de "Outros" adicionados ao clicar em "+ Adicionar outro documento" */}
         {otherDrafts.map((draft) => {
@@ -1254,27 +1373,29 @@ function PayrollPeriodReportDialogBody({
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                    value={boolToSelect(draft.is_sent)}
+                    value={draft.sent}
                     onChange={(e) =>
                       setOtherDrafts((prev) =>
-                        prev.map((item) => (item.uid === draft.uid ? { ...item, is_sent: e.target.value === '1' } : item)),
+                        prev.map((item) => (item.uid === draft.uid ? { ...item, sent: e.target.value as FlagSelectValue } : item)),
                       )
                     }
                   >
                     <option value="0">{t('payrollReport.notSent', { defaultValue: 'Não enviado' })}</option>
                     <option value="1">{t('payrollReport.sent', { defaultValue: 'Enviado' })}</option>
+                    <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
                   </select>
                   <select
                     className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                    value={boolToSelect(draft.is_paid)}
+                    value={draft.paid}
                     onChange={(e) =>
                       setOtherDrafts((prev) =>
-                        prev.map((item) => (item.uid === draft.uid ? { ...item, is_paid: e.target.value === '1' } : item)),
+                        prev.map((item) => (item.uid === draft.uid ? { ...item, paid: e.target.value as FlagSelectValue } : item)),
                       )
                     }
                   >
                     <option value="0">{t('payrollReport.notPaid', { defaultValue: 'Não pago' })}</option>
                     <option value="1">{t('payrollReport.paid', { defaultValue: 'Pago' })}</option>
+                    <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
                   </select>
                   <Button
                     type="button"

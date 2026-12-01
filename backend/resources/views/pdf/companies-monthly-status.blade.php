@@ -2,7 +2,7 @@
 <html lang="pt">
 <head>
     <meta charset="UTF-8">
-    <title>Relatório Mensal de Empresas</title>
+    <title>Formulário de Acompanhamento das Empresas</title>
     @php
         $isBilingual = $isBilingual ?? (($lang ?? 'bilingual') !== 'pt');
         $bi = static fn (string $pt, string $zh): string => $isBilingual
@@ -38,7 +38,7 @@
         .header { border-bottom: 2.5px solid #1d4ed8; padding-bottom: 6px; margin-bottom: 9px; }
         .brand { font-size: 12px; font-weight: bold; color: #0f172a; }
         .meta { font-size: 7.5px; color: #64748b; }
-        .title { font-size: 12.5px; font-weight: bold; color: #1d4ed8; text-align: right; }
+        .title { font-size: 12px; font-weight: bold; color: #1d4ed8; text-align: right; text-transform: uppercase; }
         .zh-inline { color: #64748b; font-size: 7px; font-weight: normal; }
         .kpi-row { margin-bottom: 9px; }
         .kpi-row td { width: 25%; border: 1px solid #cbd5e1; background: #f8fafc; padding: 5.5px 7px; text-align: center; }
@@ -57,10 +57,9 @@
             padding: 3.5px 7px;
             margin: 8px 0 5px;
         }
-        .data-table thead { display: table-header-group; }
         .data-table th { background: #1e293b; color: #ffffff; padding: 5px 6px; border: 1px solid #334155; font-size: 7.2px; text-align: left; }
         .data-table td { padding: 4.8px 6px; border: 1px solid #cbd5e1; font-size: 7.6px; vertical-align: top; }
-        .data-table tr:nth-child(even) td { background: #f8fafc; }
+        .data-table tr:nth-child(odd) td { background: #f8fafc; }
         .center { text-align: center !important; }
         .badge { display: inline-block; padding: 1.5px 6px; border-radius: 3px; font-size: 6.9px; font-weight: bold; }
         .b-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
@@ -82,8 +81,8 @@
                 <div class="meta">{!! $bi('Âmbito', '范围') !!}: <strong>{{ $scopeLabel }}</strong></div>
                 <div class="meta">{!! $bi('Mês de Referência', '参考月份') !!}: {{ $range['label'] }}@if($isBilingual) / {{ $range['label_zh'] }}@endif</div>
             </td>
-            <td style="width: 45%; text-align: right;">
-                <div class="title">{!! $bi('RELATÓRIO MENSAL DE EMPRESAS', '企业月度报告') !!}</div>
+            <td style="width: 48%; text-align: right;">
+                <div class="title">{!! $bi('Formulário de Acompanhamento das Empresas', '企业跟踪表') !!}</div>
                 <div class="meta">{!! $bi('Emitido em', '签发日期') !!}: {{ now()->format('d/m/Y H:i') }}</div>
                 <div class="meta">{!! $bi('Operador', '操作员') !!}: {{ $operatorName }}</div>
             </td>
@@ -111,31 +110,30 @@
         </tr>
     </table>
 
-    <div class="section-title">{!! $bi('LISTAGEM MENSAL DE EMPRESAS — SERVIÇO PRESTADO, ESTADO, OBSERVAÇÃO, SITUAÇÃO E DATA', '企业月度明细 — 提供服务、状态、备注、情况与日期') !!}</div>
+    <div class="section-title">{!! $bi('LISTAGEM MENSAL DE EMPRESAS — DATA, EMPRESA, SERVIÇO PRESTADO, ESTADO, OBSERVAÇÃO E SITUAÇÃO', '企业月度明细 — 日期、公司、提供服务、状态、备注与情况') !!}</div>
     <table class="data-table">
-        <thead>
-            <tr>
-                <th class="center" style="width: 4%;">Nº</th>
-                <th style="width: 20%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
-                <th style="width: 16%;">{!! $bi('Serviço Prestado', '提供服务') !!}</th>
-                <th class="center" style="width: 11%;">{!! $bi('Estado', '状态') !!}</th>
-                <th style="width: 21%;">{!! $bi('Observação', '备注') !!}</th>
-                <th style="width: 19%;">{!! $bi('Situação', '情况') !!}</th>
-                <th class="center" style="width: 9%;">{!! $bi('Data', '日期') !!}</th>
-            </tr>
-        </thead>
         <tbody>
+            <tr>
+                <th class="center" style="width: 5%;">{!! $bi('Nº', '序号') !!}</th>
+                <th class="center" style="width: 9%;">{!! $bi('Data', '日期') !!}</th>
+                <th style="width: 19%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
+                <th style="width: 17%;">{!! $bi('Serviço Prestado', '提供服务') !!}</th>
+                <th class="center" style="width: 11%;">{!! $bi('Estado', '状态') !!}</th>
+                <th style="width: 20%;">{!! $bi('Observação', '备注') !!}</th>
+                <th style="width: 19%;">{!! $bi('Situação', '情况') !!}</th>
+            </tr>
             @forelse($rows as $idx => $row)
                 @php([$stPt, $stZh, $stClass] = $statusLabel($row['status']))
                 <tr>
                     <td class="center">{{ $idx + 1 }}</td>
+                    <td class="center" style="white-space: nowrap;">{{ $row['report_date'] ?? ($reportDate ?? now()->format('d/m/Y')) }}</td>
                     <td>
                         <strong>{{ $row['name'] }}</strong>
                         @if(! empty($row['tax_id']))
                             <div style="font-size:6.5px;color:#64748b;">NIF: {{ $row['tax_id'] }}</div>
                         @endif
                     </td>
-                    <td>{{ $row['service_provided'] ?? 'Serviço de Recursos Humanos' }}</td>
+                    <td>{!! $bi($row['service_provided'] ?? 'Serviço de Recursos Humanos - Mensal', '人力资源服务 - 月度') !!}</td>
                     <td class="center">
                         <span class="badge {{ $stClass }}">{{ $stPt }}@if($isBilingual) / {{ $stZh }}@endif</span>
                     </td>
@@ -153,7 +151,6 @@
                             <span class="empty-text">—</span>
                         @endif
                     </td>
-                    <td class="center" style="white-space: nowrap;">{{ $row['report_date'] ?? ($reportDate ?? now()->format('d/m/Y')) }}</td>
                 </tr>
             @empty
                 <tr>

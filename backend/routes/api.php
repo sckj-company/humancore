@@ -96,6 +96,7 @@ Route::prefix('v1')->group(function () {
             Route::get('executive-dashboard/companies/{tenant}', [ExecutiveDashboardController::class, 'company']);
             Route::get('tenants', [SuperAdminController::class, 'tenants']);
             Route::post('tenants', [SuperAdminController::class, 'storeTenant']);
+            Route::post('tenants/export.pdf', [SuperAdminController::class, 'exportTenantsPdf']);
             Route::get('tenants/{tenant}', [SuperAdminController::class, 'showTenant']);
             Route::put('tenants/{tenant}', [SuperAdminController::class, 'updateTenant']);
             Route::delete('tenants/{tenant}', [SuperAdminController::class, 'destroyTenant']);

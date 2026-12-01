@@ -59,10 +59,9 @@
             padding: 3.5px 7px;
             margin: 8px 0 4px;
         }
-        .data-table thead { display: table-header-group; }
         .data-table th { background: #1e293b; color: #ffffff; padding: 4px 4.5px; border: 1px solid #334155; font-size: 6.8px; text-align: left; }
         .data-table td { padding: 3.8px 4.5px; border: 1px solid #cbd5e1; font-size: 7.1px; vertical-align: middle; }
-        .data-table tr:nth-child(even) td { background: #f8fafc; }
+        .data-table tr:nth-child(odd) td { background: #f8fafc; }
         .num { text-align: right !important; white-space: nowrap; }
         .center { text-align: center !important; }
         .totals-row td { background: #e2e8f0 !important; font-weight: bold; border-top: 1.5px solid #475569; }
@@ -70,7 +69,8 @@
         .b-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
         .b-no { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
         .b-na { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; }
-        .page-break { page-break-before: always; }
+        .page-break { page-break-before: always; break-before: page; }
+        .section-title.page-break { margin-top: 0; }
         .signatures { width: 100%; margin-top: 14px; page-break-inside: avoid; }
         .signatures td { width: 50%; padding: 0 36px; text-align: center; vertical-align: bottom; }
         .sig-space { height: 22px; border-bottom: 1px solid #475569; margin-bottom: 3px; }
@@ -125,36 +125,64 @@
 
     <div class="section-title">{!! $bi('1. ESTADOS DE ENVIO E CONFORMIDADE POR EMPRESA', '1. 各公司资料提交与合规状态') !!}</div>
     <table class="data-table">
-        <thead>
+        <tbody>
             <tr>
-                <th style="width: 24%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
-                <th class="center" style="width: 7%;">{!! $bi('Folhas', '期数') !!}</th>
+                <th class="center" style="width: 4%;">{!! $bi('Nº', '序号') !!}</th>
+                <th style="width: 25%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('Guia INSS', '社保单') !!}</th>
                 <th class="center" style="width: 11%;">{!! $bi('Comp. INSS', '付款凭证') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('INSS Pago', '社保已缴') !!}</th>
-                <th class="center" style="width: 10%;">{!! $bi('PDF Recibos', '工资单') !!}</th>
+                <th class="center" style="width: 11%;">{!! $bi('PDF Recibos', '工资单') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('Folha Sal.', '工资表') !!}</th>
-                <th class="center" style="width: 11%;">{!! $bi('Sit. Resumo', '汇总状态') !!}</th>
+                <th class="center" style="width: 12%;">{!! $bi('Sit. Resumo', '汇总状态') !!}</th>
                 <th class="center" style="width: 7%;">{!! $bi('Docs', '文件') !!}</th>
             </tr>
-        </thead>
-        <tbody>
-            @foreach($companies as $c)
+            @foreach($companies as $idx => $c)
                 @php($comp = $c['compliance'])
                 <tr>
+                    <td class="center">{{ $idx + 1 }}</td>
                     <td>
                         <strong>{{ $c['name'] }}</strong>
                         @if($c['tax_id'])<div style="font-size:6.3px;color:#64748b;">NIF: {{ $c['tax_id'] }}</div>@endif
                     </td>
-                    <td class="center">{{ $c['periods_count'] }}</td>
                     @if(! $c['has_approved_payroll'])
                         <td class="center" colspan="7"><span class="badge b-na">{!! $bi('Sem folha aprovada no período', '所选期间无已批工资表') !!}</span></td>
                     @else
-                        <td class="center"><span class="badge {{ $comp['inss_guide_sent'] ? 'b-ok' : 'b-no' }}">{{ $comp['inss_guide_sent'] ? 'SIM' : 'NÃO' }}</span></td>
-                        <td class="center"><span class="badge {{ $comp['inss_payment_proof_sent'] ? 'b-ok' : 'b-no' }}">{{ $comp['inss_payment_proof_sent'] ? 'SIM' : 'NÃO' }}</span></td>
-                        <td class="center"><span class="badge {{ $comp['inss_paid'] ? 'b-ok' : 'b-no' }}">{{ $comp['inss_paid'] ? 'PAGO' : 'NÃO' }}</span></td>
-                        <td class="center"><span class="badge {{ $comp['payslips_summary_sent'] ? 'b-ok' : 'b-no' }}">{{ $comp['payslips_summary_sent'] ? 'SIM' : 'NÃO' }}</span></td>
-                        <td class="center"><span class="badge {{ $comp['payroll_sheet_sent'] ? 'b-ok' : 'b-no' }}">{{ $comp['payroll_sheet_sent'] ? 'SIM' : 'NÃO' }}</span></td>
+                        <td class="center">
+                            @if(! empty($comp['inss_guide_not_needed']))
+                                <span class="badge b-na">0</span>
+                            @else
+                                <span class="badge {{ $comp['inss_guide_sent'] ? 'b-ok' : 'b-no' }}">{{ $comp['inss_guide_sent'] ? 'SIM' : 'NÃO' }}</span>
+                            @endif
+                        </td>
+                        <td class="center">
+                            @if(! empty($comp['inss_payment_proof_sent_not_needed']))
+                                <span class="badge b-na">0</span>
+                            @else
+                                <span class="badge {{ $comp['inss_payment_proof_sent'] ? 'b-ok' : 'b-no' }}">{{ $comp['inss_payment_proof_sent'] ? 'SIM' : 'NÃO' }}</span>
+                            @endif
+                        </td>
+                        <td class="center">
+                            @if(! empty($comp['inss_paid_not_needed']))
+                                <span class="badge b-na">0</span>
+                            @else
+                                <span class="badge {{ $comp['inss_paid'] ? 'b-ok' : 'b-no' }}">{{ $comp['inss_paid'] ? 'PAGO' : 'NÃO' }}</span>
+                            @endif
+                        </td>
+                        <td class="center">
+                            @if(! empty($comp['payslips_summary_not_needed']))
+                                <span class="badge b-na">0</span>
+                            @else
+                                <span class="badge {{ $comp['payslips_summary_sent'] ? 'b-ok' : 'b-no' }}">{{ $comp['payslips_summary_sent'] ? 'SIM' : 'NÃO' }}</span>
+                            @endif
+                        </td>
+                        <td class="center">
+                            @if(! empty($comp['payroll_sheet_not_needed']))
+                                <span class="badge b-na">0</span>
+                            @else
+                                <span class="badge {{ $comp['payroll_sheet_sent'] ? 'b-ok' : 'b-no' }}">{{ $comp['payroll_sheet_sent'] ? 'SIM' : 'NÃO' }}</span>
+                            @endif
+                        </td>
                         <td class="center"><span class="badge {{ $comp['is_summary_complete'] ? 'b-ok' : 'b-no' }}">{{ $comp['is_summary_complete'] ? 'CONCLUÍDO' : 'PENDENTE' }}</span></td>
                         <td class="center">{{ $c['documents_count'] }}</td>
                     @endif
@@ -163,24 +191,24 @@
         </tbody>
     </table>
 
-    <div class="section-title">{!! $bi('2. RESUMO FINANCEIRO POR EMPRESA', '2. 各公司财务汇总') !!}</div>
+    <div class="section-title page-break">{!! $bi('2. RESUMO FINANCEIRO POR EMPRESA', '2. 各公司财务汇总') !!}</div>
     <table class="data-table">
-        <thead>
+        <tbody>
             <tr>
-                <th style="width: 24%;">{!! $bi('Empresa', '公司') !!}</th>
+                <th class="center" style="width: 4%;">{!! $bi('Nº', '序号') !!}</th>
+                <th style="width: 22%;">{!! $bi('Empresa', '公司') !!}</th>
                 <th class="center" style="width: 6%;">{!! $bi('Func.', '人数') !!}</th>
-                <th class="num" style="width: 11%;">{!! $bi('Salário Bruto', '应发工资') !!}</th>
-                <th class="num" style="width: 9.5%;">{!! $bi('INSS Trab.', '员工社保') !!}</th>
-                <th class="num" style="width: 9.5%;">{!! $bi('INSS Emp.', '企业社保') !!}</th>
+                <th class="num" style="width: 10.5%;">{!! $bi('Salário Bruto', '应发工资') !!}</th>
+                <th class="num" style="width: 9%;">{!! $bi('INSS Trab.', '员工社保') !!}</th>
+                <th class="num" style="width: 9%;">{!! $bi('INSS Emp.', '企业社保') !!}</th>
                 <th class="num" style="width: 10%;">{!! $bi('Total INSS', '社保合计') !!}</th>
                 <th class="num" style="width: 9.5%;">{!! $bi('IRT Retido', '个税') !!}</th>
                 <th class="num" style="width: 10%;">{!! $bi('Salário Líquido', '实发工资') !!}</th>
-                <th class="num" style="width: 10.5%;">{!! $bi('Custo Emp.', '用工总成本') !!}</th>
+                <th class="num" style="width: 10%;">{!! $bi('Custo Emp.', '用工总成本') !!}</th>
             </tr>
-        </thead>
-        <tbody>
-            @foreach($companies as $c)
+            @foreach($companies as $idx => $c)
                 <tr>
+                    <td class="center">{{ $idx + 1 }}</td>
                     <td><strong>{{ $c['name'] }}</strong> <span style="color:#64748b;">({{ $c['currency'] }})</span></td>
                     <td class="center">{{ $c['employees_count'] }}</td>
                     <td class="num">{{ $fmt($c['total_gross']) }}</td>
@@ -193,7 +221,7 @@
                 </tr>
             @endforeach
             <tr class="totals-row">
-                <td>{!! $bi('TOTAIS GERAIS', '总计') !!}</td>
+                <td colspan="2">{!! $bi('TOTAIS GERAIS', '总计') !!}</td>
                 <td class="center">{{ $totals['employees_count'] }}</td>
                 <td class="num">{{ $fmt($totals['total_gross']) }}</td>
                 <td class="num">{{ $fmt($totals['total_inss_employee']) }}</td>
@@ -207,24 +235,24 @@
     </table>
 
     @if(count($monthlyTimeline) > 1 || ($range['periodicity'] !== 'monthly' && count($periodRows) > 0))
-        <div class="section-title">{!! $bi('3. EVOLUÇÃO MENSAL E DETALHE DE PERÍODOS', '3. 月度趋势及期间明细') !!}</div>
+        <div class="section-title page-break">{!! $bi('3. EVOLUÇÃO MENSAL E DETALHE DE PERÍODOS', '3. 月度趋势及期间明细') !!}</div>
         <table class="data-table">
-            <thead>
+            <tbody>
                 <tr>
-                    <th style="width: 18%;">{!! $bi('Empresa', '公司') !!}</th>
-                    <th style="width: 16%;">{!! $bi('Período', '期间') !!}</th>
-                    <th class="center" style="width: 7%;">{!! $bi('Func.', '人数') !!}</th>
-                    <th class="num" style="width: 12%;">{!! $bi('Bruto', '应发') !!}</th>
-                    <th class="num" style="width: 11%;">{!! $bi('Total INSS', '社保') !!}</th>
-                    <th class="num" style="width: 11%;">{!! $bi('IRT', '个税') !!}</th>
+                    <th class="center" style="width: 4%;">{!! $bi('Nº', '序号') !!}</th>
+                    <th style="width: 17%;">{!! $bi('Empresa', '公司') !!}</th>
+                    <th style="width: 15%;">{!! $bi('Período', '期间') !!}</th>
+                    <th class="center" style="width: 6.5%;">{!! $bi('Func.', '人数') !!}</th>
+                    <th class="num" style="width: 11.5%;">{!! $bi('Bruto', '应发') !!}</th>
+                    <th class="num" style="width: 10.5%;">{!! $bi('Total INSS', '社保') !!}</th>
+                    <th class="num" style="width: 10.5%;">{!! $bi('IRT', '个税') !!}</th>
                     <th class="num" style="width: 12%;">{!! $bi('Líquido', '实发') !!}</th>
                     <th class="center" style="width: 6.5%;">{!! $bi('INSS', '已缴') !!}</th>
                     <th class="center" style="width: 6.5%;">{!! $bi('Resumo', '完成') !!}</th>
                 </tr>
-            </thead>
-            <tbody>
-                @foreach($periodRows as $pr)
+                @foreach($periodRows as $idx => $pr)
                     <tr>
+                        <td class="center">{{ $idx + 1 }}</td>
                         <td>{{ $pr['tenant_name'] }}</td>
                         <td>{{ $pr['period_name'] }}</td>
                         <td class="center">{{ $pr['employees_count'] }}</td>
@@ -232,7 +260,13 @@
                         <td class="num">{{ $fmt($pr['total_inss']) }}</td>
                         <td class="num">{{ $fmt($pr['total_irt']) }}</td>
                         <td class="num">{{ $fmt($pr['total_net']) }}</td>
-                        <td class="center"><span class="badge {{ $pr['inss_paid'] ? 'b-ok' : 'b-no' }}">{{ $pr['inss_paid'] ? 'PAGO' : 'NÃO' }}</span></td>
+                        <td class="center">
+                            @if(! empty($pr['inss_paid_not_needed']))
+                                <span class="badge b-na">0</span>
+                            @else
+                                <span class="badge {{ $pr['inss_paid'] ? 'b-ok' : 'b-no' }}">{{ $pr['inss_paid'] ? 'PAGO' : 'NÃO' }}</span>
+                            @endif
+                        </td>
                         <td class="center"><span class="badge {{ $pr['is_summary_complete'] ? 'b-ok' : 'b-no' }}">{{ $pr['is_summary_complete'] ? 'SIM' : 'NÃO' }}</span></td>
                     </tr>
                 @endforeach
@@ -241,17 +275,17 @@
     @endif
 
     @if(! empty($skippedCompanies))
-        <div class="section-title">{!! $bi('EMPRESAS EXCLUÍDAS DO LOTE DE DOSSIÊS', '未生成完整档案的公司') !!}</div>
+        <div class="section-title page-break">{!! $bi('EMPRESAS EXCLUÍDAS DO LOTE DE DOSSIÊS', '未生成完整档案的公司') !!}</div>
         <table class="data-table">
-            <thead>
-                <tr>
-                    <th style="width: 32%;">{!! $bi('Empresa', '公司') !!}</th>
-                    <th style="width: 68%;">{!! $bi('Motivo', '原因') !!}</th>
-                </tr>
-            </thead>
             <tbody>
-                @foreach($skippedCompanies as $sk)
+                <tr>
+                    <th class="center" style="width: 5%;">{!! $bi('Nº', '序号') !!}</th>
+                    <th style="width: 30%;">{!! $bi('Empresa', '公司') !!}</th>
+                    <th style="width: 65%;">{!! $bi('Motivo', '原因') !!}</th>
+                </tr>
+                @foreach($skippedCompanies as $idx => $sk)
                     <tr>
+                        <td class="center">{{ $idx + 1 }}</td>
                         <td><strong>{{ $sk['tenant_name'] }}</strong></td>
                         <td>{{ $sk['reason'] }}</td>
                     </tr>

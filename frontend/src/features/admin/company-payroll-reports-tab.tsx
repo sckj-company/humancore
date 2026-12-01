@@ -76,7 +76,24 @@ function localizedMonthName(monthNum: number, lang: string): string {
   return m.pt
 }
 
-function BoolBadge({ ok, trueText, falseText }: { ok: boolean; trueText: string; falseText: string }) {
+function BoolBadge({
+  ok,
+  trueText,
+  falseText,
+  notNeeded = false,
+}: {
+  ok: boolean
+  trueText: string
+  falseText: string
+  notNeeded?: boolean
+}) {
+  if (notNeeded) {
+    return (
+      <Badge variant="secondary" className="text-[10px] font-medium">
+        0
+      </Badge>
+    )
+  }
   return (
     <Badge variant={ok ? 'success' : 'destructive'} className="text-[10px] font-medium">
       {ok ? trueText : falseText}
@@ -779,11 +796,11 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
       )
       applySavedEntriesToCache(saved)
       if (options?.showToast) {
-        toast.success(t('companyReports.monthlySavedToast', { defaultValue: 'Dados do relatório mensal guardados.' }))
+        toast.success(t('companyReports.monthlySavedToast', { defaultValue: 'Dados do formulário mensal guardados.' }))
       }
       return true
     } catch (error) {
-      toast.error(getApiErrorMessage(error, t('companyReports.monthlySaveError', { defaultValue: 'Erro ao guardar dados do relatório mensal.' })))
+      toast.error(getApiErrorMessage(error, t('companyReports.monthlySaveError', { defaultValue: 'Erro ao guardar dados do formulário mensal.' })))
       return false
     } finally {
       setSavingMonthly(false)
@@ -849,7 +866,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         await api.downloadFilePost(
           'superadmin/payroll-reports/monthly-companies.pdf',
           payload,
-          `relatorio-mensal-empresas-${year}-${String(month).padStart(2, '0')}.pdf`,
+          `formulario-acompanhamento-empresas-${year}-${String(month).padStart(2, '0')}.pdf`,
         )
       }
 
@@ -865,7 +882,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
       toast.error(
         getApiErrorMessage(
           error,
-          t('companyReports.monthlyReportPdfError', { defaultValue: 'Erro ao gerar relatório mensal de empresas.' }),
+          t('companyReports.monthlyReportPdfError', { defaultValue: 'Erro ao gerar formulário mensal de empresas.' }),
         ),
       )
     } finally {
@@ -993,7 +1010,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         onClick={toggleMonthlyCompaniesMode}
       >
         <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
-        {t('companyReports.monthlyCompaniesBtn', { defaultValue: 'Relatório Mensal Empresas' })}
+        {t('companyReports.monthlyCompaniesBtn', { defaultValue: 'Formulário Mensal Empresas' })}
       </Button>
 
       {isMonthlyMode ? (
@@ -1021,7 +1038,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
             ) : (
               <Printer className="mr-1.5 h-3.5 w-3.5" />
             )}
-            {t('companyReports.printMonthlyCompaniesPdf', { defaultValue: 'Imprimir Relatório Mensal PDF' })}
+            {t('companyReports.printMonthlyCompaniesPdf', { defaultValue: 'Imprimir Formulário Mensal PDF' })}
           </Button>
           <Button
             type="button"
@@ -1034,7 +1051,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
             ) : (
               <Download className="mr-1.5 h-3.5 w-3.5" />
             )}
-            {t('companyReports.downloadMonthlyCompaniesPdf', { defaultValue: 'Baixar Relatório Mensal PDF' })}
+            {t('companyReports.downloadMonthlyCompaniesPdf', { defaultValue: 'Baixar Formulário Mensal PDF' })}
           </Button>
         </>
       ) : (
@@ -1104,7 +1121,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <CardContent className="pt-5">
-                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyTotal', { defaultValue: 'Empresas no Relatório' })}</p>
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyTotal', { defaultValue: 'Empresas no Formulário' })}</p>
                 <p className="mt-1 text-xl font-bold tabular-nums">{monthlyKpis.total}</p>
               </CardContent>
             </Card>
@@ -1336,6 +1353,20 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         </div>
 
         <CardContent className="p-0">
+          {isMonthlyMode && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-primary/5 px-4 py-2 text-xs">
+              <span className="font-semibold text-foreground">
+                {t('companyReports.trackingFormTitle', {
+                  defaultValue: 'Formulário de Acompanhamento das Empresas',
+                })}
+              </span>
+              <span className="text-muted-foreground">
+                {t('companyReports.trackingFormSubtitle', {
+                  defaultValue: 'Preencha Estado, Observação e Situação; o PDF acompanha o idioma selecionado (PT ou Bilíngue).',
+                })}
+              </span>
+            </div>
+          )}
           {overviewQuery.isLoading ? (
             <div className="flex justify-center py-10">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -1358,17 +1389,19 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                         onChange={toggleSelectAllVisible}
                       />
                     </th>
-                    <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
                     {isMonthlyMode ? (
                       <>
-                        <th className="min-w-[180px] px-3 py-2.5 font-medium">{t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })}</th>
+                        <th className="w-12 px-3 py-2.5 text-center font-medium">{t('companyReports.colNumber', { defaultValue: 'Nº' })}</th>
+                        <th className="w-28 px-3 py-2.5 text-center font-medium">{t('companyReports.colDate', { defaultValue: 'Data' })}</th>
+                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
+                        <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })}</th>
                         <th className="w-40 px-3 py-2.5 font-medium">{t('companyReports.colState', { defaultValue: 'Estado' })}</th>
                         <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colObservation', { defaultValue: 'Observação' })}</th>
                         <th className="min-w-[200px] px-3 py-2.5 font-medium">{t('companyReports.colSituation', { defaultValue: 'Situação' })}</th>
-                        <th className="w-28 px-3 py-2.5 text-center font-medium">{t('companyReports.colDate', { defaultValue: 'Data' })}</th>
                       </>
                     ) : (
                       <>
+                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
                         <th className="px-3 py-2.5 text-center font-medium">{t('companyReports.colPeriods', { defaultValue: 'Folhas' })}</th>
                         <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_guide', { defaultValue: 'Guia INSS' })}</th>
                         <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_proof', { defaultValue: 'Comp. INSS' })}</th>
@@ -1383,13 +1416,36 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {visibleCompanies.map((c: CompanyPayrollOverviewItem) => {
+                  {visibleCompanies.map((c: CompanyPayrollOverviewItem, idx: number) => {
                     const isSelected = selectedIdSet.has(c.tenant_id)
                     const companyStatus = getCompanyStatus(c)
                     const monthlyEntry = isMonthlyMode ? getMonthlyEntry(c) : null
+                    const companyCell = (
+                      <td className="px-3 py-2.5 align-top">
+                        <div className="flex items-center gap-2">
+                          <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-medium text-foreground">{c.name}</p>
+                              {companyStatus !== 'active' && (
+                                <Badge
+                                  variant={companyStatus === 'suspended' ? 'warning' : 'secondary'}
+                                  className="px-1.5 py-0 text-[10px]"
+                                >
+                                  {t(`superAdminPage.tenantStatuses.${companyStatus}`, { defaultValue: companyStatus })}
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="font-mono text-[10px] text-muted-foreground">
+                              NIF: {c.tax_id || '—'} · {c.employees_count} func.
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                    )
                     return (
                       <tr key={c.tenant_id} className={isSelected ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/30'}>
-                        <td className="w-10 px-3 py-2.5">
+                        <td className="w-10 px-3 py-2.5 align-top">
                           <input
                             type="checkbox"
                             className="h-4 w-4 cursor-pointer accent-primary"
@@ -1401,32 +1457,18 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                             onChange={() => toggleCompany(c.tenant_id)}
                           />
                         </td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-2">
-                            <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
-                            <div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="font-medium text-foreground">{c.name}</p>
-                                {companyStatus !== 'active' && (
-                                  <Badge
-                                    variant={companyStatus === 'suspended' ? 'warning' : 'secondary'}
-                                    className="px-1.5 py-0 text-[10px]"
-                                  >
-                                    {t(`superAdminPage.tenantStatuses.${companyStatus}`, { defaultValue: companyStatus })}
-                                  </Badge>
-                                )}
-                              </div>
-                              <p className="font-mono text-[10px] text-muted-foreground">
-                                NIF: {c.tax_id || '—'} · {c.employees_count} func.
-                              </p>
-                            </div>
-                          </div>
-                        </td>
                         {isMonthlyMode && monthlyEntry ? (
                           <>
+                            <td className="px-3 py-2.5 text-center align-top font-mono text-xs tabular-nums text-muted-foreground">
+                              {idx + 1}
+                            </td>
+                            <td className="px-3 py-2.5 text-center align-top font-mono text-xs whitespace-nowrap text-muted-foreground">
+                              {currentDateLabel}
+                            </td>
+                            {companyCell}
                             <td className="px-3 py-2.5 align-top">
-                              <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-xs font-medium text-foreground">
-                                {t('companyReports.serviceProvidedValue', { defaultValue: 'Serviço de Recursos Humanos' })}
+                              <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-xs font-medium whitespace-nowrap text-foreground">
+                                {t('companyReports.serviceProvidedValue', { defaultValue: 'Serviço de Recursos Humanos - Mensal' })}
                               </span>
                             </td>
                             <td className="px-3 py-2.5 align-top">
@@ -1487,12 +1529,10 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                                 }}
                               />
                             </td>
-                            <td className="px-3 py-2.5 text-center align-top font-mono text-xs whitespace-nowrap text-muted-foreground">
-                              {currentDateLabel}
-                            </td>
                           </>
                         ) : (
                           <>
+                            {companyCell}
                             <td className="px-3 py-2.5 text-center tabular-nums">{c.periods_count}</td>
                             {!c.has_approved_payroll ? (
                               <td colSpan={6} className="px-3 py-2.5 text-center text-muted-foreground">
@@ -1501,19 +1541,44 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                             ) : (
                               <>
                                 <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge ok={c.compliance.inss_guide_sent} trueText="Sim" falseText="Não" />
+                                  <BoolBadge
+                                    ok={c.compliance.inss_guide_sent}
+                                    notNeeded={c.compliance.inss_guide_not_needed}
+                                    trueText="Sim"
+                                    falseText="Não"
+                                  />
                                 </td>
                                 <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge ok={c.compliance.inss_payment_proof_sent} trueText="Sim" falseText="Não" />
+                                  <BoolBadge
+                                    ok={c.compliance.inss_payment_proof_sent}
+                                    notNeeded={c.compliance.inss_payment_proof_sent_not_needed}
+                                    trueText="Sim"
+                                    falseText="Não"
+                                  />
                                 </td>
                                 <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge ok={c.compliance.inss_paid} trueText="Pago" falseText="Não" />
+                                  <BoolBadge
+                                    ok={c.compliance.inss_paid}
+                                    notNeeded={c.compliance.inss_paid_not_needed}
+                                    trueText="Pago"
+                                    falseText="Não"
+                                  />
                                 </td>
                                 <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge ok={c.compliance.payslips_summary_sent} trueText="Sim" falseText="Não" />
+                                  <BoolBadge
+                                    ok={c.compliance.payslips_summary_sent}
+                                    notNeeded={c.compliance.payslips_summary_not_needed}
+                                    trueText="Sim"
+                                    falseText="Não"
+                                  />
                                 </td>
                                 <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge ok={c.compliance.payroll_sheet_sent} trueText="Sim" falseText="Não" />
+                                  <BoolBadge
+                                    ok={c.compliance.payroll_sheet_sent}
+                                    notNeeded={c.compliance.payroll_sheet_not_needed}
+                                    trueText="Sim"
+                                    falseText="Não"
+                                  />
                                 </td>
                                 <td className="px-3 py-2.5 text-center">
                                   <BoolBadge ok={c.compliance.is_summary_complete} trueText="Concluído" falseText="Pendente" />
@@ -1576,7 +1641,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                   })}
                   {visibleCompanies.length === 0 && (
                     <tr>
-                      <td colSpan={isMonthlyMode ? 7 : 11} className="px-3 py-8 text-center text-muted-foreground">
+                      <td colSpan={isMonthlyMode ? 8 : 11} className="px-3 py-8 text-center text-muted-foreground">
                         {t('superAdminPage.noCompaniesFound', { defaultValue: 'Nenhuma empresa encontrada.' })}
                       </td>
                     </tr>

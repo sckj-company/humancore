@@ -54,6 +54,9 @@ class PayrollPeriodReportController extends BaseController
             'is_sent' => ['sometimes', 'boolean'],
             'included_items' => ['sometimes', 'array'],
             'included_items.*' => ['string', Rule::in(PayrollPeriodReportDocument::TYPES)],
+            'not_needed_flags' => ['sometimes', 'array'],
+            'not_needed_flags.*.sent' => ['sometimes', 'boolean'],
+            'not_needed_flags.*.paid' => ['sometimes', 'boolean'],
         ]);
 
         $this->reportService->upsertReport($period, $validated, $request->user());
@@ -69,16 +72,21 @@ class PayrollPeriodReportController extends BaseController
         $this->reportService->assertReportable($period);
         $this->authorize('manageReport', $period);
 
-        $this->normalizeBooleanInputs($request, ['is_paid', 'is_sent', 'is_summary_complete']);
+        $this->normalizeBooleanInputs($request, ['is_paid', 'is_sent', 'is_summary_complete', 'sent_not_needed', 'paid_not_needed']);
 
         $validated = $request->validate([
             'document_type' => ['required', 'string', Rule::in(PayrollPeriodReportDocument::TYPES)],
             'title' => ['required', 'string', 'max:200'],
             'is_paid' => ['required', 'boolean'],
             'is_sent' => ['required', 'boolean'],
+            'sent_not_needed' => ['sometimes', 'boolean'],
+            'paid_not_needed' => ['sometimes', 'boolean'],
             'is_summary_complete' => ['sometimes', 'boolean'],
             'included_items' => ['sometimes', 'array'],
             'included_items.*' => ['string', Rule::in(PayrollPeriodReportDocument::TYPES)],
+            'not_needed_flags' => ['sometimes', 'array'],
+            'not_needed_flags.*.sent' => ['sometimes', 'boolean'],
+            'not_needed_flags.*.paid' => ['sometimes', 'boolean'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
@@ -146,13 +154,15 @@ class PayrollPeriodReportController extends BaseController
         $this->authorize('manageReport', $period);
         $this->assertDocumentBelongsToPeriod($period, $document);
 
-        $this->normalizeBooleanInputs($request, ['is_paid', 'is_sent']);
+        $this->normalizeBooleanInputs($request, ['is_paid', 'is_sent', 'sent_not_needed', 'paid_not_needed']);
 
         $validated = $request->validate([
             'document_type' => ['sometimes', 'string', Rule::in(PayrollPeriodReportDocument::TYPES)],
             'title' => ['sometimes', 'string', 'max:200'],
             'is_paid' => ['sometimes', 'boolean'],
             'is_sent' => ['sometimes', 'boolean'],
+            'sent_not_needed' => ['sometimes', 'boolean'],
+            'paid_not_needed' => ['sometimes', 'boolean'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 

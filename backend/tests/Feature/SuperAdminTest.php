@@ -12,6 +12,7 @@ use App\Services\Tenant\TenantManager;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\SettingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -1070,5 +1071,241 @@ class SuperAdminTest extends TestCase
         )->pluck('id')->all();
 
         $this->assertSame([$inactiveTenant->id, $suspendedTenant->id], $inactiveOrSuspendedIds);
+    }
+
+    public function test_super_admin_can_set_update_filter_and_export_tenants_with_work_start_date_and_activity_duration(): void
+    {
+        $superAdmin = User::factory()->create(['name' => 'Gestor Plataforma', 'is_active' => true]);
+        $superAdmin->assignRole('super-admin');
+
+        $startDateOlder = now()->subMonths(14)->subDays(5)->format('Y-m-d');
+        $startDateUpdated = now()->subDays(45)->format('Y-m-d');
+        $startDateInactive = now()->subDays(10)->format('Y-m-d');
+
+        // 1. Create tenant with work_start_date
+        $createRes = $this->actingAs($superAdmin, 'sanctum')
+            ->postJson('/api/v1/superadmin/tenants', [
+                'name' => 'Empresa Nova Início',
+                'slug' => 'empresa-nova-inicio',
+                'status' => 'active',
+                'work_start_date' => $startDateOlder,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.work_start_date', $startDateOlder);
+
+        $createdTenantId = (int) $createRes->json('data.id');
+        $this->assertDatabaseHas('tenants', [
+            'id' => $createdTenantId,
+            'work_start_date' => $startDateOlder.' 00:00:00',
+        ]);
+
+        // 2. Existing tenant updated with work_start_date
+        $existingActive = Tenant::factory()->create([
+            'name' => 'Empresa Existente Atualizada',
+            'status' => 'active',
+            'work_start_date' => null,
+        ]);
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->putJson("/api/v1/superadmin/tenants/{$existingActive->id}", [
+                'work_start_date' => $startDateUpdated,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.work_start_date', $startDateUpdated);
+
+        $this->assertSame($startDateUpdated, $existingActive->fresh()->work_start_date?->format('Y-m-d'));
+
+        // Inactive tenant inside recent period
+        $inactiveTenant = Tenant::factory()->create([
+            'name' => 'Empresa Inativa Período',
+            'status' => 'inactive',
+            'work_start_date' => $startDateInactive,
+        ]);
+
+        // 3. Period + status filtering via GET /api/v1/superadmin/tenants
+        $periodStart = now()->subDays(60)->format('Y-m-d');
+        $periodEnd = now()->format('Y-m-d');
+
+        $filteredActiveIds = collect(
+            $this->actingAs($superAdmin, 'sanctum')
+                ->getJson("/api/v1/superadmin/tenants?status=active&start_date={$periodStart}&end_date={$periodEnd}")
+                ->assertOk()
+                ->json('data.data')
+        )->pluck('id')->all();
+
+        $this->assertSame([$existingActive->id], $filteredActiveIds);
+
+        $filteredInactiveIds = collect(
+            $this->actingAs($superAdmin, 'sanctum')
+                ->getJson("/api/v1/superadmin/tenants?status=inactive_or_suspended&start_date={$periodStart}&end_date={$periodEnd}")
+                ->assertOk()
+                ->json('data.data')
+        )->pluck('id')->all();
+
+        $this->assertSame([$inactiveTenant->id], $filteredInactiveIds);
+
+        // 4. Export selected companies to PDF
+        $pdfRes = $this->actingAs($superAdmin, 'sanctum')
+            ->postJson('/api/v1/superadmin/tenants/export.pdf', [
+                'tenant_ids' => [$createdTenantId, $existingActive->id],
+                'status' => 'active',
+                'start_date' => now()->subYears(2)->format('Y-m-d'),
+                'end_date' => $periodEnd,
+                'lang' => 'bilingual',
+                'disposition' => 'inline',
+            ]);
+
+        $pdfRes->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdfRes->getContent());
+
+        // 5. Limited super-admin cannot export inaccessible tenant via tenant_ids
+        $limitedRole = Role::firstOrCreate(['name' => 'super-admin-limited', 'guard_name' => 'web']);
+        $limitedAdmin = User::factory()->create(['is_active' => true]);
+        $limitedAdmin->assignRole($limitedRole);
+        $limitedAdmin->givePermissionTo('view_any_tenant');
+        $limitedAdmin->tenantAccesses()->create([
+            'tenant_id' => $existingActive->id,
+            'role_name' => 'admin',
+            'permissions' => ['view_any_employee'],
+            'department_ids' => [],
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($limitedAdmin, 'sanctum')
+            ->postJson('/api/v1/superadmin/tenants/export.pdf', [
+                'tenant_ids' => [$createdTenantId],
+            ])
+            ->assertForbidden();
+
+        // 6. Rendered Blade view shows work_start_date and calculated activity duration
+        $createdModel = Tenant::query()->findOrFail($createdTenantId);
+        $expectedFormattedStart = $createdModel->work_start_date?->format('d/m/Y');
+        $diff = $createdModel->work_start_date?->copy()->startOfDay()->diff(now()->startOfDay());
+
+        $html = view('pdf.tenants-list', [
+            'rows' => [
+                [
+                    'id' => $createdModel->id,
+                    'name' => $createdModel->name,
+                    'slug' => $createdModel->slug,
+                    'tax_id' => $createdModel->tax_id,
+                    'legal_entity_type' => $createdModel->legal_entity_type,
+                    'location' => 'Luanda',
+                    'status' => 'active',
+                    'employees_count' => 3,
+                    'departments_count' => 1,
+                    'users_count' => 2,
+                    'work_start_date' => $expectedFormattedStart,
+                    'activity_duration_pt' => "{$diff->y} ano, {$diff->m} meses e {$diff->d} dias",
+                    'activity_duration_zh' => "{$diff->y}年{$diff->m}个月{$diff->d}天",
+                ],
+            ],
+            'counts' => ['total' => 1, 'active' => 1, 'inactive_or_suspended' => 0, 'total_employees' => 3],
+            'statusLabelPt' => 'Ativas',
+            'statusLabelZh' => '启用',
+            'periodLabelPt' => 'Todo o período',
+            'periodLabelZh' => '全部期间',
+            'scopeLabelPt' => '1 empresa(s) selecionada(s)',
+            'scopeLabelZh' => '已选 1 家企业',
+            'operatorName' => 'Gestor Plataforma',
+            'lang' => 'bilingual',
+            'isBilingual' => true,
+        ])->render();
+
+        $this->assertStringContainsString('LISTA DE EMPRESAS', $html);
+        $this->assertStringNotContainsString('<thead>', $html);
+        $this->assertStringNotContainsString('table-header-group', $html);
+        $this->assertStringContainsString('Início de Trabalho', $html);
+        $this->assertStringContainsString('Tempo de Actividade', $html);
+        $this->assertStringContainsString((string) $expectedFormattedStart, $html);
+        $this->assertStringContainsString('ano', $html);
+        $this->assertStringContainsString('Empresa Nova Início', $html);
+    }
+
+    public function test_super_admin_can_create_companies_without_slug_and_manage_encrypted_inss_portal_credentials(): void
+    {
+        $superAdmin = User::factory()->create(['is_active' => true]);
+        $superAdmin->assignRole('super-admin');
+
+        // 1. Two companies created with the same name and no slug get distinct unique auto-generated slugs
+        $firstRes = $this->actingAs($superAdmin, 'sanctum')
+            ->postJson('/api/v1/superadmin/tenants', [
+                'name' => 'Empresa Sem Slug',
+                'status' => 'active',
+                'inss_portal_number' => 'INSS-PORTAL-001',
+                'inss_portal_password' => 'SegredoINSS#2026',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.slug', 'empresa-sem-slug')
+            ->assertJsonPath('data.inss_portal_number', 'INSS-PORTAL-001')
+            ->assertJsonPath('data.inss_portal_password', 'SegredoINSS#2026');
+
+        $firstId = (int) $firstRes->json('data.id');
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->postJson('/api/v1/superadmin/tenants', [
+                'name' => 'Empresa Sem Slug',
+                'status' => 'active',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.slug', 'empresa-sem-slug-2');
+
+        // 2. Raw password stored in DB is encrypted (never plaintext)
+        $rawPassword = DB::table('tenants')->where('id', $firstId)->value('inss_portal_password');
+        $this->assertNotNull($rawPassword);
+        $this->assertNotSame('SegredoINSS#2026', $rawPassword);
+
+        // 3. Super-admin show & update endpoints return decrypted INSS portal credentials
+        $this->actingAs($superAdmin, 'sanctum')
+            ->getJson("/api/v1/superadmin/tenants/{$firstId}")
+            ->assertOk()
+            ->assertJsonPath('data.inss_portal_number', 'INSS-PORTAL-001')
+            ->assertJsonPath('data.inss_portal_password', 'SegredoINSS#2026');
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->putJson("/api/v1/superadmin/tenants/{$firstId}", [
+                'inss_portal_number' => 'INSS-PORTAL-002',
+                'inss_portal_password' => 'NovaSenha#2026',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.inss_portal_number', 'INSS-PORTAL-002')
+            ->assertJsonPath('data.inss_portal_password', 'NovaSenha#2026');
+
+        // 4. Regular tenant employee cannot see inss_portal_password via /api/v1/company
+        $firstTenant = Tenant::query()->findOrFail($firstId);
+        $employeeUser = User::factory()->create([
+            'tenant_id' => $firstId,
+            'is_active' => true,
+        ]);
+        $employeeUser->assignRole('employee');
+        app(TenantManager::class)->set($firstTenant);
+
+        $companyRes = $this->actingAs($employeeUser, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => (string) $firstId])
+            ->getJson('/api/v1/company')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertArrayNotHasKey('inss_portal_password', $companyRes);
+    }
+
+    public function test_no_pdf_blade_template_repeats_table_headers(): void
+    {
+        $pdfDir = resource_path('views/pdf');
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($pdfDir));
+        $checkedCount = 0;
+
+        foreach ($iterator as $file) {
+            if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.blade.php')) {
+                continue;
+            }
+            $checkedCount++;
+            $contents = file_get_contents($file->getPathname());
+            $this->assertIsString($contents);
+            $this->assertDoesNotMatchRegularExpression('/<thead\b/i', $contents, "Found <thead> in {$file->getFilename()}");
+            $this->assertStringNotContainsString('table-header-group', $contents, "Found table-header-group in {$file->getFilename()}");
+        }
+
+        $this->assertGreaterThan(0, $checkedCount);
     }
 }
