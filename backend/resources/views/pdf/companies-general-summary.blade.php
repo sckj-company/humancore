@@ -82,7 +82,7 @@
     <table class="header">
         <tr>
             <td style="width: 55%;">
-                <div class="brand">HumanCore HRMS — {!! $bi('Gestão Global & Conformidade Salarial', '平台薪酬与合规总览') !!}</div>
+                <div class="brand">SCKJ - RH — {!! $bi('Gestão Global & Conformidade Salarial', '平台薪酬与合规总览') !!}</div>
                 <div class="meta">{!! $bi('Âmbito', '范围') !!}: <strong>{{ $scopeLabel }}</strong></div>
                 <div class="meta">{!! $bi('Periodicidade', '周期类型') !!}: {{ $perPt }}@if($isBilingual) / {{ $perZh }}@endif · {{ $range['label'] }} ({{ \Carbon\Carbon::parse($range['start_date'])->format('d/m/Y') }} – {{ \Carbon\Carbon::parse($range['end_date'])->format('d/m/Y') }})</div>
             </td>

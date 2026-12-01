@@ -283,7 +283,7 @@
     </table>
 
     <div class="footer">
-        {!! $bilingualLabel('Documento gerado eletronicamente pelo HRMS', '本工资表由 HRMS 系统生成') !!}
+        {!! $bilingualLabel('Documento gerado eletronicamente pelo SCKJ - RH', '本工资表由 SCKJ - RH 系统生成') !!}
         {{ now()->format('d/m/Y H:i') }} | Operador: {{ $resolvedOperator }}
         @if($processedByName && $processedByName !== $resolvedOperator)
             | Processado por: {{ $processedByName }}

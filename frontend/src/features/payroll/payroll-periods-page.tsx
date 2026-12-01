@@ -20,6 +20,7 @@ import {
   Clock,
   Save,
   FileCheck2,
+  FileUp,
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -39,7 +40,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
@@ -117,9 +117,19 @@ export function PayrollPeriodsPage() {
   const user = useAuthStore((s) => s.user)
   const currencyFormatter = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 })
   const [createOpen, setCreateOpen] = useState(false)
+  const [createHistoricalDefault, setCreateHistoricalDefault] = useState(false)
   const [reopenId, setReopenId] = useState<number | null>(null)
   const [processId, setProcessId] = useState<number | null>(null)
   const [reportPeriod, setReportPeriod] = useState<PayrollPeriod | null>(null)
+  const canManageReports =
+    hasPermission(user, 'process_payroll') ||
+    hasPermission(user, 'approve_payroll') ||
+    hasPermission(user, 'close_payroll')
+  const canCreatePeriod =
+    hasPermission(user, 'create_payroll') ||
+    (user?.roles?.includes('admin') ?? false) ||
+    (user?.roles?.includes('hr-manager') ?? false)
+  const canCreateHistorical = canCreatePeriod && canManageReports
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [periodTypeFilter, setPeriodTypeFilter] = useState('all')
@@ -212,18 +222,69 @@ export function PayrollPeriodsPage() {
     onError: (e) => toast.error(getApiErrorMessage(e, 'Não foi possível eliminar o período salarial.')),
   })
 
+  const markHistoricalMutation = useMutation({
+    mutationFn: (id: number) => api.post<PayrollPeriod>(`payroll/periods/${id}/mark-historical`, { status: 'paid' }),
+    onSuccess: (updatedPeriod) => {
+      toast.success(
+        t('payroll.periodsPage.markedHistoricalSuccess', {
+          defaultValue: 'Período marcado como folha histórica. Já pode anexar os relatórios.',
+        }),
+      )
+      invalidate()
+      setReportPeriod(updatedPeriod)
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('common.error'))),
+  })
+
   return (
     <div className="space-y-6">
       <PageHeader
         title={t('payroll.title')}
         description={`${data?.meta?.total ?? 0} ${t('common.periods').toLowerCase()}`}
         actions={
-          <CreatePeriodDialog
-            open={createOpen}
-            onOpenChange={setCreateOpen}
-            onDone={() => invalidate()}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreateHistorical && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setCreateHistoricalDefault(true)
+                  setCreateOpen(true)
+                }}
+              >
+                <FileUp className="mr-2 h-4 w-4" />
+                {t('payroll.periodsPage.historicalReportButton', { defaultValue: 'Enviar Relatório Histórico' })}
+              </Button>
+            )}
+            {canCreatePeriod && (
+              <Button
+                type="button"
+                onClick={() => {
+                  setCreateHistoricalDefault(false)
+                  setCreateOpen(true)
+                }}
+              >
+                <Plus className="mr-2 h-4 w-4" /> {t('payroll.newPeriod')}
+              </Button>
+            )}
+          </div>
         }
+      />
+
+      <CreatePeriodDialog
+        open={createOpen}
+        onOpenChange={(next) => {
+          setCreateOpen(next)
+          if (!next) setCreateHistoricalDefault(false)
+        }}
+        initialHistorical={createHistoricalDefault}
+        canCreateHistorical={canCreateHistorical}
+        onDone={(created, isHistorical) => {
+          invalidate()
+          if (isHistorical && created) {
+            setReportPeriod(created)
+          }
+        }}
       />
 
       <Card>
@@ -299,7 +360,7 @@ export function PayrollPeriodsPage() {
             <Label className="text-xs">{t('payroll.periodsPage.year', { defaultValue: 'Ano' })}</Label>
             <Input
               type="number"
-              min={2020}
+              min={2000}
               max={2100}
               placeholder="2026"
               value={yearFilter}
@@ -350,7 +411,14 @@ export function PayrollPeriodsPage() {
                     const docsCount = p.report?.documents_count ?? 0
                     return (
                     <tr key={p.id} className="transition-colors hover:bg-muted/30">
-                      <td className="px-6 py-3 font-medium">{p.name}</td>
+                      <td className="px-6 py-3 font-medium">
+                        <span>{p.name}</span>
+                        {(p.is_external || p.totals_snapshot?.is_external) && (
+                          <Badge variant="outline" className="ml-2 text-[10px]">
+                            {t('payroll.periodsPage.historicalBadge', { defaultValue: 'Histórica' })}
+                          </Badge>
+                        )}
+                      </td>
                       <td className="px-6 py-3 text-muted-foreground">{t(`payroll.periodTypes.${p.period_type}`)}</td>
                       <td className="px-6 py-3 text-muted-foreground">
                         {formatDate(p.period_start, i18n.language)} – {formatDate(p.period_end, i18n.language)}
@@ -475,6 +543,32 @@ export function PayrollPeriodsPage() {
                               <FileCheck2 className="h-4 w-4 text-primary" />
                             </Button>
                           )}
+                          {(p.status === 'open' || p.status === 'failed') &&
+                            (p.employee_count ?? 0) === 0 &&
+                            canManageReports && (
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                title={t('payroll.periodsPage.markHistoricalAction', {
+                                  defaultValue: 'Enviar relatórios sem processar (folha histórica)',
+                                })}
+                                disabled={markHistoricalMutation.isPending}
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      t('payroll.periodsPage.markHistoricalConfirm', {
+                                        name: p.name,
+                                        defaultValue: `Converter o período "${p.name}" em folha histórica (sem processamento no sistema) para enviar os relatórios já prontos?`,
+                                      }),
+                                    )
+                                  ) {
+                                    markHistoricalMutation.mutate(p.id)
+                                  }
+                                }}
+                              >
+                                <FileUp className="h-4 w-4 text-primary" />
+                              </Button>
+                            )}
                           <Button variant="ghost" size="icon-sm" asChild title={t('payroll.periodsPage.viewDetails')}>
                             <Link to={`/payroll/${p.id}`}>
                               <Eye className="h-4 w-4" />
@@ -659,11 +753,41 @@ function getInitialPeriodDefaults() {
 function CreatePeriodDialog({
   open,
   onOpenChange,
+  initialHistorical,
+  canCreateHistorical,
   onDone,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
-  onDone: () => void
+  initialHistorical: boolean
+  canCreateHistorical: boolean
+  onDone: (created: PayrollPeriod, isHistorical: boolean) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {open && (
+        <CreatePeriodDialogBody
+          key={initialHistorical ? 'historical' : 'normal'}
+          initialHistorical={initialHistorical && canCreateHistorical}
+          canCreateHistorical={canCreateHistorical}
+          onClose={() => onOpenChange(false)}
+          onDone={onDone}
+        />
+      )}
+    </Dialog>
+  )
+}
+
+function CreatePeriodDialogBody({
+  initialHistorical,
+  canCreateHistorical,
+  onClose,
+  onDone,
+}: {
+  initialHistorical: boolean
+  canCreateHistorical: boolean
+  onClose: () => void
+  onDone: (created: PayrollPeriod, isHistorical: boolean) => void
 }) {
   const { t, i18n } = useTranslation()
 
@@ -675,23 +799,14 @@ function CreatePeriodDialog({
   const [customEnd, setCustomEnd] = useState(() => getInitialPeriodDefaults().monthEnd)
   const [rangeStart, setRangeStart] = useState(() => getInitialPeriodDefaults().todayYmd)
   const [rangeEnd, setRangeEnd] = useState(() => addDaysYmd(getInitialPeriodDefaults().todayYmd, 14))
+  const [isExternal, setIsExternal] = useState(initialHistorical)
+  const [historicalStatus, setHistoricalStatus] = useState<'paid' | 'closed'>('paid')
+  const [histEmployees, setHistEmployees] = useState('')
+  const [histGross, setHistGross] = useState('')
+  const [histNet, setHistNet] = useState('')
+  const [histInss, setHistInss] = useState('')
+  const [histIrt, setHistIrt] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      const fresh = getInitialPeriodDefaults()
-      setPeriodType('monthly')
-      setMonth(fresh.monthStr)
-      setQuarter(fresh.quarterStr)
-      setYearText(fresh.yearStr)
-      setCustomStart(fresh.monthStart)
-      setCustomEnd(fresh.monthEnd)
-      setRangeStart(fresh.todayYmd)
-      setRangeEnd(addDaysYmd(fresh.todayYmd, 14))
-      setValidationError(null)
-    }
-    onOpenChange(nextOpen)
-  }
 
   const parsedYear = /^\d{4}$/.test(yearText.trim()) ? Number(yearText.trim()) : NaN
   const isYearValid = Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100
@@ -774,14 +889,43 @@ function CreatePeriodDialog({
       period_start: string
       period_end: string
       year?: number
-    }) => api.post('payroll/periods', payload),
-    onSuccess: () => {
+      is_external?: boolean
+      status?: 'paid' | 'closed'
+      employees_count?: number
+      total_gross?: number
+      total_net?: number
+      total_inss?: number
+      total_irt?: number
+    }) => api.post<PayrollPeriod>('payroll/periods', payload),
+    onSuccess: (created) => {
       toast.success(t('payroll.periodsPage.createdSuccess', { defaultValue: 'Período criado com sucesso' }))
-      onOpenChange(false)
-      onDone()
+      onClose()
+      onDone(created, isExternal)
     },
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao criar período')),
   })
+
+  const buildSubmissionExtras = () => {
+    if (!isExternal) return {}
+    const extras: {
+      is_external: boolean
+      status: 'paid' | 'closed'
+      employees_count?: number
+      total_gross?: number
+      total_net?: number
+      total_inss?: number
+      total_irt?: number
+    } = {
+      is_external: true,
+      status: historicalStatus,
+    }
+    if (histEmployees.trim() !== '') extras.employees_count = Math.max(0, Math.floor(Number(histEmployees)))
+    if (histGross.trim() !== '') extras.total_gross = Math.max(0, Number(histGross))
+    if (histNet.trim() !== '') extras.total_net = Math.max(0, Number(histNet))
+    if (histInss.trim() !== '') extras.total_inss = Math.max(0, Number(histInss))
+    if (histIrt.trim() !== '') extras.total_irt = Math.max(0, Number(histIrt))
+    return extras
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -795,7 +939,7 @@ function CreatePeriodDialog({
       const mNum = Number(month)
       const period_start = formatYmd(parsedYear, mNum, 1)
       const period_end = formatYmd(parsedYear, mNum, daysInMonth(parsedYear, mNum))
-      mutation.mutate({ period_type: 'monthly', period_start, period_end })
+      mutation.mutate({ period_type: 'monthly', period_start, period_end, ...buildSubmissionExtras() })
       return
     }
 
@@ -809,6 +953,7 @@ function CreatePeriodDialog({
         period_start: quarterlyStart,
         period_end: quarterlyEnd,
         year: parsedYear,
+        ...buildSubmissionExtras(),
       })
       return
     }
@@ -841,6 +986,7 @@ function CreatePeriodDialog({
         period_start: customStart,
         period_end: customEnd,
         year: parsedYear,
+        ...buildSubmissionExtras(),
       })
       return
     }
@@ -874,6 +1020,7 @@ function CreatePeriodDialog({
       period_start: rangeStart,
       period_end: rangeEnd,
       year: parsedYear,
+      ...buildSubmissionExtras(),
     })
   }
 
@@ -892,13 +1039,7 @@ function CreatePeriodDialog({
   const activeCalendarYear = isYearValid ? parsedYear : Number(getInitialPeriodDefaults().yearStr)
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button>
-          <Plus className="mr-2 h-4 w-4" /> {t('payroll.newPeriod')}
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[580px]">
+    <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-[580px]">
         <div className="border-b border-border/70 bg-gradient-to-br from-primary/10 via-primary/5 to-background px-6 py-5">
           <DialogHeader className="gap-1.5 text-left">
             <div className="flex items-center gap-3">
@@ -1157,6 +1298,121 @@ function CreatePeriodDialog({
               </div>
             )}
 
+            {canCreateHistorical && (
+              <div className="space-y-3 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                    checked={isExternal}
+                    onChange={(e) => setIsExternal(e.target.checked)}
+                  />
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-semibold text-foreground">
+                      {t('payroll.periodsPage.historicalToggleTitle', {
+                        defaultValue: 'Folha já processada (enviar relatórios sem processar)',
+                      })}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {t('payroll.periodsPage.historicalToggleHint', {
+                        defaultValue:
+                          'Regista períodos de meses/anos passados prontos para anexar documentos (Folha, Recibos, INSS, IRT) sem executar o cálculo salarial.',
+                      })}
+                    </p>
+                  </div>
+                </label>
+
+                {isExternal && (
+                  <div className="space-y-3 border-t border-border/60 pt-3">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <Label className="text-xs">
+                          {t('payroll.periodsPage.historicalStatusLabel', { defaultValue: 'Estado inicial' })}
+                        </Label>
+                        <select
+                          className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                          value={historicalStatus}
+                          onChange={(e) => setHistoricalStatus(e.target.value as 'paid' | 'closed')}
+                        >
+                          <option value="paid">{t('payroll.periodStatuses.paid', { defaultValue: 'Pago' })}</option>
+                          <option value="closed">{t('payroll.periodStatuses.closed', { defaultValue: 'Fechado' })}</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">
+                          {t('payroll.periodsPage.historicalEmployeesCount', { defaultValue: 'Nº de funcionários' })}
+                        </Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          className="h-9 bg-background text-xs font-mono"
+                          placeholder="0"
+                          value={histEmployees}
+                          onChange={(e) => setHistEmployees(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-muted-foreground">
+                        {t('payroll.periodsPage.historicalTotalsHeading', { defaultValue: 'Totais da folha (opcional)' })}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <div className="space-y-1">
+                          <Label className="text-[11px]">{t('payroll.periodsPage.grossTotal', { defaultValue: 'Total Bruto' })}</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            className="h-8 bg-background text-xs font-mono"
+                            placeholder="0.00"
+                            value={histGross}
+                            onChange={(e) => setHistGross(e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px]">{t('payroll.periodsPage.netTotal', { defaultValue: 'Total Líquido' })}</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            className="h-8 bg-background text-xs font-mono"
+                            placeholder="0.00"
+                            value={histNet}
+                            onChange={(e) => setHistNet(e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px]">{t('payroll.periodsPage.historicalTotalInss', { defaultValue: 'Total INSS' })}</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            className="h-8 bg-background text-xs font-mono"
+                            placeholder="0.00"
+                            value={histInss}
+                            onChange={(e) => setHistInss(e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px]">{t('payroll.periodsPage.historicalTotalIrt', { defaultValue: 'Total IRT' })}</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            className="h-8 bg-background text-xs font-mono"
+                            placeholder="0.00"
+                            value={histIrt}
+                            onChange={(e) => setHistIrt(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {validationError && (
               <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
                 {validationError}
@@ -1165,23 +1421,22 @@ function CreatePeriodDialog({
           </div>
 
           <DialogFooter className="border-t border-border/60 bg-muted/20 px-6 py-4">
-            {periodType !== 'monthly' && (
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                {t('payroll.periodsPage.cancel')}
-              </Button>
-            )}
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t('payroll.periodsPage.cancel')}
+            </Button>
             <Button type="submit" disabled={mutation.isPending} className="min-w-28">
               {mutation.isPending ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
                 <Save className="mr-2 h-4 w-4" />
               )}
-              {t('payroll.periodsPage.save', { defaultValue: 'Salvar' })}
+              {isExternal
+                ? t('payroll.periodsPage.createAndUploadReports', { defaultValue: 'Criar e Enviar Relatórios' })
+                : t('payroll.periodsPage.save', { defaultValue: 'Salvar' })}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
-    </Dialog>
   )
 }
 

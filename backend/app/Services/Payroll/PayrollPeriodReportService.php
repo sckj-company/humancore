@@ -37,6 +37,9 @@ class PayrollPeriodReportService
         $report = $period->report()
             ->with(['documents.uploadedBy:id,name', 'updatedBy:id,name'])
             ->first();
+        $recordsCount = $period->records()->count();
+        $isExternal = $period->isExternalHistorical();
+        $includedItems = $this->normalizeIncludedItems($period->totals_snapshot['complete_report_items'] ?? []);
 
         if (! $report) {
             return [
@@ -44,6 +47,9 @@ class PayrollPeriodReportService
                 'tenant_id' => $period->tenant_id,
                 'payroll_period_id' => $period->id,
                 'is_reportable' => $period->isReportable(),
+                'is_external' => $isExternal,
+                'records_count' => $recordsCount,
+                'included_items' => $includedItems,
                 'title' => null,
                 'notes' => null,
                 'inss_guide_sent' => false,
@@ -77,6 +83,9 @@ class PayrollPeriodReportService
             'tenant_id' => $report->tenant_id,
             'payroll_period_id' => $report->payroll_period_id,
             'is_reportable' => $period->isReportable(),
+            'is_external' => $isExternal,
+            'records_count' => $recordsCount,
+            'included_items' => $includedItems,
             'title' => $report->title,
             'notes' => $report->notes,
             'inss_guide_sent' => (bool) $report->inss_guide_sent,
@@ -127,6 +136,10 @@ class PayrollPeriodReportService
         $this->assertReportable($period);
 
         return DB::transaction(function () use ($period, $data, $actor): PayrollPeriodReport {
+            if (array_key_exists('included_items', $data)) {
+                $this->persistIncludedItems($period, $data['included_items']);
+            }
+
             $report = PayrollPeriodReport::query()->firstOrNew([
                 'payroll_period_id' => $period->id,
             ]);
@@ -134,8 +147,8 @@ class PayrollPeriodReportService
 
             $isComplete = (bool) $data['is_summary_complete'];
             $report->fill([
-                'title' => $data['title'] ?? $report->title,
-                'notes' => $data['notes'] ?? $report->notes,
+                'title' => array_key_exists('title', $data) ? $data['title'] : $report->title,
+                'notes' => array_key_exists('notes', $data) ? $data['notes'] : $report->notes,
                 'inss_guide_sent' => (bool) $data['inss_guide_sent'],
                 'inss_payment_proof_sent' => (bool) $data['inss_payment_proof_sent'],
                 'inss_paid' => (bool) $data['inss_paid'],
@@ -152,6 +165,14 @@ class PayrollPeriodReportService
             $this->syncDocumentTypeFlags($report, 'inss_payment_proof', (bool) $data['inss_payment_proof_sent'], (bool) $data['inss_paid']);
             $this->syncDocumentTypeFlags($report, 'payslips_summary_pdf', (bool) $data['payslips_summary_sent'], null);
             $this->syncDocumentTypeFlags($report, 'payroll_sheet', (bool) $data['payroll_sheet_sent'], null);
+
+            $completeIsSent = array_key_exists('is_sent', $data)
+                ? (bool) $data['is_sent']
+                : ((bool) $data['inss_guide_sent']
+                    || (bool) $data['inss_payment_proof_sent']
+                    || (bool) $data['payslips_summary_sent']
+                    || (bool) $data['payroll_sheet_sent']);
+            $this->syncDocumentTypeFlags($report, 'complete_report', $completeIsSent, (bool) $data['inss_paid']);
 
             $period->recordEvent('report_updated', $actor->id, 'Estados do relatório da folha atualizados.', [
                 'is_summary_complete' => $report->is_summary_complete,
@@ -189,6 +210,10 @@ class PayrollPeriodReportService
         }
 
         return DB::transaction(function () use ($period, $validated, $stored, $actor): PayrollPeriodReportDocument {
+            if ($validated['document_type'] === 'complete_report' && array_key_exists('included_items', $validated)) {
+                $this->persistIncludedItems($period, $validated['included_items']);
+            }
+
             $report = $this->firstOrCreateReport($period, $actor);
 
             $isPaid = (bool) $validated['is_paid'];
@@ -210,7 +235,11 @@ class PayrollPeriodReportService
                 'uploaded_by' => $actor->id,
             ]);
 
-            $this->syncReportFromMandatoryDocument($report, $document, $actor);
+            if ($document->document_type === 'complete_report') {
+                $this->syncReportFromCompleteDocument($report, $period, $document, $validated, $actor);
+            } else {
+                $this->syncReportFromMandatoryDocument($report, $document, $actor);
+            }
 
             $period->recordEvent('report_document_uploaded', $actor->id, "Documento anexado ao relatório: {$document->title}", [
                 'document_id' => $document->id,
@@ -251,6 +280,12 @@ class PayrollPeriodReportService
             'records.contract.position',
             'records.items.deduction',
         ]);
+
+        if ($period->records->isEmpty() && in_array($documentType, ['payroll_sheet', 'payslips_summary_pdf'], true)) {
+            throw ValidationException::withMessages([
+                'document_type' => 'Esta folha histórica não foi processada no sistema. Anexe diretamente o ficheiro já pronto neste item.',
+            ]);
+        }
 
         if ($documentType === 'payroll_sheet') {
             $binary = $payslips->renderPeriod($period, $lang)->output();
@@ -371,6 +406,23 @@ class PayrollPeriodReportService
                 return;
             }
 
+            if ($docType === 'complete_report') {
+                $hasRemainingComplete = $report->documents()->where('document_type', 'complete_report')->exists();
+                if (! $hasRemainingComplete) {
+                    $docs = $report->documents()->get();
+                    $report->update([
+                        'updated_by' => $actor->id,
+                        'inss_guide_sent' => $docs->where('document_type', 'inss_guide')->contains('is_sent', true),
+                        'inss_payment_proof_sent' => $docs->where('document_type', 'inss_payment_proof')->contains('is_sent', true),
+                        'payslips_summary_sent' => $docs->where('document_type', 'payslips_summary_pdf')->contains('is_sent', true),
+                        'payroll_sheet_sent' => $docs->where('document_type', 'payroll_sheet')->contains('is_sent', true),
+                        'inss_paid' => $docs->where('document_type', 'inss_payment_proof')->contains('is_paid', true),
+                    ]);
+                }
+
+                return;
+            }
+
             $remaining = $report->documents()->where('document_type', $docType)->get();
             $sentColumn = $this->sentColumnForType($docType);
             $patch = ['updated_by' => $actor->id];
@@ -441,6 +493,15 @@ class PayrollPeriodReportService
 
     private function syncReportFromMandatoryDocument(PayrollPeriodReport $report, PayrollPeriodReportDocument $document, User $actor): void
     {
+        if ($document->document_type === 'complete_report') {
+            $period = $report->period;
+            if ($period) {
+                $this->syncReportFromCompleteDocument($report, $period, $document, [], $actor);
+            }
+
+            return;
+        }
+
         $patch = ['updated_by' => $actor->id];
         $sentColumn = $this->sentColumnForType($document->document_type);
 
@@ -452,6 +513,71 @@ class PayrollPeriodReportService
         }
 
         $report->update($patch);
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function syncReportFromCompleteDocument(
+        PayrollPeriodReport $report,
+        PayrollPeriod $period,
+        PayrollPeriodReportDocument $document,
+        array $validated,
+        User $actor,
+    ): void {
+        $items = $this->normalizeIncludedItems(
+            $validated['included_items'] ?? ($period->totals_snapshot['complete_report_items'] ?? [])
+        );
+
+        $isSent = (bool) $document->is_sent;
+        $isPaid = (bool) $document->is_paid;
+
+        $patch = [
+            'updated_by' => $actor->id,
+            'inss_guide_sent' => $isSent && in_array('inss_guide', $items, true),
+            'inss_payment_proof_sent' => $isSent && in_array('inss_payment_proof', $items, true),
+            'payslips_summary_sent' => $isSent && in_array('payslips_summary_pdf', $items, true),
+            'payroll_sheet_sent' => $isSent && in_array('payroll_sheet', $items, true),
+            'inss_paid' => $isPaid,
+        ];
+
+        if (array_key_exists('title', $validated) && trim((string) $validated['title']) !== '') {
+            $patch['title'] = (string) $validated['title'];
+        }
+        if (array_key_exists('notes', $validated) && $validated['notes'] !== null) {
+            $patch['notes'] = (string) $validated['notes'];
+        }
+        if (array_key_exists('is_summary_complete', $validated)) {
+            $isComplete = (bool) $validated['is_summary_complete'];
+            $patch['is_summary_complete'] = $isComplete;
+            $patch['submitted_at'] = $isComplete ? ($report->submitted_at ?? now()) : null;
+        }
+
+        $report->update($patch);
+    }
+
+    /**
+     * @param  mixed  $rawItems
+     * @return array<int, string>
+     */
+    private function normalizeIncludedItems(mixed $rawItems): array
+    {
+        if (! is_array($rawItems)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter($rawItems, 'is_string')));
+    }
+
+    /**
+     * @param  mixed  $rawItems
+     */
+    private function persistIncludedItems(PayrollPeriod $period, mixed $rawItems): void
+    {
+        $items = $this->normalizeIncludedItems($rawItems);
+        $snapshot = is_array($period->totals_snapshot) ? $period->totals_snapshot : [];
+        $snapshot['complete_report_items'] = $items;
+        $period->update(['totals_snapshot' => $snapshot]);
     }
 
     private function syncDocumentTypeFlags(PayrollPeriodReport $report, string $type, bool $isSent, ?bool $isPaid): void

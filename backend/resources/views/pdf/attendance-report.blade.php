@@ -307,7 +307,7 @@
     </table>
 
     <div class="footer">
-        {!! $bi('Gerado por', '生成人') !!}: {{ $operatorName }} · {{ now()->format('d/m/Y H:i') }} · {{ config('app.name', 'HumanCore') }}
+        {!! $bi('Gerado por', '生成人') !!}: {{ $operatorName }} · {{ now()->format('d/m/Y H:i') }} · {{ config('app.name', 'SCKJ - RH') }}
     </div>
 </body>
 </html>

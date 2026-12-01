@@ -545,9 +545,13 @@ export interface ProcessableEmployee {
 }
 
 export interface PayrollPeriodTotalsSnapshot {
+  is_external?: boolean
+  complete_report_items?: PayrollPeriodReportDocumentType[]
+  employee_count?: number
   total_gross?: number
   total_net?: number
   total_employer_cost?: number
+  total_inss?: number
   total_inss_employee?: number
   total_inss_employer?: number
   total_irt?: number
@@ -555,6 +559,7 @@ export interface PayrollPeriodTotalsSnapshot {
 }
 
 export type PayrollPeriodReportDocumentType =
+  | 'complete_report'
   | 'inss_guide'
   | 'inss_payment_proof'
   | 'payslips_summary_pdf'
@@ -596,6 +601,9 @@ export interface PayrollPeriodReport {
   tenant_id: number
   payroll_period_id: number
   is_reportable?: boolean
+  is_external?: boolean
+  records_count?: number
+  included_items?: PayrollPeriodReportDocumentType[]
   title?: string | null
   notes?: string | null
   inss_guide_sent: boolean
@@ -669,6 +677,7 @@ export interface CompanyPayrollOverviewItem {
   tenant_id: number
   name: string
   slug: string
+  status?: Tenant['status']
   tax_id?: string | null
   inss_number?: string | null
   currency: string
@@ -696,6 +705,15 @@ export interface CompanyPayrollOverviewItem {
     payslips_summary_sent: boolean
     payroll_sheet_sent: boolean
     is_summary_complete: boolean
+    counts?: {
+      inss_guide_sent: number
+      inss_payment_proof_attached: number
+      inss_payment_proof_sent: number
+      inss_paid: number
+      payslips_summary_sent: number
+      payroll_sheet_sent: number
+      complete: number
+    }
   }
   periods: CompanyPayrollPeriodOverviewRow[]
 }
@@ -763,6 +781,8 @@ export interface CompanyDossierInspectResponse {
     period_end?: string | null
     status: PayrollPeriodStatus
     is_reportable: boolean
+    is_external?: boolean
+    records_count?: number
     employees_count: number
     total_gross: number
     total_net: number
@@ -794,6 +814,7 @@ export interface PayrollPeriod {
   period_end: string
   payment_date?: string
   status: PayrollPeriodStatus
+  is_external?: boolean
   processed_at?: string
   closed_at?: string
   approved_by?: number | null

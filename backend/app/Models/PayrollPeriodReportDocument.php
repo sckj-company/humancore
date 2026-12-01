@@ -15,6 +15,7 @@ class PayrollPeriodReportDocument extends Model
     use HasTenant;
 
     public const TYPES = [
+        'complete_report',
         'inss_guide',
         'inss_payment_proof',
         'payslips_summary_pdf',

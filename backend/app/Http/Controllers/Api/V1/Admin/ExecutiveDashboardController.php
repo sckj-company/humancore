@@ -245,6 +245,8 @@ class ExecutiveDashboardController extends BaseController
             'prefix' => $prefix,
             'user_id' => $user->id,
             'tenant_ids' => $tenants->pluck('id')->all(),
+            'tenant_statuses' => $tenants->pluck('status', 'id')->all(),
+            'tenant_version' => (int) Cache::get('executive_dashboard:tenant_version', 0),
             'start' => $range['start_date'],
             'end' => $range['end_date'],
             'periodicity' => $range['periodicity'],

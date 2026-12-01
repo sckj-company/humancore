@@ -12,6 +12,39 @@ class PayrollPeriodResource extends JsonResource
         $user = $request->user();
         $canGross = ! $user || $user->hasFieldPermission('payroll', 'gross_salary', 'view');
         $canNet = ! $user || $user->hasFieldPermission('payroll', 'net_salary', 'view');
+        $isExternal = $this->isExternalHistorical();
+        $snapshot = is_array($this->totals_snapshot) ? $this->totals_snapshot : [];
+
+        $recordsCount = $this->records_count !== null
+            ? (int) $this->records_count
+            : ($this->relationLoaded('records') ? $this->records->count() : null);
+
+        $employeeCount = $recordsCount;
+        if ($isExternal && ($recordsCount === null || $recordsCount === 0) && isset($snapshot['employee_count'])) {
+            $employeeCount = (int) $snapshot['employee_count'];
+        }
+
+        $totalGross = null;
+        if ($canGross) {
+            if ($this->records_sum_gross_salary !== null) {
+                $totalGross = (float) $this->records_sum_gross_salary;
+            } elseif ($this->relationLoaded('records') && $this->records->isNotEmpty()) {
+                $totalGross = (float) $this->records->sum('gross_salary');
+            } elseif ($isExternal && isset($snapshot['total_gross'])) {
+                $totalGross = (float) $snapshot['total_gross'];
+            }
+        }
+
+        $totalNet = null;
+        if ($canNet) {
+            if ($this->records_sum_net_salary !== null) {
+                $totalNet = (float) $this->records_sum_net_salary;
+            } elseif ($this->relationLoaded('records') && $this->records->isNotEmpty()) {
+                $totalNet = (float) $this->records->sum('net_salary');
+            } elseif ($isExternal && isset($snapshot['total_net'])) {
+                $totalNet = (float) $snapshot['total_net'];
+            }
+        }
 
         return [
             'id' => $this->id,
@@ -22,6 +55,7 @@ class PayrollPeriodResource extends JsonResource
             'period_end' => $this->period_end?->format('Y-m-d'),
             'payment_date' => $this->payment_date?->format('Y-m-d'),
             'status' => $this->status,
+            'is_external' => $isExternal,
             'processed_at' => $this->processed_at,
             'processed_by' => $this->processed_by,
             'processed_by_user' => $this->whenLoaded('processedBy', fn () => $this->processedBy ? [
@@ -40,13 +74,9 @@ class PayrollPeriodResource extends JsonResource
             'progress_total' => $this->progress_total,
             'progress_done' => $this->progress_done,
             'progress_message' => $this->progress_message,
-            'employee_count' => $this->whenCounted('records'),
-            'total_gross' => $canGross ? ($this->records_sum_gross_salary !== null
-                ? (float) $this->records_sum_gross_salary
-                : ($this->relationLoaded('records') ? (float) $this->records->sum('gross_salary') : null)) : null,
-            'total_net' => $canNet ? ($this->records_sum_net_salary !== null
-                ? (float) $this->records_sum_net_salary
-                : ($this->relationLoaded('records') ? (float) $this->records->sum('net_salary') : null)) : null,
+            'employee_count' => $employeeCount,
+            'total_gross' => $totalGross,
+            'total_net' => $totalNet,
             'records' => PayrollRecordResource::collection($this->whenLoaded('records')),
             'events' => $this->whenLoaded('events'),
             'is_reportable' => $this->isReportable(),

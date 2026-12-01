@@ -64,8 +64,31 @@ class PayrollController extends BaseController
         $this->authorize('create', PayrollPeriod::class);
 
         $data = $request->validated();
+        $isExternal = (bool) ($data['is_external'] ?? false);
+        $requestedStatus = $data['status'] ?? null;
+        $snapshotInput = [
+            'employees_count' => $data['employees_count'] ?? null,
+            'total_gross' => $data['total_gross'] ?? null,
+            'total_net' => $data['total_net'] ?? null,
+            'total_inss' => $data['total_inss'] ?? null,
+            'total_irt' => $data['total_irt'] ?? null,
+        ];
+
         $referenceYear = $data['year'] ?? null;
-        unset($data['year']);
+        unset(
+            $data['year'],
+            $data['is_external'],
+            $data['status'],
+            $data['employees_count'],
+            $data['total_gross'],
+            $data['total_net'],
+            $data['total_inss'],
+            $data['total_irt'],
+        );
+
+        if ($isExternal) {
+            $this->authorize('createHistorical', PayrollPeriod::class);
+        }
 
         if (empty($data['name'])) {
             $start = Carbon::parse($data['period_start']);
@@ -83,7 +106,28 @@ class PayrollController extends BaseController
             };
         }
 
+        if ($isExternal) {
+            $targetStatus = in_array($requestedStatus, ['closed', 'paid'], true) ? $requestedStatus : 'paid';
+            $now = now();
+            $data['status'] = $targetStatus;
+            $data['approved_by'] = $request->user()->id;
+            $data['approved_at'] = $now;
+            $data['closed_at'] = $now;
+            $data['totals_snapshot'] = $this->buildExternalTotalsSnapshot($snapshotInput);
+        }
+
         $period = PayrollPeriod::query()->create($data);
+
+        if ($isExternal) {
+            $period->recordEvent(
+                'marked_historical',
+                $request->user()->id,
+                'Folha histórica/externa registada para envio de relatórios sem processamento.',
+                $data['totals_snapshot'],
+            );
+        }
+
+        $period->load(['report.documents'])->loadCount('records');
 
         return $this->success(new PayrollPeriodResource($period), 'Período criado com sucesso.', 201);
     }
@@ -929,6 +973,82 @@ class PayrollController extends BaseController
         $period->recordEvent('paid', auth()->id(), 'Pagamento da folha salarial registado.');
 
         return $this->success(null, 'Pagamento registado com sucesso.');
+    }
+
+    public function markHistorical(Request $request, PayrollPeriod $period): JsonResponse
+    {
+        if (! in_array($period->status, ['open', 'failed'], true)) {
+            return $this->error('Apenas períodos abertos ou com falha podem ser marcados como folha histórica.', 422);
+        }
+
+        if ($period->records()->count() > 0) {
+            return $this->error('Este período já possui registos salariais calculados. Utilize o fluxo normal de aprovação ou remova os registos antes.', 422);
+        }
+
+        $this->authorize('markHistorical', $period);
+
+        $validated = $request->validate([
+            'status' => ['nullable', 'in:closed,paid'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'employees_count' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'total_gross' => ['nullable', 'numeric', 'min:0'],
+            'total_net' => ['nullable', 'numeric', 'min:0'],
+            'total_inss' => ['nullable', 'numeric', 'min:0'],
+            'total_irt' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $now = now();
+        $snapshot = $this->buildExternalTotalsSnapshot($validated);
+
+        $updates = [
+            'status' => $validated['status'] ?? 'paid',
+            'approved_by' => $request->user()->id,
+            'approved_at' => $now,
+            'closed_at' => $now,
+            'totals_snapshot' => $snapshot,
+        ];
+
+        if (array_key_exists('notes', $validated) && $validated['notes'] !== null) {
+            $updates['notes'] = $validated['notes'];
+        }
+
+        $period->update($updates);
+        $period->recordEvent(
+            'marked_historical',
+            $request->user()->id,
+            'Período marcado como folha histórica para envio de relatórios sem processamento.',
+            $snapshot,
+        );
+
+        $fresh = $period->fresh(['report.documents'])->loadCount('records');
+
+        return $this->success(
+            new PayrollPeriodResource($fresh),
+            'Período marcado como folha histórica. Já pode enviar os relatórios.'
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function buildExternalTotalsSnapshot(array $input): array
+    {
+        $totalGross = isset($input['total_gross']) ? round((float) $input['total_gross'], 2) : 0.0;
+
+        return [
+            'is_external' => true,
+            'employee_count' => isset($input['employees_count']) ? (int) $input['employees_count'] : 0,
+            'records_count' => 0,
+            'total_gross' => $totalGross,
+            'total_net' => isset($input['total_net']) ? round((float) $input['total_net'], 2) : 0.0,
+            'total_inss' => isset($input['total_inss']) ? round((float) $input['total_inss'], 2) : 0.0,
+            'total_inss_employee' => 0.0,
+            'total_employer_inss' => 0.0,
+            'total_irt' => isset($input['total_irt']) ? round((float) $input['total_irt'], 2) : 0.0,
+            'total_employer_cost' => $totalGross,
+            'approved_at' => now()->toIso8601String(),
+        ];
     }
 
     public function events(PayrollPeriod $period): JsonResponse

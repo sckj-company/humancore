@@ -39,6 +39,7 @@ class PayrollPeriodReportController extends BaseController
             'payslips_summary_sent',
             'payroll_sheet_sent',
             'is_summary_complete',
+            'is_sent',
         ]);
 
         $validated = $request->validate([
@@ -50,6 +51,9 @@ class PayrollPeriodReportController extends BaseController
             'payslips_summary_sent' => ['required', 'boolean'],
             'payroll_sheet_sent' => ['required', 'boolean'],
             'is_summary_complete' => ['required', 'boolean'],
+            'is_sent' => ['sometimes', 'boolean'],
+            'included_items' => ['sometimes', 'array'],
+            'included_items.*' => ['string', Rule::in(PayrollPeriodReportDocument::TYPES)],
         ]);
 
         $this->reportService->upsertReport($period, $validated, $request->user());
@@ -65,13 +69,16 @@ class PayrollPeriodReportController extends BaseController
         $this->reportService->assertReportable($period);
         $this->authorize('manageReport', $period);
 
-        $this->normalizeBooleanInputs($request, ['is_paid', 'is_sent']);
+        $this->normalizeBooleanInputs($request, ['is_paid', 'is_sent', 'is_summary_complete']);
 
         $validated = $request->validate([
             'document_type' => ['required', 'string', Rule::in(PayrollPeriodReportDocument::TYPES)],
             'title' => ['required', 'string', 'max:200'],
             'is_paid' => ['required', 'boolean'],
             'is_sent' => ['required', 'boolean'],
+            'is_summary_complete' => ['sometimes', 'boolean'],
+            'included_items' => ['sometimes', 'array'],
+            'included_items.*' => ['string', Rule::in(PayrollPeriodReportDocument::TYPES)],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 

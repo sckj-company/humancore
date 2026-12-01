@@ -345,7 +345,7 @@
         </table>
 
         <div class="footer-note">
-            {!! $bi('Emitido por', '签发人') !!}: {{ $operatorName }} · {{ now()->format('d/m/Y H:i') }} · {{ config('app.name', 'HumanCore') }} · {!! $bi('Documento válido após assinatura e carregamento no sistema.', '本文件经签字并上传系统后生效。') !!}
+            {!! $bi('Emitido por', '签发人') !!}: {{ $operatorName }} · {{ now()->format('d/m/Y H:i') }} · {{ config('app.name', 'SCKJ - RH') }} · {!! $bi('Documento válido após assinatura e carregamento no sistema.', '本文件经签字并上传系统后生效。') !!}
         </div>
     </div>
 </body>

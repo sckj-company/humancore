@@ -263,7 +263,7 @@
     </div>
 
     <div class="footer-note">
-        {!! $bi('Emitido por', '签发人') !!}: {{ $operatorName }} · {{ $issuedDate }} · {{ config('app.name', 'HumanCore') }} · {!! $bi('Documento válido após assinatura de todos os intervenientes e carregamento no sistema.', '本文件经全体相关人员签字并上传系统后生效。') !!}
+        {!! $bi('Emitido por', '签发人') !!}: {{ $operatorName }} · {{ $issuedDate }} · {{ config('app.name', 'SCKJ - RH') }} · {!! $bi('Documento válido após assinatura de todos os intervenientes e carregamento no sistema.', '本文件经全体相关人员签字并上传系统后生效。') !!}
     </div>
 </body>
 </html>

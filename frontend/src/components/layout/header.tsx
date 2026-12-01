@@ -61,6 +61,7 @@ export function Header() {
         status: 'active',
       }),
     enabled: companyDialogOpen,
+    staleTime: 0,
     placeholderData: keepPreviousData,
   })
 

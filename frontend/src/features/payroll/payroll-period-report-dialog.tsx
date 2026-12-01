@@ -39,7 +39,7 @@ import type {
 type SystemAttachableType = 'payroll_sheet' | 'payslips_summary_pdf' | 'attendance_report'
 
 interface StandardDocDefinition {
-  type: Exclude<PayrollPeriodReportDocumentType, 'other'>
+  type: Exclude<PayrollPeriodReportDocumentType, 'other' | 'complete_report'>
   labelKey: string
   defaultLabel: string
   mandatory?: boolean
@@ -131,19 +131,28 @@ export function PayrollPeriodReportDialog({
     refetchOnMount: 'always',
   })
 
+  const isHistorical = Boolean(data?.is_external) || (data != null && (data.records_count ?? 1) === 0)
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileCheck2 className="h-5 w-5 text-primary" />
-            {t('payrollReport.dialogTitle', { defaultValue: 'Relatório de Conformidade & Documentos da Folha' })}
+            {isHistorical
+              ? t('payrollReport.historicalSingleTitle', { defaultValue: 'Relatório Completo da Folha Histórica' })
+              : t('payrollReport.dialogTitle', { defaultValue: 'Relatório de Conformidade & Documentos da Folha' })}
             {periodName ? ` — ${periodName}` : ''}
           </DialogTitle>
           <DialogDescription>
-            {t('payrollReport.dialogDescription', {
-              defaultValue: 'Registe os documentos obrigatórios, anexe comprovativos e informe para cada item se foi enviado e/ou pago.',
-            })}
+            {isHistorical
+              ? t('payrollReport.historicalSingleBanner', {
+                  defaultValue:
+                    'Folha passada (sem processamento no sistema): carregue apenas o relatório completo que já possui, marque os itens que o compõem e defina o estado.',
+                })
+              : t('payrollReport.dialogDescription', {
+                  defaultValue: 'Registe os documentos obrigatórios, anexe comprovativos e informe para cada item se foi enviado e/ou pago.',
+                })}
           </DialogDescription>
         </DialogHeader>
 
@@ -151,6 +160,17 @@ export function PayrollPeriodReportDialog({
           <div className="flex justify-center py-10">
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
+        ) : isHistorical ? (
+          <HistoricalCompleteReportDialogBody
+            key={`hist-${periodId}-${dataUpdatedAt}`}
+            periodId={periodId}
+            periodName={periodName}
+            initialReport={data}
+            onRefetch={() => {
+              void refetch()
+              onSaved?.()
+            }}
+          />
         ) : (
           <PayrollPeriodReportDialogBody
             key={`${periodId}-${dataUpdatedAt}`}
@@ -164,6 +184,492 @@ export function PayrollPeriodReportDialog({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function HistoricalCompleteReportDialogBody({
+  periodId,
+  periodName,
+  initialReport,
+  onRefetch,
+}: {
+  periodId: number
+  periodName?: string
+  initialReport: PayrollPeriodReport
+  onRefetch: () => void
+}) {
+  const { t, i18n } = useTranslation()
+  const qc = useQueryClient()
+
+  const completeDocs = initialReport.documents.filter((d) => d.document_type === 'complete_report')
+  const completeDoc = completeDocs.length > 0 ? completeDocs[completeDocs.length - 1] : null
+  const legacyDocs = initialReport.documents.filter((d) => d.id !== completeDoc?.id)
+
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [includedItems, setIncludedItems] = useState<PayrollPeriodReportDocumentType[]>(() => {
+    if (initialReport.included_items && initialReport.included_items.length > 0) {
+      return initialReport.included_items
+    }
+    if (initialReport.id !== null) {
+      const inferred: PayrollPeriodReportDocumentType[] = []
+      if (initialReport.payroll_sheet_sent) inferred.push('payroll_sheet')
+      if (initialReport.payslips_summary_sent) inferred.push('payslips_summary_pdf')
+      if (initialReport.inss_guide_sent) inferred.push('inss_guide')
+      if (initialReport.inss_payment_proof_sent || initialReport.inss_paid) inferred.push('inss_payment_proof')
+      if (inferred.length > 0) return inferred
+    }
+    return ['payroll_sheet', 'payslips_summary_pdf', 'inss_guide', 'inss_payment_proof']
+  })
+  const [isSent, setIsSent] = useState<boolean>(
+    () =>
+      completeDoc?.is_sent ??
+      (initialReport.inss_guide_sent ||
+        initialReport.inss_payment_proof_sent ||
+        initialReport.payroll_sheet_sent ||
+        initialReport.payslips_summary_sent ||
+        initialReport.id === null),
+  )
+  const [inssPaid, setInssPaid] = useState<boolean>(
+    () => initialReport.inss_paid || Boolean(completeDoc?.is_paid),
+  )
+  const [isSummaryComplete, setIsSummaryComplete] = useState<boolean>(initialReport.is_summary_complete)
+  const [title, setTitle] = useState<string>(initialReport.title ?? completeDoc?.title ?? '')
+  const [notes, setNotes] = useState<string>(initialReport.notes ?? '')
+
+  const invalidateAll = () => {
+    qc.invalidateQueries({ queryKey: ['payroll-period-report', periodId] })
+    qc.invalidateQueries({ queryKey: ['payroll-period', String(periodId)] })
+    qc.invalidateQueries({ queryKey: ['payroll-periods'] })
+    qc.invalidateQueries({ queryKey: ['superadmin'] })
+    onRefetch()
+  }
+
+  const toggleItem = (type: PayrollPeriodReportDocumentType) => {
+    setIncludedItems((prev) => (prev.includes(type) ? prev.filter((item) => item !== type) : [...prev, type]))
+  }
+
+  const uploadCompleteMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedFile) {
+        throw new Error(t('payrollReport.fileRequired', { defaultValue: 'Selecione um ficheiro.' }))
+      }
+      const processed = await compressImageIfNeeded(selectedFile)
+      const defaultTitle = periodName
+        ? `${t('payrollReport.completeDocDefaultTitle', { defaultValue: 'Relatório Completo' })} — ${periodName}`
+        : t('payrollReport.completeDocDefaultTitle', { defaultValue: 'Relatório Completo' })
+
+      const fd = new FormData()
+      fd.append('document_type', 'complete_report')
+      fd.append('title', title.trim() || defaultTitle)
+      fd.append('is_sent', isSent ? '1' : '0')
+      fd.append('is_paid', inssPaid ? '1' : '0')
+      fd.append('is_summary_complete', isSummaryComplete ? '1' : '0')
+      if (notes.trim()) fd.append('notes', notes.trim())
+      for (const item of includedItems) {
+        fd.append('included_items[]', item)
+      }
+      fd.append('file', processed)
+
+      return api.upload(`payroll/periods/${periodId}/report/documents`, fd)
+    },
+    onSuccess: () => {
+      setSelectedFile(null)
+      toast.success(
+        t('payrollReport.completeUploadedSuccess', {
+          defaultValue: 'Relatório completo enviado e guardado com sucesso.',
+        }),
+      )
+      invalidateAll()
+    },
+    onError: (e) =>
+      toast.error(
+        getApiErrorMessage(e, t('payrollReport.docUploadError', { defaultValue: 'Erro ao subir documento.' })),
+      ),
+  })
+
+  const saveStatesMutation = useMutation({
+    mutationFn: () =>
+      api.put<PayrollPeriodReport>(`payroll/periods/${periodId}/report`, {
+        title: title.trim() || null,
+        notes: notes.trim() || null,
+        inss_guide_sent: isSent && includedItems.includes('inss_guide'),
+        inss_payment_proof_sent: isSent && includedItems.includes('inss_payment_proof'),
+        inss_paid: inssPaid,
+        payslips_summary_sent: isSent && includedItems.includes('payslips_summary_pdf'),
+        payroll_sheet_sent: isSent && includedItems.includes('payroll_sheet'),
+        is_summary_complete: isSummaryComplete,
+        is_sent: isSent,
+        included_items: includedItems,
+      }),
+    onSuccess: () => {
+      toast.success(t('payrollReport.savedSuccess', { defaultValue: 'Estados do relatório guardados com sucesso.' }))
+      invalidateAll()
+    },
+    onError: (e) =>
+      toast.error(getApiErrorMessage(e, t('payrollReport.saveError', { defaultValue: 'Erro ao guardar relatório.' }))),
+  })
+
+  const deleteDocMutation = useMutation({
+    mutationFn: (docId: number) => api.delete(`payroll/periods/${periodId}/report/documents/${docId}`),
+    onSuccess: () => {
+      toast.success(t('payrollReport.docDeleted', { defaultValue: 'Documento removido do relatório.' }))
+      invalidateAll()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('common.error'))),
+  })
+
+  const handleViewDocument = async (doc: PayrollPeriodReportDocument) => {
+    const previewTab = window.open('', '_blank')
+    if (previewTab) {
+      previewTab.document.write('<p style="font-family:sans-serif;padding:24px;">A abrir documento...</p>')
+    }
+    try {
+      const blob = await api.fetchBlob(`payroll/periods/${periodId}/report/documents/${doc.id}/download`, {
+        inline: 1,
+      })
+      const blobUrl = URL.createObjectURL(blob)
+      if (previewTab && !previewTab.closed) {
+        previewTab.location.href = blobUrl
+      } else {
+        window.open(blobUrl, '_blank')
+      }
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+    } catch (error) {
+      if (previewTab && !previewTab.closed) previewTab.close()
+      toast.error(
+        getApiErrorMessage(
+          error,
+          t('payrollReport.viewError', { defaultValue: 'Não foi possível visualizar o documento.' }),
+        ),
+      )
+    }
+  }
+
+  const isBusy = uploadCompleteMutation.isPending || saveStatesMutation.isPending || deleteDocMutation.isPending
+  const allChecked = includedItems.length === STANDARD_DOC_DEFINITIONS.length
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-xs text-blue-700 dark:text-blue-300">
+        <span>
+          {t('payrollReport.historicalSingleBanner', {
+            defaultValue:
+              'Folha passada (sem processamento no sistema): carregue apenas o relatório completo que já possui, marque os itens que o compõem e defina o estado.',
+          })}
+        </span>
+        <Badge variant={isSummaryComplete ? 'success' : 'warning'}>
+          {isSummaryComplete
+            ? t('payrollReport.summaryComplete', { defaultValue: 'Resumo: Concluído' })
+            : t('payrollReport.summaryPending', { defaultValue: 'Resumo: Pendente' })}
+        </Badge>
+      </div>
+
+      {/* 1. Ficheiro do Relatório Completo */}
+      <div className="space-y-3 rounded-lg border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {completeDoc ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <Circle className="h-4 w-4 shrink-0 text-muted-foreground" />
+            )}
+            <Label className="text-xs font-semibold">
+              {t('payrollReport.completeFileLabel', { defaultValue: 'Ficheiro do Relatório Completo' })}
+            </Label>
+          </div>
+          <Badge variant={completeDoc ? 'success' : 'outline'} className="text-[10px]">
+            {completeDoc
+              ? t('payrollReport.attached', { defaultValue: 'Anexado' })
+              : t('payrollReport.notAttached', { defaultValue: 'Por anexar' })}
+          </Badge>
+        </div>
+
+        {completeDoc && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium text-foreground">{completeDoc.file_name}</p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {completeDoc.created_at ? new Date(completeDoc.created_at).toLocaleString(i18n.language) : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => void handleViewDocument(completeDoc)}
+              >
+                <Eye className="mr-1 h-3.5 w-3.5" />
+                {t('payrollReport.viewDocument', { defaultValue: 'Visualizar' })}
+              </Button>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                className="h-7 w-7"
+                title={t('common.download', { defaultValue: 'Transferir' })}
+                onClick={() =>
+                  void api.downloadFile(
+                    `payroll/periods/${periodId}/report/documents/${completeDoc.id}/download`,
+                    completeDoc.file_name,
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="h-7 w-7 text-destructive hover:text-destructive"
+                title={t('common.delete', { defaultValue: 'Eliminar' })}
+                disabled={isBusy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t('payrollReport.confirmDeleteDoc', { defaultValue: 'Remover este documento do relatório?' }),
+                    )
+                  ) {
+                    deleteDocMutation.mutate(completeDoc.id)
+                  }
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-1">
+          {completeDoc && (
+            <Label className="text-[11px] text-muted-foreground">
+              {t('payrollReport.replaceCompleteFile', {
+                defaultValue: 'Substituir ficheiro do relatório completo (opcional)',
+              })}
+            </Label>
+          )}
+          <Input
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
+            className="h-9 text-xs"
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setSelectedFile(e.target.files?.[0] ?? null)}
+          />
+        </div>
+      </div>
+
+      {/* 2. Composição do relatório (checkboxes apenas, sem uploads individuais) */}
+      <div className="space-y-2.5 rounded-lg border bg-card p-4">
+        <div className="flex items-center justify-between gap-2">
+          <Label className="text-xs font-semibold">
+            {t('payrollReport.compositionTitle', { defaultValue: 'O que compõe este relatório' })}
+          </Label>
+          <button
+            type="button"
+            className="text-xs text-primary hover:underline"
+            onClick={() =>
+              setIncludedItems(allChecked ? [] : STANDARD_DOC_DEFINITIONS.map((def) => def.type))
+            }
+          >
+            {allChecked
+              ? t('superAdminPage.clearCompanies', { defaultValue: 'Limpar' })
+              : t('superAdminPage.selectAllCompanies', { defaultValue: 'Selecionar todas' })}
+          </button>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          {STANDARD_DOC_DEFINITIONS.map((def) => {
+            const checked = includedItems.includes(def.type)
+            return (
+              <label
+                key={def.type}
+                className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors ${
+                  checked ? 'border-primary/50 bg-primary/10 font-medium' : 'border-border/60 hover:bg-muted/40'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 shrink-0 accent-primary"
+                  checked={checked}
+                  onChange={() => toggleItem(def.type)}
+                />
+                <span className="flex-1">{t(def.labelKey, { defaultValue: def.defaultLabel })}</span>
+              </label>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* 3. Estado do relatório + Ação principal */}
+      <div className="space-y-3 rounded-lg border bg-card p-4">
+        <Label className="text-xs font-semibold">
+          {t('payrollReport.statusSectionTitle', { defaultValue: 'Estado do relatório' })}
+        </Label>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <Label className="text-xs">{t('payrollReport.sentStateLabel', { defaultValue: 'Estado de envio' })}</Label>
+            <select
+              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+              value={boolToSelect(isSent)}
+              onChange={(e) => setIsSent(e.target.value === '1')}
+            >
+              <option value="0">{t('payrollReport.notSent', { defaultValue: 'Não enviado' })}</option>
+              <option value="1">{t('payrollReport.sent', { defaultValue: 'Enviado' })}</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <Label className="text-xs">{t('payrollReport.inssPaidLabel', { defaultValue: 'INSS Pago?' })}</Label>
+            <select
+              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+              value={boolToSelect(inssPaid)}
+              onChange={(e) => setInssPaid(e.target.value === '1')}
+            >
+              <option value="0">{t('payrollReport.notPaid', { defaultValue: 'Não pago' })}</option>
+              <option value="1">{t('payrollReport.paid', { defaultValue: 'Pago' })}</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <Label className="text-xs">
+              {t('payrollReport.summarySituationLabel', { defaultValue: 'Situação do resumo (concluído?)' })}
+            </Label>
+            <select
+              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs font-medium"
+              value={boolToSelect(isSummaryComplete)}
+              onChange={(e) => setIsSummaryComplete(e.target.value === '1')}
+            >
+              <option value="0">{t('payrollReport.booleanNoPending', { defaultValue: 'Não — Pendente / Incompleto' })}</option>
+              <option value="1">{t('payrollReport.booleanYesComplete', { defaultValue: 'Sim — Concluído / Verificado' })}</option>
+            </select>
+          </div>
+
+          <div className="space-y-1 sm:col-span-3">
+            <Label className="text-xs">
+              {t('payrollReport.reportTitleLabel', { defaultValue: 'Título / Referência do relatório (opcional)' })}
+            </Label>
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={t('payrollReport.reportTitlePlaceholder', { defaultValue: 'Ex: Fecho mensal INSS/IRT' })}
+              className="h-9 text-xs"
+            />
+          </div>
+
+          <div className="space-y-1 sm:col-span-3">
+            <Label className="text-xs">{t('common.notes', { defaultValue: 'Observações' })}</Label>
+            <Textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={t('payrollReport.notesPlaceholder', { defaultValue: 'Notas sobre envio das guias ou pagamento...' })}
+              className="text-xs"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-1">
+          {selectedFile ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => uploadCompleteMutation.mutate()}
+            >
+              {uploadCompleteMutation.isPending ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              {t('payrollReport.uploadAndSaveComplete', { defaultValue: 'Enviar e Guardar Relatório Completo' })}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => saveStatesMutation.mutate()}
+            >
+              {saveStatesMutation.isPending ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              {t('payrollReport.saveCompleteStates', { defaultValue: 'Guardar Composição e Estados' })}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Outros ficheiros já anexados anteriormente (caso existam) */}
+      {legacyDocs.length > 0 && (
+        <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+          <Label className="text-xs font-medium text-muted-foreground">
+            {t('payrollReport.otherAttachedDocs', { defaultValue: 'Outros ficheiros já anexados' })} ({legacyDocs.length})
+          </Label>
+          <div className="space-y-1.5">
+            {legacyDocs.map((doc) => (
+              <div
+                key={doc.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-background px-2.5 py-1.5 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{doc.title}</p>
+                  <p className="truncate text-[11px] text-muted-foreground">{doc.file_name}</p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => void handleViewDocument(doc)}
+                  >
+                    <Eye className="mr-1 h-3 w-3" />
+                    {t('payrollReport.viewDocument', { defaultValue: 'Visualizar' })}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="outline"
+                    className="h-7 w-7"
+                    title={t('common.download', { defaultValue: 'Transferir' })}
+                    onClick={() =>
+                      void api.downloadFile(
+                        `payroll/periods/${periodId}/report/documents/${doc.id}/download`,
+                        doc.file_name,
+                      )
+                    }
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    className="h-7 w-7 text-destructive hover:text-destructive"
+                    title={t('common.delete', { defaultValue: 'Eliminar' })}
+                    disabled={isBusy}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          t('payrollReport.confirmDeleteDoc', { defaultValue: 'Remover este documento do relatório?' }),
+                        )
+                      ) {
+                        deleteDocMutation.mutate(doc.id)
+                      }
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -418,9 +924,19 @@ function PayrollPeriodReportDialogBody({
   }
 
   const otherDocuments = docsByType.get('other') ?? []
+  const hasProcessedRecords = (initialReport.records_count ?? (initialReport.is_external ? 0 : 1)) > 0
 
   return (
     <div className="space-y-4">
+      {!hasProcessedRecords && (
+        <div className="rounded-md border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-xs text-blue-700 dark:text-blue-300">
+          {t('payrollReport.historicalBanner', {
+            defaultValue:
+              'Folha histórica (sem processamento no sistema): anexe diretamente os seus documentos e relatórios já prontos em cada item abaixo.',
+          })}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-3 py-2">
         <span className="text-xs text-muted-foreground">
           {t('payrollReport.mandatoryChecklistDesc', {
@@ -428,28 +944,32 @@ function PayrollPeriodReportDialogBody({
           })}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 px-2.5 text-xs"
-            disabled={busyKey !== null}
-            onClick={() => void handleDownloadTaxMap('inss')}
-          >
-            {busyKey === 'map-inss' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />}
-            {t('payroll.detail.downloadInssMap', { defaultValue: 'Mapa INSS (PDF)' })}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 px-2.5 text-xs"
-            disabled={busyKey !== null}
-            onClick={() => void handleDownloadTaxMap('irt')}
-          >
-            {busyKey === 'map-irt' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />}
-            {t('payroll.detail.downloadIrtMap', { defaultValue: 'Mapa IRT (PDF)' })}
-          </Button>
+          {hasProcessedRecords && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                disabled={busyKey !== null}
+                onClick={() => void handleDownloadTaxMap('inss')}
+              >
+                {busyKey === 'map-inss' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />}
+                {t('payroll.detail.downloadInssMap', { defaultValue: 'Mapa INSS (PDF)' })}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                disabled={busyKey !== null}
+                onClick={() => void handleDownloadTaxMap('irt')}
+              >
+                {busyKey === 'map-irt' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />}
+                {t('payroll.detail.downloadIrtMap', { defaultValue: 'Mapa IRT (PDF)' })}
+              </Button>
+            </>
+          )}
           <Badge variant={isSummaryComplete ? 'success' : 'warning'}>
             {isSummaryComplete
               ? t('payrollReport.summaryComplete', { defaultValue: 'Resumo: Concluído' })
@@ -604,7 +1124,7 @@ function PayrollPeriodReportDialogBody({
                     )}
                     {t('payrollReport.uploadNow', { defaultValue: 'Enviar' })}
                   </Button>
-                  {def.systemAttachType && (
+                  {def.systemAttachType && (hasProcessedRecords || def.systemAttachType === 'attendance_report') && (
                     <Button
                       type="button"
                       size="sm"

@@ -277,7 +277,8 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
         $this->getJson('/api/v1/superadmin/payroll-reports/overview?periodicity=monthly&year=2026&month=6')
             ->assertOk()
             ->assertJsonCount(1, 'data.companies')
-            ->assertJsonPath('data.companies.0.tenant_id', $this->tenantA->id);
+            ->assertJsonPath('data.companies.0.tenant_id', $this->tenantA->id)
+            ->assertJsonPath('data.companies.0.status', $this->tenantA->status);
 
         $this->getJson("/api/v1/superadmin/payroll-reports/tenants/{$this->tenantB->id}/inspect?year=2026&month=6")
             ->assertForbidden();
@@ -324,6 +325,60 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
             ->assertForbidden();
         $this->getJson("/api/v1/superadmin/payroll-reports/tenants/{$this->tenantB->id}/irt-map.pdf?year=2026&month=6")
             ->assertForbidden();
+    }
+
+    public function test_tenant_deactivation_and_reactivation_persists_and_reflects_in_reports_overview_and_accessible_companies(): void
+    {
+        $this->actingAs($this->superAdmin, 'sanctum');
+
+        // Deactivate Tenant B via superadmin endpoint
+        $this->putJson("/api/v1/superadmin/tenants/{$this->tenantB->id}", [
+            'status' => 'inactive',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'inactive');
+
+        $this->assertDatabaseHas('tenants', [
+            'id' => $this->tenantB->id,
+            'status' => 'inactive',
+        ]);
+
+        // Reports overview reflects updated statuses
+        $overviewRes = $this->getJson('/api/v1/superadmin/payroll-reports/overview?periodicity=monthly&year=2026&month=6')
+            ->assertOk();
+        $companies = collect($overviewRes->json('data.companies'))->keyBy('tenant_id');
+        $this->assertSame('active', $companies[$this->tenantA->id]['status']);
+        $this->assertSame('inactive', $companies[$this->tenantB->id]['status']);
+
+        // Accessible active companies excludes Tenant B
+        $accessibleActive = $this->getJson('/api/v1/companies/accessible?status=active')
+            ->assertOk()
+            ->json('data');
+        $activeIds = collect($accessibleActive)->pluck('id')->all();
+        $this->assertContains($this->tenantA->id, $activeIds);
+        $this->assertNotContains($this->tenantB->id, $activeIds);
+
+        // Reactivate Tenant B
+        $this->putJson("/api/v1/superadmin/tenants/{$this->tenantB->id}", [
+            'status' => 'active',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'active');
+
+        $this->assertDatabaseHas('tenants', [
+            'id' => $this->tenantB->id,
+            'status' => 'active',
+        ]);
+
+        $overviewReactivated = $this->getJson('/api/v1/superadmin/payroll-reports/overview?periodicity=monthly&year=2026&month=6')
+            ->assertOk();
+        $companiesReactivated = collect($overviewReactivated->json('data.companies'))->keyBy('tenant_id');
+        $this->assertSame('active', $companiesReactivated[$this->tenantB->id]['status']);
+
+        $accessibleAfter = $this->getJson('/api/v1/companies/accessible?status=active')
+            ->assertOk()
+            ->json('data');
+        $this->assertContains($this->tenantB->id, collect($accessibleAfter)->pluck('id')->all());
     }
 
     private function createApprovedPeriodForTenant(

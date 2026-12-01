@@ -191,7 +191,7 @@ class EmployeeImportController extends BaseController
 
         return response()->streamDownload(function () use ($writer) {
             $writer->save('php://output');
-        }, 'Modelo_Importacao_Funcionarios_HumaCore.xlsx', [
+        }, 'Modelo_Importacao_Funcionarios_SCKJ_RH.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }

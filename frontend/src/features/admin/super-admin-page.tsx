@@ -58,7 +58,7 @@ import { PlansManagementTab } from '@/features/admin/plans-management-tab'
 import { PlatformBillingTab } from '@/features/admin/platform-billing-tab'
 import { RelationshipsAndSubscriptionsTab } from '@/features/admin/relationships-tab'
 import { CompanyDossierModal, CompanyPayrollReportsTab } from '@/features/admin/company-payroll-reports-tab'
-import type { Paginated, Tenant } from '@/types'
+import type { CompanyPayrollOverviewResponse, Paginated, Tenant, User } from '@/types'
 
 // ── Constantes Angola ─────────────────────────────────────────────────────────
 
@@ -464,8 +464,14 @@ export function SuperAdminPage() {
   })
 
   const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ['superadmin'] })
-    qc.invalidateQueries({ queryKey: ['dashboard', 'super-admin'] })
+    void qc.invalidateQueries({ queryKey: ['superadmin'], refetchType: 'all' })
+    void qc.invalidateQueries({ queryKey: ['dashboard', 'super-admin'], refetchType: 'all' })
+    void qc.invalidateQueries({ queryKey: ['companies', 'accessible'], refetchType: 'all' })
+    void qc.invalidateQueries({ queryKey: ['portfolio'], refetchType: 'all' })
+    void api
+      .get<User>('auth/me')
+      .then((freshUser) => useAuthStore.getState().setUser(freshUser))
+      .catch(() => {})
   }
 
   const openCreate = () => {
@@ -531,7 +537,39 @@ export function SuperAdminPage() {
   const setStatus = useMutation({
     mutationFn: ({ id, status }: { id: number; status: Tenant['status'] }) =>
       api.put<Tenant>(`superadmin/tenants/${id}`, { status }),
-    onSuccess: () => { toast.success(t('superAdminPage.companyStatusUpdated')); invalidate() },
+    onSuccess: (updatedTenant, variables) => {
+      const targetId = updatedTenant?.id ?? variables.id
+      const nextStatus = updatedTenant?.status ?? variables.status
+
+      qc.setQueriesData<Paginated<Tenant>>(
+        { queryKey: ['superadmin', 'all-tenants-for-scopes'] },
+        (old) =>
+          old
+            ? {
+                ...old,
+                data: old.data.map((item) =>
+                  item.id === targetId ? { ...item, status: nextStatus } : item,
+                ),
+              }
+            : old,
+      )
+
+      qc.setQueriesData<CompanyPayrollOverviewResponse>(
+        { queryKey: ['superadmin', 'payroll-reports-overview'] },
+        (old) =>
+          old
+            ? {
+                ...old,
+                companies: old.companies.map((c) =>
+                  c.tenant_id === targetId ? { ...c, status: nextStatus } : c,
+                ),
+              }
+            : old,
+      )
+
+      toast.success(t('superAdminPage.companyStatusUpdated'))
+      invalidate()
+    },
     onError: (e) => toast.error(getApiErrorMessage(e, t('common.error'))),
   })
 
@@ -1272,12 +1310,31 @@ export function SuperAdminPage() {
                                   </Button>
                                   <Button
                                     size="sm" variant="ghost"
-                                    title={tenantItem.status === 'suspended' ? t('superAdminPage.reactivateCompany') : t('superAdminPage.suspendCompany')}
-                                    aria-label={tenantItem.status === 'suspended' ? t('superAdminPage.reactivateCompany') : t('superAdminPage.suspendCompany')}
+                                    title={
+                                      tenantItem.status === 'active'
+                                        ? t('superAdminPage.deactivateCompany', { defaultValue: 'Desativar empresa' })
+                                        : t('superAdminPage.activateCompany', { defaultValue: 'Ativar empresa' })
+                                    }
+                                    aria-label={
+                                      tenantItem.status === 'active'
+                                        ? t('superAdminPage.deactivateCompany', { defaultValue: 'Desativar empresa' })
+                                        : t('superAdminPage.activateCompany', { defaultValue: 'Ativar empresa' })
+                                    }
                                     disabled={setStatus.isPending}
-                                    onClick={() => setStatus.mutate({ id: tenantItem.id, status: tenantItem.status === 'suspended' ? 'active' : 'suspended' })}
+                                    onClick={() =>
+                                      setStatus.mutate({
+                                        id: tenantItem.id,
+                                        status: tenantItem.status === 'active' ? 'inactive' : 'active',
+                                      })
+                                    }
                                   >
-                                    <Power className="h-3.5 w-3.5" />
+                                    <Power
+                                      className={
+                                        tenantItem.status === 'active'
+                                          ? 'h-3.5 w-3.5 text-amber-600'
+                                          : 'h-3.5 w-3.5 text-emerald-600'
+                                      }
+                                    />
                                   </Button>
                                 </>
                               )}

@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "HumaCore",
+    "name": "SCKJ - RH",
     "tagline": "Human Capital Management",
     "tagline_short": "Gestion RH",
     "system_status": "État du système"
@@ -414,7 +414,7 @@
     "processError": "Échec du traitement de l’importation.",
     "analyzing": "Analyse du fichier Excel...",
     "dropFile": "Cliquez ou déposez le fichier Excel (.xlsx) ici",
-    "compatibility": "Compatible avec les données Jiandaoyun (107 colonnes) ou le modèle standard HumaCore",
+    "compatibility": "Compatible avec les données Jiandaoyun (107 colonnes) ou le modèle standard SCKJ - RH",
     "needTemplate": "Besoin du modèle standard ?",
     "templateDescription": "Téléchargez un exemple de tableur configuré avec les champs en portugais.",
     "downloadTemplate": "Télécharger le modèle",
@@ -1650,7 +1650,7 @@
       "toastLinkCopied": "Lien copié !"
     },
     "invitation": {
-      "title": "Invitation HumanCore",
+      "title": "Invitation SCKJ - RH",
       "joinCompany": "Rejoindre {{company}} ({{email}})",
       "defaultSubtitle": "Activation du compte",
       "missingToken": "Jeton d'invitation manquant.",

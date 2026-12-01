@@ -277,6 +277,7 @@ Route::prefix('v1')->group(function () {
                 Route::post('payroll/periods/{period}/close', [PayrollController::class, 'close']);
                 Route::post('payroll/periods/{period}/reopen', [PayrollController::class, 'reopen']);
                 Route::post('payroll/periods/{period}/pay', [PayrollController::class, 'pay']);
+                Route::post('payroll/periods/{period}/mark-historical', [PayrollController::class, 'markHistorical']);
                 Route::get('payroll/periods/{period}/records', [PayrollController::class, 'records']);
                 Route::get('payroll/periods/{period}/events', [PayrollController::class, 'events']);
                 Route::get('payroll/periods/{period}/report', [PayrollPeriodReportController::class, 'show']);

@@ -87,9 +87,44 @@ class PayrollPeriodReport extends Model
             ->first();
     }
 
+    public function completeReportDocument(): ?PayrollPeriodReportDocument
+    {
+        return $this->latestDocumentOfType('complete_report');
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function includedCompleteReportItems(): array
+    {
+        $snapshot = $this->period?->totals_snapshot;
+        if (! is_array($snapshot)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            (array) ($snapshot['complete_report_items'] ?? []),
+            'is_string'
+        )));
+    }
+
     public function inssPaymentProofDocument(): ?PayrollPeriodReportDocument
     {
-        return $this->latestDocumentOfType('inss_payment_proof');
+        $direct = $this->latestDocumentOfType('inss_payment_proof');
+        if ($direct !== null) {
+            return $direct;
+        }
+
+        $complete = $this->completeReportDocument();
+        if ($complete !== null && (
+            in_array('inss_payment_proof', $this->includedCompleteReportItems(), true)
+            || $this->inss_payment_proof_sent
+            || $this->inss_paid
+        )) {
+            return $complete;
+        }
+
+        return null;
     }
 
     public function hasInssPaymentProof(): bool
@@ -111,12 +146,18 @@ class PayrollPeriodReport extends Model
             'payroll_sheet' => 'payroll_sheet_sent',
         ];
 
+        $completeDoc = $this->completeReportDocument();
+        $includedItems = $this->includedCompleteReportItems();
+
         $items = [];
         $allAttached = true;
         $allSent = true;
 
         foreach (self::MANDATORY_DOCUMENT_TYPES as $type) {
             $doc = $this->latestDocumentOfType($type);
+            if ($doc === null && $completeDoc !== null && in_array($type, $includedItems, true)) {
+                $doc = $completeDoc;
+            }
             $sentField = $sentFieldMap[$type];
             $attached = $doc !== null;
             $isSent = (bool) ($this->{$sentField} || ($doc?->is_sent ?? false));

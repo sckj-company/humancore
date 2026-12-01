@@ -31,6 +31,23 @@ class PayrollPeriodPolicy
         return $user->can('create_payroll');
     }
 
+    public function createHistorical(User $user): bool
+    {
+        return $user->can('create_payroll')
+            && ($user->can('process_payroll') || $user->can('approve_payroll') || $user->can('close_payroll'));
+    }
+
+    public function markHistorical(User $user, PayrollPeriod $period): bool
+    {
+        if (! in_array($period->status, ['open', 'failed'], true)) {
+            return false;
+        }
+
+        return $user->can('process_payroll')
+            || $user->can('approve_payroll')
+            || $user->can('close_payroll');
+    }
+
     public function process(User $user, PayrollPeriod $period): bool
     {
         return $user->can('process_payroll')

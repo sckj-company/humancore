@@ -278,7 +278,7 @@
     </table>
 
     <div class="footer">
-        HumanCore HRMS · {{ $tenant->name }} · {!! $bi('Dossiê gerado automaticamente', '系统自动生成') !!}
+        SCKJ - RH · {{ $tenant->name }} · {!! $bi('Dossiê gerado automaticamente', '系统自动生成') !!}
     </div>
 </body>
 </html>

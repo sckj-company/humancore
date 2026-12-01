@@ -21,6 +21,7 @@ use App\Services\SaaS\TenantProvisioningService;
 use App\Services\Tenant\TenantManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -605,6 +606,8 @@ class SuperAdminController extends BaseController
             );
         }
 
+        $this->flushTenantCaches($tenant->id);
+
         return $this->success(
             new TenantResource($tenant->fresh()),
             'Empresa criada com sucesso.',
@@ -1076,6 +1079,7 @@ class SuperAdminController extends BaseController
         ]);
 
         $tenant->update($data);
+        $this->flushTenantCaches($tenant->id);
 
         return $this->success(
             new TenantResource($tenant->fresh()),
@@ -1094,7 +1098,9 @@ class SuperAdminController extends BaseController
             return $this->error('Não é possível eliminar uma empresa com funcionários associados.', 422);
         }
 
+        $tenantId = $tenant->id;
         $tenant->delete();
+        $this->flushTenantCaches($tenantId);
 
         return $this->success(null, 'Empresa eliminada com sucesso.');
     }
@@ -1183,5 +1189,14 @@ class SuperAdminController extends BaseController
         app(TenantHierarchyService::class)->revokeRelationship($relationship);
 
         return $this->success(null, 'Relação entre empresas revogada com sucesso.');
+    }
+
+    private function flushTenantCaches(?int $tenantId = null): void
+    {
+        if ($tenantId !== null) {
+            app(PlanEntitlementService::class)->clearCacheForTenant($tenantId);
+        }
+
+        Cache::forever('executive_dashboard:tenant_version', (int) Cache::get('executive_dashboard:tenant_version', 0) + 1);
     }
 }

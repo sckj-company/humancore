@@ -109,7 +109,7 @@ export function CommandPalette({ open: controlledOpen, onOpenChange }: CommandPa
     <CommandDialog open={open} onOpenChange={setOpen}>
       <CommandInput
         placeholder={t('command.placeholder', {
-          defaultValue: 'Pesquisar no HRMS — funcionários, módulos, ações...',
+          defaultValue: 'Pesquisar no SCKJ - RH — funcionários, módulos, ações...',
         })}
         value={query}
         onValueChange={setQuery}

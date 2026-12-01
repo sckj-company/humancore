@@ -438,7 +438,7 @@ function CompanyDossierModalBody({
             type="button"
             size="sm"
             variant="outline"
-            disabled={!inspect?.period || (inspect.period.employees_count ?? 0) === 0 || busy}
+            disabled={!inspect?.period || (inspect.period.records_count ?? inspect.period.employees_count ?? 0) === 0 || busy}
             onClick={() => void handleDownloadStandaloneMap('inss')}
           >
             {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
@@ -448,7 +448,7 @@ function CompanyDossierModalBody({
             type="button"
             size="sm"
             variant="outline"
-            disabled={!inspect?.period || (inspect.period.employees_count ?? 0) === 0 || busy}
+            disabled={!inspect?.period || (inspect.period.records_count ?? inspect.period.employees_count ?? 0) === 0 || busy}
             onClick={() => void handleDownloadStandaloneMap('irt')}
           >
             {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
@@ -497,18 +497,13 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
   const [semester, setSemester] = useState<number>(now.getMonth() < 6 ? 1 : 2)
   const [lang, setLang] = useState<'bilingual' | 'pt'>('bilingual')
   const [companySearch, setCompanySearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active')
   const [selectedTenantIds, setSelectedTenantIds] = useState<number[]>([])
 
   const [dossierTargetId, setDossierTargetId] = useState<number | null>(null)
   const [bulkZipDialogOpen, setBulkZipDialogOpen] = useState(false)
   const [bulkSections, setBulkSections] = useState<CompanyDossierSection[]>(DOSSIER_SECTION_OPTIONS.map((s) => s.id))
   const [busyAction, setBusyAction] = useState<string | null>(null)
-
-  const filteredTenants = useMemo(() => {
-    const q = companySearch.trim().toLocaleLowerCase()
-    if (!q) return tenants
-    return tenants.filter((tnt) => `${tnt.name} ${tnt.tax_id ?? ''}`.toLocaleLowerCase().includes(q))
-  }, [tenants, companySearch])
 
   const overviewParams = useMemo(() => {
     const base: Record<string, unknown> = {
@@ -518,9 +513,8 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     if (periodicity === 'monthly') base.month = month
     if (periodicity === 'quarterly') base.quarter = quarter
     if (periodicity === 'semiannual') base.semester = semester
-    if (selectedTenantIds.length > 0) base.tenant_ids = selectedTenantIds.join(',')
     return base
-  }, [periodicity, year, month, quarter, semester, selectedTenantIds])
+  }, [periodicity, year, month, quarter, semester])
 
   const overviewQuery = useQuery({
     queryKey: ['superadmin', 'payroll-reports-overview', overviewParams],
@@ -529,8 +523,128 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     refetchOnMount: 'always',
   })
 
+  const tenantStatusById = useMemo(() => {
+    const map = new Map<number, Tenant['status']>()
+    for (const tnt of tenants) {
+      map.set(tnt.id, tnt.status)
+    }
+    return map
+  }, [tenants])
+
+  const getCompanyStatus = (c: CompanyPayrollOverviewItem): Tenant['status'] =>
+    tenantStatusById.get(c.tenant_id) ?? c.status ?? 'active'
+
+  const overview = overviewQuery.data
+  const allCompanies = useMemo(() => overview?.companies ?? [], [overview?.companies])
+
+  const { activeCount, inactiveCount, allCount } = useMemo(() => {
+    const overviewCompanies = overview?.companies
+    if (overviewCompanies) {
+      let active = 0
+      let inactive = 0
+      for (const c of overviewCompanies) {
+        if ((tenantStatusById.get(c.tenant_id) ?? c.status ?? 'active') === 'active') active += 1
+        else inactive += 1
+      }
+      return { activeCount: active, inactiveCount: inactive, allCount: overviewCompanies.length }
+    }
+    let active = 0
+    let inactive = 0
+    for (const tnt of tenants) {
+      if (tnt.status === 'active') active += 1
+      else inactive += 1
+    }
+    return { activeCount: active, inactiveCount: inactive, allCount: tenants.length }
+  }, [overview?.companies, tenants, tenantStatusById])
+
+  const statusFilteredCompanies = useMemo(() => {
+    if (statusFilter === 'all') return allCompanies
+    if (statusFilter === 'active') {
+      return allCompanies.filter((c) => (tenantStatusById.get(c.tenant_id) ?? c.status ?? 'active') === 'active')
+    }
+    return allCompanies.filter((c) => (tenantStatusById.get(c.tenant_id) ?? c.status ?? 'active') !== 'active')
+  }, [allCompanies, statusFilter, tenantStatusById])
+
+  const visibleCompanies = useMemo(() => {
+    const q = companySearch.trim().toLocaleLowerCase()
+    if (!q) return statusFilteredCompanies
+    return statusFilteredCompanies.filter((c) =>
+      `${c.name} ${c.tax_id ?? ''} ${c.slug}`.toLocaleLowerCase().includes(q),
+    )
+  }, [statusFilteredCompanies, companySearch])
+
+  const validSelectedTenantIds = useMemo(() => {
+    const validIds = new Set(statusFilteredCompanies.map((c) => c.tenant_id))
+    return selectedTenantIds.filter((id) => validIds.has(id))
+  }, [selectedTenantIds, statusFilteredCompanies])
+
+  const selectedIdSet = useMemo(() => new Set(validSelectedTenantIds), [validSelectedTenantIds])
+
+  const scopedCompanies = useMemo(() => {
+    if (validSelectedTenantIds.length > 0) {
+      return statusFilteredCompanies.filter((c) => selectedIdSet.has(c.tenant_id))
+    }
+    return visibleCompanies
+  }, [validSelectedTenantIds.length, statusFilteredCompanies, selectedIdSet, visibleCompanies])
+
+  const kpis = useMemo(() => {
+    let companiesWithApproved = 0
+    let inssPaidPeriodsCount = 0
+    let inssProofAttachedCount = 0
+    let totalInssIrt = 0
+    let totalNet = 0
+    let readyCount = 0
+
+    for (const c of scopedCompanies) {
+      if (c.has_approved_payroll) companiesWithApproved += 1
+      if (c.ready_for_dossier) readyCount += 1
+      inssPaidPeriodsCount += c.compliance.counts?.inss_paid ?? c.periods.filter((p) => p.inss_paid).length
+      inssProofAttachedCount +=
+        c.compliance.counts?.inss_payment_proof_attached ?? c.periods.filter((p) => p.inss_payment_proof_attached).length
+      totalInssIrt += c.total_inss + c.total_irt
+      totalNet += c.total_net
+    }
+
+    return {
+      companiesTotal: scopedCompanies.length,
+      companiesWithApproved,
+      inssPaidPeriodsCount,
+      inssProofAttachedCount,
+      totalInssIrt,
+      totalNet,
+      readyCount,
+    }
+  }, [scopedCompanies])
+
+  const exportTenantIds = useMemo(() => {
+    if (validSelectedTenantIds.length > 0) return validSelectedTenantIds
+    if (statusFilter !== 'all' || companySearch.trim() !== '') {
+      return visibleCompanies.map((c) => c.tenant_id)
+    }
+    return undefined
+  }, [validSelectedTenantIds, statusFilter, companySearch, visibleCompanies])
+
+  const allVisibleSelected =
+    visibleCompanies.length > 0 && visibleCompanies.every((c) => selectedIdSet.has(c.tenant_id))
+  const someVisibleSelected = visibleCompanies.some((c) => selectedIdSet.has(c.tenant_id))
+
+  const handleStatusFilterChange = (next: 'active' | 'inactive' | 'all') => {
+    setStatusFilter(next)
+    setSelectedTenantIds([])
+  }
+
   const toggleCompany = (id: number) => {
     setSelectedTenantIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  }
+
+  const toggleSelectAllVisible = () => {
+    const visibleIds = visibleCompanies.map((c) => c.tenant_id)
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleIds)
+      setSelectedTenantIds((prev) => prev.filter((id) => !visibleSet.has(id)))
+    } else {
+      setSelectedTenantIds((prev) => Array.from(new Set([...prev, ...visibleIds])))
+    }
   }
 
   const handleGeneralSummary = async (disposition: 'inline' | 'attachment') => {
@@ -546,7 +660,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
         month: periodicity === 'monthly' ? month : undefined,
         quarter: periodicity === 'quarterly' ? quarter : undefined,
         semester: periodicity === 'semiannual' ? semester : undefined,
-        tenant_ids: selectedTenantIds.length > 0 ? selectedTenantIds : undefined,
+        tenant_ids: exportTenantIds,
         lang,
         disposition,
       }
@@ -582,7 +696,7 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
       await api.downloadFilePost(
         'superadmin/payroll-reports/bulk-singular.zip',
         {
-          tenant_ids: selectedTenantIds.length > 0 ? selectedTenantIds : undefined,
+          tenant_ids: exportTenantIds,
           year,
           month,
           sections: bulkSections,
@@ -627,9 +741,55 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     }
   }
 
-  const overview = overviewQuery.data
-  const companies = overview?.companies ?? []
-  const readyCount = companies.filter((c) => c.ready_for_dossier).length
+  const scopeBadgeLabel =
+    validSelectedTenantIds.length === 1
+      ? t('companyReports.scopeSingle', { defaultValue: '1 empresa (Singular)' })
+      : validSelectedTenantIds.length > 1
+        ? t('companyReports.scopeSelected', {
+            count: validSelectedTenantIds.length,
+            defaultValue: `${validSelectedTenantIds.length} selecionadas`,
+          })
+        : statusFilter === 'active'
+          ? t('companyReports.scopeActiveAll', { count: visibleCompanies.length, defaultValue: `Ativas (${visibleCompanies.length})` })
+          : statusFilter === 'inactive'
+            ? t('companyReports.scopeInactiveAll', { count: visibleCompanies.length, defaultValue: `Inativas (${visibleCompanies.length})` })
+            : t('companyReports.scopeAll', { count: visibleCompanies.length, defaultValue: `Todas (${visibleCompanies.length})` })
+
+  const reportActionButtons = (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+        onClick={() => void handleGeneralSummary('inline')}
+      >
+        {busyAction === 'general-inline' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
+        {t('companyReports.printGeneralPdf', { defaultValue: 'Imprimir Resumo Geral PDF' })}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+        onClick={() => void handleGeneralSummary('attachment')}
+      >
+        {busyAction === 'general-attachment' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
+        {t('companyReports.downloadGeneralPdf', { defaultValue: 'Baixar Resumo Geral PDF' })}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+        onClick={() => setBulkZipDialogOpen(true)}
+      >
+        <Archive className="mr-1.5 h-3.5 w-3.5" />
+        {t('companyReports.bulkSingularZipBtn', {
+          defaultValue: `Baixar Singulares em Massa (${localizedMonthName(month, i18n.language)})`,
+        })}
+      </Button>
+    </div>
+  )
 
   return (
     <div className="space-y-4">
@@ -648,18 +808,112 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
               </CardDescription>
             </div>
             <Badge variant="outline" className="text-xs">
-              {selectedTenantIds.length === 0
-                ? t('companyReports.scopeAll', { count: tenants.length, defaultValue: `Todas (${tenants.length})` })
-                : selectedTenantIds.length === 1
-                  ? t('companyReports.scopeSingle', { defaultValue: '1 empresa (Singular)' })
-                  : t('companyReports.scopeSelected', { count: selectedTenantIds.length, defaultValue: `${selectedTenantIds.length} selecionadas` })}
+              {scopeBadgeLabel}
             </Badge>
           </div>
         </CardHeader>
+      </Card>
 
-        <CardContent className="space-y-4">
-          {/* Filtros de Periodicidade */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {/* KPIs Consolidados */}
+      {overview && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs text-muted-foreground">{t('companyReports.kpiApproved', { defaultValue: 'Empresas c/ Folha Aprovada' })}</p>
+              <p className="mt-1 text-xl font-bold tabular-nums">
+                {kpis.companiesWithApproved} / {kpis.companiesTotal}
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs text-muted-foreground">{t('companyReports.kpiInssPaid', { defaultValue: 'INSS Pago / Comprovativos' })}</p>
+              <p className="mt-1 text-xl font-bold tabular-nums">
+                {kpis.inssPaidPeriodsCount} / {kpis.inssProofAttachedCount}
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalInssIrt', { defaultValue: 'Total INSS + IRT' })}</p>
+              <p className="mt-1 text-xl font-bold tabular-nums">
+                {numFmt.format(kpis.totalInssIrt)} AOA
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalNet', { defaultValue: 'Total Salário Líquido' })}</p>
+              <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">
+                {numFmt.format(kpis.totalNet)} AOA
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Tabela de Empresas e Estados */}
+      <Card>
+        <div className="space-y-3 border-b p-4">
+          {/* Pesquisa + Filtros de Estado */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={companySearch}
+                onChange={(e) => setCompanySearch(e.target.value)}
+                placeholder={t('superAdminPage.searchCompanies', { defaultValue: 'Pesquisar empresas por nome ou NIF...' })}
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-md border bg-muted/40 p-0.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={statusFilter === 'active' ? 'default' : 'ghost'}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => handleStatusFilterChange('active')}
+                >
+                  {t('companyReports.statusFilterActive', { defaultValue: 'Ativas' })} ({activeCount})
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={statusFilter === 'inactive' ? 'default' : 'ghost'}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => handleStatusFilterChange('inactive')}
+                >
+                  {t('companyReports.statusFilterInactive', { defaultValue: 'Inativas' })} ({inactiveCount})
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={statusFilter === 'all' ? 'default' : 'ghost'}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => handleStatusFilterChange('all')}
+                >
+                  {t('companyReports.statusFilterAll', { defaultValue: 'Todas' })} ({allCount})
+                </Button>
+              </div>
+
+              {validSelectedTenantIds.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 text-xs"
+                  onClick={() => setSelectedTenantIds([])}
+                >
+                  {t('companyReports.clearSelection', { defaultValue: 'Limpar seleção' })} ({validSelectedTenantIds.length})
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Selects de Período, Ano, Mês e Idioma */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1">
               <Label className="text-xs">{t('companyReports.periodicity', { defaultValue: 'Periodicidade' })}</Label>
               <select
@@ -746,153 +1000,22 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
             </div>
           </div>
 
-          {/* Seleção rápida de empresas */}
-          <div className="space-y-2 rounded-md border bg-muted/15 p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[200px] flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={companySearch}
-                  onChange={(e) => setCompanySearch(e.target.value)}
-                  placeholder={t('superAdminPage.searchCompanies', { defaultValue: 'Pesquisar empresas por nome ou NIF...' })}
-                  className="h-8 pl-8 text-xs"
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 text-xs"
-                onClick={() => setSelectedTenantIds(filteredTenants.map((item) => item.id))}
-              >
-                {t('superAdminPage.selectAllCompanies', { defaultValue: 'Selecionar todas' })}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-8 text-xs"
-                disabled={selectedTenantIds.length === 0}
-                onClick={() => setSelectedTenantIds([])}
-              >
-                {t('companyReports.useAllScope', { defaultValue: 'Limpar seleção (Todas)' })}
-              </Button>
-            </div>
-
-            <div className="grid max-h-44 gap-2 overflow-y-auto rounded border border-border/60 bg-background p-2 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredTenants.map((tnt) => {
-                const checked = selectedTenantIds.includes(tnt.id)
-                return (
-                  <label
-                    key={tnt.id}
-                    className={`flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 transition-colors ${
-                      checked ? 'border-primary/50 bg-primary/10' : 'border-border/60 hover:bg-muted/40'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                      checked={checked}
-                      onChange={() => toggleCompany(tnt.id)}
-                    />
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="truncate text-xs font-medium leading-tight">{tnt.name}</p>
-                      <p className="truncate font-mono text-[11px] leading-tight text-muted-foreground">
-                        NIF: {tnt.tax_id?.trim() || '—'}
-                      </p>
-                    </div>
-                  </label>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Botões de Ação */}
+          {/* Botões de download logo acima da tabela */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-            <div className="text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Badge variant="outline" className="text-xs">
+                {scopeBadgeLabel}
+              </Badge>
               {overview ? (
                 <span>
                   {overview.range.label} · {overview.range.start_date} → {overview.range.end_date}
                 </span>
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busyAction !== null || tenants.length === 0}
-                onClick={() => void handleGeneralSummary('inline')}
-              >
-                {busyAction === 'general-inline' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
-                {t('companyReports.printGeneralPdf', { defaultValue: 'Imprimir Resumo Geral PDF' })}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={busyAction !== null || tenants.length === 0}
-                onClick={() => void handleGeneralSummary('attachment')}
-              >
-                {busyAction === 'general-attachment' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
-                {t('companyReports.downloadGeneralPdf', { defaultValue: 'Baixar Resumo Geral PDF' })}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={busyAction !== null || tenants.length === 0}
-                onClick={() => setBulkZipDialogOpen(true)}
-              >
-                <Archive className="mr-1.5 h-3.5 w-3.5" />
-                {t('companyReports.bulkSingularZipBtn', {
-                  defaultValue: `Baixar Singulares em Massa (${localizedMonthName(month, i18n.language)})`,
-                })}
-              </Button>
-            </div>
+            {reportActionButtons}
           </div>
-        </CardContent>
-      </Card>
-
-      {/* KPIs Consolidados */}
-      {overview && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground">{t('companyReports.kpiApproved', { defaultValue: 'Empresas c/ Folha Aprovada' })}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums">
-                {overview.totals.companies_with_approved_payroll} / {overview.totals.companies_total}
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground">{t('companyReports.kpiInssPaid', { defaultValue: 'INSS Pago / Comprovativos' })}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums">
-                {overview.totals.inss_paid_periods_count} / {overview.totals.inss_proof_attached_count}
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalInssIrt', { defaultValue: 'Total INSS + IRT' })}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums">
-                {numFmt.format(overview.totals.total_inss + overview.totals.total_irt)} AOA
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalNet', { defaultValue: 'Total Salário Líquido' })}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">
-                {numFmt.format(overview.totals.total_net)} AOA
-              </p>
-            </CardContent>
-          </Card>
         </div>
-      )}
 
-      {/* Tabela de Empresas e Estados */}
-      <Card>
         <CardContent className="p-0">
           {overviewQuery.isLoading ? (
             <div className="flex justify-center py-10">
@@ -903,6 +1026,19 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 text-left text-muted-foreground">
                   <tr>
+                    <th className="w-10 px-3 py-2.5">
+                      <input
+                        ref={(el) => {
+                          if (el) el.indeterminate = someVisibleSelected && !allVisibleSelected
+                        }}
+                        type="checkbox"
+                        className="h-4 w-4 cursor-pointer accent-primary"
+                        checked={allVisibleSelected}
+                        disabled={visibleCompanies.length === 0}
+                        aria-label={t('companyReports.selectAllVisible', { defaultValue: 'Selecionar todas as empresas listadas' })}
+                        onChange={toggleSelectAllVisible}
+                      />
+                    </th>
                     <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
                     <th className="px-3 py-2.5 text-center font-medium">{t('companyReports.colPeriods', { defaultValue: 'Folhas' })}</th>
                     <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_guide', { defaultValue: 'Guia INSS' })}</th>
@@ -916,100 +1052,126 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {companies.map((c: CompanyPayrollOverviewItem) => (
-                    <tr key={c.tenant_id} className="hover:bg-muted/30">
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center gap-2">
-                          <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
-                          <div>
-                            <p className="font-medium text-foreground">{c.name}</p>
-                            <p className="font-mono text-[10px] text-muted-foreground">
-                              NIF: {c.tax_id || '—'} · {c.employees_count} func.
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5 text-center tabular-nums">{c.periods_count}</td>
-                      {!c.has_approved_payroll ? (
-                        <td colSpan={6} className="px-3 py-2.5 text-center text-muted-foreground">
-                          {t('companyReports.noApprovedInPeriod', { defaultValue: 'Sem folha aprovada neste período' })}
+                  {visibleCompanies.map((c: CompanyPayrollOverviewItem) => {
+                    const isSelected = selectedIdSet.has(c.tenant_id)
+                    const companyStatus = getCompanyStatus(c)
+                    return (
+                      <tr key={c.tenant_id} className={isSelected ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/30'}>
+                        <td className="w-10 px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 cursor-pointer accent-primary"
+                            checked={isSelected}
+                            aria-label={t('companyReports.selectCompany', {
+                              name: c.name,
+                              defaultValue: `Selecionar ${c.name}`,
+                            })}
+                            onChange={() => toggleCompany(c.tenant_id)}
+                          />
                         </td>
-                      ) : (
-                        <>
-                          <td className="px-3 py-2.5 text-center">
-                            <BoolBadge ok={c.compliance.inss_guide_sent} trueText="Sim" falseText="Não" />
-                          </td>
-                          <td className="px-3 py-2.5 text-center">
-                            <BoolBadge ok={c.compliance.inss_payment_proof_sent} trueText="Sim" falseText="Não" />
-                          </td>
-                          <td className="px-3 py-2.5 text-center">
-                            <BoolBadge ok={c.compliance.inss_paid} trueText="Pago" falseText="Não" />
-                          </td>
-                          <td className="px-3 py-2.5 text-center">
-                            <BoolBadge ok={c.compliance.payslips_summary_sent} trueText="Sim" falseText="Não" />
-                          </td>
-                          <td className="px-3 py-2.5 text-center">
-                            <BoolBadge ok={c.compliance.payroll_sheet_sent} trueText="Sim" falseText="Não" />
-                          </td>
-                          <td className="px-3 py-2.5 text-center">
-                            <BoolBadge ok={c.compliance.is_summary_complete} trueText="Concluído" falseText="Pendente" />
-                          </td>
-                        </>
-                      )}
-                      <td className="px-3 py-2.5 text-right font-mono font-medium">
-                        {numFmt.format(c.total_net)} {c.currency}
-                      </td>
-                      <td className="px-3 py-2.5 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {periodicity === 'monthly' && c.has_approved_payroll && (
-                            <>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-7 px-2 text-xs"
-                                disabled={busyAction !== null}
-                                onClick={() => void handleRowTaxMap(c, 'inss')}
-                              >
-                                {busyAction === `row-inss-${c.tenant_id}` ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  'INSS'
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-medium text-foreground">{c.name}</p>
+                                {companyStatus !== 'active' && (
+                                  <Badge
+                                    variant={companyStatus === 'suspended' ? 'warning' : 'secondary'}
+                                    className="px-1.5 py-0 text-[10px]"
+                                  >
+                                    {t(`superAdminPage.tenantStatuses.${companyStatus}`, { defaultValue: companyStatus })}
+                                  </Badge>
                                 )}
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-7 px-2 text-xs"
-                                disabled={busyAction !== null}
-                                onClick={() => void handleRowTaxMap(c, 'irt')}
-                              >
-                                {busyAction === `row-irt-${c.tenant_id}` ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  'IRT'
-                                )}
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 px-2 text-xs"
-                            onClick={() => setDossierTargetId(c.tenant_id)}
-                          >
-                            <FileText className="mr-1 h-3 w-3" />
-                            {t('companyReports.dossierShort', { defaultValue: 'Dossiê PDF' })}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {companies.length === 0 && (
+                              </div>
+                              <p className="font-mono text-[10px] text-muted-foreground">
+                                NIF: {c.tax_id || '—'} · {c.employees_count} func.
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-center tabular-nums">{c.periods_count}</td>
+                        {!c.has_approved_payroll ? (
+                          <td colSpan={6} className="px-3 py-2.5 text-center text-muted-foreground">
+                            {t('companyReports.noApprovedInPeriod', { defaultValue: 'Sem folha aprovada neste período' })}
+                          </td>
+                        ) : (
+                          <>
+                            <td className="px-3 py-2.5 text-center">
+                              <BoolBadge ok={c.compliance.inss_guide_sent} trueText="Sim" falseText="Não" />
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              <BoolBadge ok={c.compliance.inss_payment_proof_sent} trueText="Sim" falseText="Não" />
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              <BoolBadge ok={c.compliance.inss_paid} trueText="Pago" falseText="Não" />
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              <BoolBadge ok={c.compliance.payslips_summary_sent} trueText="Sim" falseText="Não" />
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              <BoolBadge ok={c.compliance.payroll_sheet_sent} trueText="Sim" falseText="Não" />
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
+                              <BoolBadge ok={c.compliance.is_summary_complete} trueText="Concluído" falseText="Pendente" />
+                            </td>
+                          </>
+                        )}
+                        <td className="px-3 py-2.5 text-right font-mono font-medium">
+                          {numFmt.format(c.total_net)} {c.currency}
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            {periodicity === 'monthly' && c.has_approved_payroll && (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={busyAction !== null}
+                                  onClick={() => void handleRowTaxMap(c, 'inss')}
+                                >
+                                  {busyAction === `row-inss-${c.tenant_id}` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    'INSS'
+                                  )}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={busyAction !== null}
+                                  onClick={() => void handleRowTaxMap(c, 'irt')}
+                                >
+                                  {busyAction === `row-irt-${c.tenant_id}` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    'IRT'
+                                  )}
+                                </Button>
+                              </>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => setDossierTargetId(c.tenant_id)}
+                            >
+                              <FileText className="mr-1 h-3 w-3" />
+                              {t('companyReports.dossierShort', { defaultValue: 'Dossiê PDF' })}
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                  {visibleCompanies.length === 0 && (
                     <tr>
-                      <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
+                      <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">
                         {t('superAdminPage.noCompaniesFound', { defaultValue: 'Nenhuma empresa encontrada.' })}
                       </td>
                     </tr>
@@ -1077,14 +1239,14 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
               </div>
             </div>
 
-            {readyCount < companies.length && (
+            {kpis.readyCount < scopedCompanies.length && (
               <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   {t('companyReports.bulkZipWarning', {
-                    ready: readyCount,
-                    total: companies.length,
-                    defaultValue: `${readyCount} de ${companies.length} empresa(s) possuem comprovativo do INSS pronto no período exibido. Empresas sem comprovativo serão listadas no índice do ZIP.`,
+                    ready: kpis.readyCount,
+                    total: scopedCompanies.length,
+                    defaultValue: `${kpis.readyCount} de ${scopedCompanies.length} empresa(s) possuem comprovativo do INSS pronto no período exibido. Empresas sem comprovativo serão listadas no índice do ZIP.`,
                   })}
                 </span>
               </div>

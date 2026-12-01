@@ -139,7 +139,7 @@ export function EmployeeImportModal({ onSuccess }: Props) {
     setErrorMessage(null)
     setDownloadingTemplate(true)
     try {
-      await api.downloadFile('imports/employees/template', 'Modelo_Importacao_Funcionarios_HumaCore.xlsx')
+      await api.downloadFile('imports/employees/template', 'Modelo_Importacao_Funcionarios_SCKJ_RH.xlsx')
     } catch (err: unknown) {
       setErrorMessage(getApiErrorMessage(err, t('employeeImport.analysisError')))
     } finally {

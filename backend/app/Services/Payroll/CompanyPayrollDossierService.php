@@ -238,6 +238,8 @@ class CompanyPayrollDossierService
                 'period_end' => $period->period_end?->format('Y-m-d'),
                 'status' => $period->status,
                 'is_reportable' => $isReportable,
+                'is_external' => $period->isExternalHistorical(),
+                'records_count' => $period->records->count(),
                 'employees_count' => $periodFinancials['employees_count'] ?? 0,
                 'total_gross' => $periodFinancials['total_gross'] ?? 0.0,
                 'total_net' => $periodFinancials['total_net'] ?? 0.0,
@@ -371,6 +373,18 @@ class CompanyPayrollDossierService
             }
         }
 
+        if ($records->isEmpty() && $period->isExternalHistorical() && is_array($period->totals_snapshot)) {
+            $snap = $period->totals_snapshot;
+            $totals['employees_count'] = (int) ($snap['employee_count'] ?? 0);
+            $totals['total_gross'] = round((float) ($snap['total_gross'] ?? 0), 2);
+            $totals['total_inss_employee'] = round((float) ($snap['total_inss_employee'] ?? 0), 2);
+            $totals['total_inss_employer'] = round((float) ($snap['total_employer_inss'] ?? 0), 2);
+            $totals['total_inss'] = round((float) ($snap['total_inss'] ?? ($totals['total_inss_employee'] + $totals['total_inss_employer'])), 2);
+            $totals['total_irt'] = round((float) ($snap['total_irt'] ?? 0), 2);
+            $totals['total_net'] = round((float) ($snap['total_net'] ?? 0), 2);
+            $totals['total_employer_cost'] = round((float) ($snap['total_employer_cost'] ?? $totals['total_gross']), 2);
+        }
+
         return [
             'employees_count' => $totals['employees_count'],
             'totals' => $totals,
@@ -457,21 +471,53 @@ class CompanyPayrollDossierService
             lang: $lang,
         )->output();
 
+        // Historical single complete report PDF: return cover + uploaded complete PDF directly
+        if ($period->records->isEmpty() && $report?->completeReportDocument() !== null) {
+            $completePdf = $this->extractUploadedPdfBinary($report, 'complete_report');
+            if ($completePdf !== null) {
+                $chunks[] = $completePdf;
+                $mergedBinary = $this->merger->merge($chunks);
+                $ym = $period->period_start?->format('Y-m') ?? sprintf('%04d-%02d', $year, $month);
+                $slug = preg_replace('/[^a-z0-9-]+/i', '-', strtolower($tenant->slug ?: "empresa-{$tenant->id}"));
+
+                return [
+                    'binary' => $mergedBinary,
+                    'filename' => "resumo-completo-{$slug}-{$ym}.pdf",
+                    'period' => $period,
+                    'inss_paid' => $inssPaid,
+                ];
+            }
+        }
+
         // 2. Payroll Sheet (Landscape)
         if (in_array('payroll_sheet', $normalizedSections, true)) {
-            $chunks[] = $this->payslipPdf->renderPeriod($period, $lang)->output();
+            if ($period->records->isEmpty()) {
+                $uploadedSheet = $this->extractUploadedPdfBinary($report, 'payroll_sheet');
+                if ($uploadedSheet !== null) {
+                    $chunks[] = $uploadedSheet;
+                }
+            } else {
+                $chunks[] = $this->payslipPdf->renderPeriod($period, $lang)->output();
+            }
         }
 
         // 3. Employee Payslips (Portrait, mirrored)
-        if (in_array('payslips', $normalizedSections, true) && $period->records->isNotEmpty()) {
-            $sortedRecords = $period->records
-                ->sortBy(fn (PayrollRecord $r) => mb_strtolower((string) ($r->employee?->full_name ?? '')))
-                ->values();
-            $chunks[] = $this->payslipPdf->renderBulkBinary($sortedRecords, $lang);
+        if (in_array('payslips', $normalizedSections, true)) {
+            if ($period->records->isNotEmpty()) {
+                $sortedRecords = $period->records
+                    ->sortBy(fn (PayrollRecord $r) => mb_strtolower((string) ($r->employee?->full_name ?? '')))
+                    ->values();
+                $chunks[] = $this->payslipPdf->renderBulkBinary($sortedRecords, $lang);
+            } else {
+                $uploadedPayslips = $this->extractUploadedPdfBinary($report, 'payslips_summary_pdf');
+                if ($uploadedPayslips !== null) {
+                    $chunks[] = $uploadedPayslips;
+                }
+            }
         }
 
         // 4. INSS Map (Landscape)
-        if (in_array('inss_map', $normalizedSections, true)) {
+        if (in_array('inss_map', $normalizedSections, true) && ! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
             $chunks[] = PdfDocument::make(
                 view: 'pdf.inss-map',
                 data: [
@@ -490,7 +536,7 @@ class CompanyPayrollDossierService
         }
 
         // 5. IRT Map (Landscape)
-        if (in_array('irt_map', $normalizedSections, true)) {
+        if (in_array('irt_map', $normalizedSections, true) && ! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
             $chunks[] = PdfDocument::make(
                 view: 'pdf.irt-map',
                 data: [
@@ -551,18 +597,26 @@ class CompanyPayrollDossierService
 
         // 7. Attendance Report (Landscape)
         if (in_array('attendance', $normalizedSections, true)) {
-            $attendanceData = $this->buildTenantAttendanceReport($tenant, $period);
-            $chunks[] = PdfDocument::make(
-                view: 'pdf.attendance-report',
-                data: [
-                    'report' => $attendanceData,
-                    'operatorName' => $operatorName,
-                    'isSingleEmployee' => false,
-                ],
-                paper: 'a4',
-                orientation: 'landscape',
-                lang: $lang,
-            )->output();
+            $uploadedAttendance = $period->records->isEmpty()
+                ? $this->extractUploadedPdfBinary($report, 'attendance_report')
+                : null;
+
+            if ($uploadedAttendance !== null) {
+                $chunks[] = $uploadedAttendance;
+            } elseif (! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
+                $attendanceData = $this->buildTenantAttendanceReport($tenant, $period);
+                $chunks[] = PdfDocument::make(
+                    view: 'pdf.attendance-report',
+                    data: [
+                        'report' => $attendanceData,
+                        'operatorName' => $operatorName,
+                        'isSingleEmployee' => false,
+                    ],
+                    paper: 'a4',
+                    orientation: 'landscape',
+                    lang: $lang,
+                )->output();
+            }
         }
 
         $mergedBinary = $this->merger->merge($chunks);
@@ -922,6 +976,7 @@ class CompanyPayrollDossierService
                 'tenant_id' => $tenant->id,
                 'name' => $tenant->name,
                 'slug' => $tenant->slug,
+                'status' => $tenant->status,
                 'tax_id' => $tenant->tax_id,
                 'inss_number' => $tenant->inss_number,
                 'currency' => $tenant->currency ?? 'AOA',
@@ -1193,6 +1248,25 @@ class CompanyPayrollDossierService
                 $this->tenantManager->clear();
             }
         }
+    }
+
+    private function extractUploadedPdfBinary(?PayrollPeriodReport $report, string $docType): ?string
+    {
+        $doc = $report?->latestDocumentOfType($docType);
+        if (! $doc) {
+            return null;
+        }
+
+        $file = $this->storage->readBinary($doc->file_path);
+        if ($file === null) {
+            return null;
+        }
+
+        if (($file['extension'] === 'pdf' || str_contains($file['mime'], 'pdf')) && $this->merger->isValidPdf($file['contents'])) {
+            return $file['contents'];
+        }
+
+        return null;
     }
 
     private function sanitizeFilenameSlug(string $value): string

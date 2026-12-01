@@ -7,7 +7,7 @@ import {
   TrendingUp, Wallet, Building2, AlertTriangle, AlertCircle, Info,
   Loader2, Clock, Calendar, FileText, BarChart3, XCircle, Send,
   Banknote, RotateCcw, History, X, ExternalLink, Settings2, Calculator, Plus, Trash2, Search,
-  Printer, RefreshCw, FileCheck2,
+  Printer, RefreshCw, FileCheck2, FileUp,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -151,8 +151,9 @@ const eventLabel: Record<string, string> = {
   approved:    'Aprovado',
   rejected:    'Rejeitado',
   closed:      'Fechado',
-  reopened:    'Reaberto',
-  paid:        'Pago',
+  reopened:          'Reaberto',
+  paid:              'Pago',
+  marked_historical: 'Histórica',
 }
 
 const eventColor: Record<string, string> = {
@@ -165,6 +166,7 @@ const eventColor: Record<string, string> = {
   closed:    'bg-muted text-muted-foreground border-border',
   reopened:  'bg-amber-500/10 text-amber-600 border-amber-500/20',
   paid:      'bg-green-500/10 text-green-600 border-green-500/20',
+  marked_historical: 'bg-blue-500/10 text-blue-600 border-blue-500/20',
 }
 
 const categoryConfig: Record<string, { label: string; color: string }> = {
@@ -334,6 +336,20 @@ export function PayrollPeriodDetailPage() {
     },
     onError: (e) =>
       toast.error(getApiErrorMessage(e, t('payroll.detail.messages.deleteError', { defaultValue: 'Não foi possível eliminar a folha salarial.' }))),
+  })
+
+  const markHistoricalMutation = useMutation({
+    mutationFn: () => api.post<PayrollPeriod>(`payroll/periods/${id}/mark-historical`, { status: 'paid' }),
+    onSuccess: () => {
+      toast.success(
+        t('payroll.periodsPage.markedHistoricalSuccess', {
+          defaultValue: 'Período marcado como folha histórica. Já pode anexar os relatórios.',
+        }),
+      )
+      invalidate()
+      setReportOpen(true)
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('common.error'))),
   })
 
   const downloadPayslip = (recordId: number, filename: string) => {
@@ -515,6 +531,11 @@ export function PayrollPeriodDetailPage() {
                   <Badge variant="outline" className={`font-medium ${status.color}`}>
                     {t(`payroll.periodStatuses.${data.status}`, { defaultValue: status.label })}
                   </Badge>
+                  {(data.is_external || data.totals_snapshot?.is_external) && (
+                    <Badge variant="outline" className="text-xs">
+                      {t('payroll.periodsPage.historicalBadge', { defaultValue: 'Histórica' })}
+                    </Badge>
+                  )}
                 </div>
                 <p className="mt-1.5 text-sm text-muted-foreground flex flex-wrap items-center gap-3">
                   <span className="inline-flex items-center gap-1.5">
@@ -552,6 +573,38 @@ export function PayrollPeriodDetailPage() {
                   {t('payroll.detail.process')}
                 </Button>
               )}
+              {(data.status === 'open' || data.status === 'failed') &&
+                records.length === 0 &&
+                (hasPermission(user, 'process_payroll') ||
+                  hasPermission(user, 'approve_payroll') ||
+                  hasPermission(user, 'close_payroll')) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={markHistoricalMutation.isPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          t('payroll.periodsPage.markHistoricalConfirm', {
+                            name: data.name,
+                            defaultValue: `Converter o período "${data.name}" em folha histórica (sem processamento no sistema) para enviar os relatórios já prontos?`,
+                          }),
+                        )
+                      ) {
+                        markHistoricalMutation.mutate()
+                      }
+                    }}
+                  >
+                    {markHistoricalMutation.isPending ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FileUp className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    {t('payroll.periodsPage.markHistoricalAction', {
+                      defaultValue: 'Enviar Relatórios (Sem Processar)',
+                    })}
+                  </Button>
+                )}
               {data.status === 'processing' && (
                 <div className="flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 text-xs text-amber-700">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

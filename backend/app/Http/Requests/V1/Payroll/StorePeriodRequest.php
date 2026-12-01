@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\V1\Payroll;
 
+use App\Models\PayrollPeriod;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -11,7 +12,7 @@ class StorePeriodRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('create_payroll');
+        return $this->user()->can('create', PayrollPeriod::class);
     }
 
     public function rules(): array
@@ -23,6 +24,14 @@ class StorePeriodRequest extends FormRequest
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],
             'payment_date' => ['nullable', 'date'],
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'is_external' => ['sometimes', 'boolean'],
+            'status' => ['nullable', Rule::in(['closed', 'paid'])],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'employees_count' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'total_gross' => ['nullable', 'numeric', 'min:0'],
+            'total_net' => ['nullable', 'numeric', 'min:0'],
+            'total_inss' => ['nullable', 'numeric', 'min:0'],
+            'total_irt' => ['nullable', 'numeric', 'min:0'],
         ];
     }
 
