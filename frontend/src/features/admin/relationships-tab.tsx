@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { KpiCard } from '@/components/shared/kpi-card'
 import type { Paginated, Plan, Tenant, TenantEntitlements, TenantRelationship } from '@/types'
 
 export function RelationshipsAndSubscriptionsTab() {
@@ -126,8 +127,39 @@ export function RelationshipsAndSubscriptionsTab() {
     .filter((tn) => !tn.managed_by || String(tn.managed_by.manager_tenant_id) === managerId)
     .map((tn) => tn.id)
 
+  const activeRelationshipsCount = relationships.filter((r) => r.status === 'active').length
+  const managerTenantsCount = new Set(relationships.map((r) => r.manager_tenant_id)).size
+  const managedTenantsCount = new Set(relationships.map((r) => r.managed_tenant_id)).size
+
   return (
     <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          label={t('saas.relationships.kpiActiveLinks', { defaultValue: 'Vínculos Ativos' })}
+          value={activeRelationshipsCount}
+          icon={Link2}
+          accent="primary"
+        />
+        <KpiCard
+          label={t('saas.relationships.kpiManagers', { defaultValue: 'Empresas Gestoras' })}
+          value={managerTenantsCount}
+          icon={Building2}
+          accent="info"
+        />
+        <KpiCard
+          label={t('saas.relationships.kpiManaged', { defaultValue: 'Empresas Geridas' })}
+          value={managedTenantsCount}
+          icon={Settings2}
+          accent="success"
+        />
+        <KpiCard
+          label={t('saas.relationships.kpiPlans', { defaultValue: 'Planos Disponíveis' })}
+          value={plans.length}
+          icon={Check}
+          accent="neutral"
+        />
+      </div>
+
       <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>

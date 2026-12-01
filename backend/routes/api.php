@@ -153,6 +153,8 @@ Route::prefix('v1')->group(function () {
             Route::get('payroll-reports/tenants/{tenant}/irt-map.pdf', [CompanyPayrollReportController::class, 'downloadCompanyIrtMap']);
             Route::post('payroll-reports/bulk-singular.zip', [CompanyPayrollReportController::class, 'downloadBulkSingular']);
             Route::post('payroll-reports/general-summary.pdf', [CompanyPayrollReportController::class, 'downloadGeneralSummaryPdf']);
+            Route::put('payroll-reports/monthly-companies', [CompanyPayrollReportController::class, 'saveMonthlyCompanies']);
+            Route::post('payroll-reports/monthly-companies.pdf', [CompanyPayrollReportController::class, 'downloadMonthlyCompaniesPdf']);
         });
 
         // Rotas operacionais protegidas pela subscrição ativa do tenant

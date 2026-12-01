@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
+use App\Models\CompanyMonthlyReport;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Payroll\CompanyPayrollDossierService;
@@ -243,11 +244,7 @@ class CompanyPayrollReportController extends BaseController
         );
 
         $overview = $this->dossierService->buildOverview($tenants, $range);
-        $scopeLabel = $tenants->count() === 1
-            ? $tenants->first()->name
-            : ($tenantIds !== null
-                ? "{$tenants->count()} empresa(s) selecionada(s)"
-                : "Todas as empresas ({$tenants->count()})");
+        $scopeLabel = $this->resolveScopeLabel($tenants, $tenantIds);
 
         $pdf = $this->dossierService->renderGeneralSummaryPdf(
             overview: $overview,
@@ -262,6 +259,113 @@ class CompanyPayrollReportController extends BaseController
         }
 
         return $pdf->download($filename);
+    }
+
+    public function saveMonthlyCompanies(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'year' => ['required', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['required', 'integer', 'min:1', 'max:12'],
+            'entries' => ['required', 'array', 'min:1'],
+            'entries.*.tenant_id' => ['required', 'integer', 'exists:tenants,id'],
+            'entries.*.status' => ['required', 'string', Rule::in(CompanyMonthlyReport::STATUSES)],
+            'entries.*.observation' => ['nullable', 'string', 'max:2000'],
+            'entries.*.situation' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $accessibleTenants = $this->accessibleTenants($request->user());
+        $saved = $this->dossierService->upsertMonthlyCompanyReports(
+            accessibleTenants: $accessibleTenants,
+            year: (int) $validated['year'],
+            month: (int) $validated['month'],
+            entries: $validated['entries'],
+            actor: $request->user(),
+        );
+
+        return $this->success(
+            $saved->map(fn (CompanyMonthlyReport $item) => [
+                'tenant_id' => $item->tenant_id,
+                'year' => $item->year,
+                'month' => $item->month,
+                'status' => $item->status,
+                'observation' => $item->observation ?? '',
+                'situation' => $item->situation ?? '',
+                'updated_at' => $item->updated_at?->toIso8601String(),
+            ])->values()->all(),
+            'Relatório mensal das empresas guardado com sucesso.'
+        );
+    }
+
+    public function downloadMonthlyCompaniesPdf(Request $request): SymfonyResponse
+    {
+        $validated = $request->validate([
+            'year' => ['required', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['required', 'integer', 'min:1', 'max:12'],
+            'tenant_ids' => ['nullable', 'array'],
+            'tenant_ids.*' => ['integer'],
+            'entries' => ['nullable', 'array'],
+            'entries.*.tenant_id' => ['required', 'integer', 'exists:tenants,id'],
+            'entries.*.status' => ['required', 'string', Rule::in(CompanyMonthlyReport::STATUSES)],
+            'entries.*.observation' => ['nullable', 'string', 'max:2000'],
+            'entries.*.situation' => ['nullable', 'string', 'max:2000'],
+            'lang' => ['nullable', 'string'],
+            'disposition' => ['nullable', Rule::in(['inline', 'attachment'])],
+        ]);
+
+        $year = (int) $validated['year'];
+        $month = (int) $validated['month'];
+        $tenantIds = ! empty($validated['tenant_ids']) ? array_map('intval', $validated['tenant_ids']) : null;
+
+        $accessibleAll = $this->accessibleTenants($request->user());
+        if (! empty($validated['entries'])) {
+            $this->dossierService->upsertMonthlyCompanyReports(
+                accessibleTenants: $accessibleAll,
+                year: $year,
+                month: $month,
+                entries: $validated['entries'],
+                actor: $request->user(),
+            );
+        }
+
+        $tenants = $tenantIds !== null
+            ? $accessibleAll->whereIn('id', $tenantIds)->values()
+            : $accessibleAll;
+
+        if ($tenants->isEmpty()) {
+            return $this->error('Nenhuma empresa selecionada para gerar o relatório mensal.', 422);
+        }
+
+        $scopeLabel = $this->resolveScopeLabel($tenants, $tenantIds);
+        $pdf = $this->dossierService->renderMonthlyCompaniesPdf(
+            tenants: $tenants,
+            year: $year,
+            month: $month,
+            scopeLabel: $scopeLabel,
+            lang: $validated['lang'] ?? null,
+            actor: $request->user(),
+        );
+
+        $filename = sprintf('relatorio-mensal-empresas-%04d-%02d.pdf', $year, $month);
+        if (($validated['disposition'] ?? 'attachment') === 'inline') {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
+    }
+
+    /**
+     * @param  Collection<int, Tenant>  $tenants
+     * @param  array<int, int>|null  $tenantIds
+     */
+    private function resolveScopeLabel(Collection $tenants, ?array $tenantIds): string
+    {
+        if ($tenants->count() === 1) {
+            return $tenants->first()->name;
+        }
+
+        return $tenantIds !== null
+            ? "{$tenants->count()} empresa(s) selecionada(s)"
+            : "Todas as empresas ({$tenants->count()})";
     }
 
     /**

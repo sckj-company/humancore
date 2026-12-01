@@ -352,6 +352,7 @@ export function SuperAdminPage() {
   const canSetUserPassword = currentUser?.roles.includes('super-admin') ?? false
   const [searchParams] = useSearchParams()
   const urlStatus = searchParams.get('status')
+  const [activeSectionTab, setActiveSectionTab] = useState('tenants')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState(
     urlStatus && ['all', 'active', 'inactive', 'suspended', 'inactive_or_suspended'].includes(urlStatus)
@@ -444,7 +445,14 @@ export function SuperAdminPage() {
   const tenantPermissionsQuery = useQuery<TenantPermissionsResponse>({
     queryKey: ['superadmin', 'tenant-permissions'],
     queryFn: () => api.get<TenantPermissionsResponse>('superadmin/tenant-permissions'),
-    enabled: usersDialogOpen || userDialogOpen || !!editingTenantUser || permissionGroupDialogOpen || platformUserDialogOpen || !!editingPlatformUser,
+    enabled:
+      usersDialogOpen ||
+      userDialogOpen ||
+      !!editingTenantUser ||
+      permissionGroupDialogOpen ||
+      platformUserDialogOpen ||
+      !!editingPlatformUser ||
+      activeSectionTab === 'permission-groups',
   })
 
   const permissionGroupsQuery = useQuery({
@@ -1010,6 +1018,17 @@ export function SuperAdminPage() {
     return [...list].sort((a, b) => rank(a.status) - rank(b.status))
   }, [tenants?.data])
 
+  const platformUsersList = platformUsersQuery.data?.users ?? []
+  const fullPlatformAdminsCount = platformUsersList.filter((u) => u.roles.includes('super-admin')).length
+  const limitedPlatformAdminsCount = platformUsersList.length - fullPlatformAdminsCount
+  const activePlatformUsersCount = platformUsersList.filter((u) => u.is_active).length
+  const averageGroupPermissionsCount =
+    permissionGroupsList.length > 0
+      ? Math.round(
+          permissionGroupsList.reduce((acc, g) => acc + g.permissions.length, 0) / permissionGroupsList.length,
+        )
+      : 0
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -1034,90 +1053,8 @@ export function SuperAdminPage() {
         }
       />
 
-      {/* ── Dashboard do Super Admin ─────────────────────────────────── */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard
-          label={t('superAdminPage.kpiActiveCompanies', { defaultValue: 'Empresas Ativas' })}
-          value={activeTenantsCount}
-          icon={Building2}
-          accent="primary"
-          onClick={() => {
-            setStatusFilter('active')
-            setPage(1)
-          }}
-        />
-        <KpiCard
-          label={t('superAdminPage.kpiEmployees', { active: dashboardData?.kpis.active_employees ?? 0 })}
-          value={dashboardData?.kpis.total_employees ?? 0}
-          icon={Users}
-          accent="success"
-        />
-        <KpiCard
-          label={t('superAdminPage.kpiUsers', { superAdmins: dashboardData?.kpis.super_admins ?? 0 })}
-          value={dashboardData?.kpis.total_users ?? 0}
-          icon={UserCog}
-          accent="info"
-        />
-        <KpiCard
-          label={t('superAdminPage.kpiInactiveAndSuspended', {
-            defaultValue: 'Empresas Inativas e Suspensas',
-          })}
-          value={inactiveAndSuspendedCount}
-          icon={AlertTriangle}
-          accent={inactiveAndSuspendedCount > 0 ? 'warning' : 'neutral'}
-          onClick={() => {
-            setStatusFilter('inactive_or_suspended')
-            setPage(1)
-          }}
-        />
-      </div>
-
-      {dashboardData && (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card className="flex flex-col lg:col-span-2">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Activity className="h-4 w-4 text-primary" />
-                {t('superAdminPage.trendTitle')}
-              </CardTitle>
-              <CardDescription>{t('superAdminPage.trendDescription')}</CardDescription>
-            </CardHeader>
-            <CardContent className="flex-1 pt-2">
-              <Chart option={trendOption} height={220} />
-            </CardContent>
-          </Card>
-
-          <Card className="flex flex-col">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Globe2 className="h-4 w-4 text-primary" />
-                {t('superAdminPage.statusAndSizeTitle')}
-              </CardTitle>
-              <CardDescription>{t('superAdminPage.statusAndSizeDescription')}</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-1 flex-col justify-between gap-3 pt-2">
-              <Chart option={statusOption} height={175} />
-              <div className="grid grid-cols-3 gap-2 border-t pt-3 text-center text-xs">
-                <div>
-                  <p className="text-muted-foreground">{t('superAdminPage.sizeSmall')}</p>
-                  <p className="font-semibold tabular-nums">{dashboardData.segments.small}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">{t('superAdminPage.sizeMedium')}</p>
-                  <p className="font-semibold tabular-nums">{dashboardData.segments.medium}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">{t('superAdminPage.sizeLarge')}</p>
-                  <p className="font-semibold tabular-nums">{dashboardData.segments.large}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* ── Abas de Gestão ───────────────────────────────────────────── */}
-      <Tabs defaultValue="tenants" className="space-y-4">
+      {/* ── Abas de Gestão no Topo + Dashboard Dinâmico por Aba ────── */}
+      <Tabs value={activeSectionTab} onValueChange={setActiveSectionTab} className="space-y-4">
         <TabsList className="h-auto w-full flex-wrap justify-start gap-1.5 rounded-lg border border-border/60 bg-muted/60 p-1.5">
           <TabsTrigger value="tenants" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
             <Building2 className="h-4 w-4" />
@@ -1155,7 +1092,89 @@ export function SuperAdminPage() {
           )}
         </TabsList>
 
-        <TabsContent value="tenants">
+        <TabsContent value="tenants" className="space-y-4">
+          {/* Dashboard dinâmico da aba: Empresas */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              label={t('superAdminPage.kpiActiveCompanies', { defaultValue: 'Empresas Ativas' })}
+              value={activeTenantsCount}
+              icon={Building2}
+              accent="primary"
+              onClick={() => {
+                setStatusFilter('active')
+                setPage(1)
+              }}
+            />
+            <KpiCard
+              label={t('superAdminPage.kpiEmployees', { active: dashboardData?.kpis.active_employees ?? 0 })}
+              value={dashboardData?.kpis.total_employees ?? 0}
+              icon={Users}
+              accent="success"
+            />
+            <KpiCard
+              label={t('superAdminPage.kpiUsers', { superAdmins: dashboardData?.kpis.super_admins ?? 0 })}
+              value={dashboardData?.kpis.total_users ?? 0}
+              icon={UserCog}
+              accent="info"
+            />
+            <KpiCard
+              label={t('superAdminPage.kpiInactiveAndSuspended', {
+                defaultValue: 'Empresas Inativas e Suspensas',
+              })}
+              value={inactiveAndSuspendedCount}
+              icon={AlertTriangle}
+              accent={inactiveAndSuspendedCount > 0 ? 'warning' : 'neutral'}
+              onClick={() => {
+                setStatusFilter('inactive_or_suspended')
+                setPage(1)
+              }}
+            />
+          </div>
+
+          {dashboardData && (
+            <div className="grid gap-4 lg:grid-cols-3">
+              <Card className="flex flex-col lg:col-span-2">
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Activity className="h-4 w-4 text-primary" />
+                    {t('superAdminPage.trendTitle')}
+                  </CardTitle>
+                  <CardDescription>{t('superAdminPage.trendDescription')}</CardDescription>
+                </CardHeader>
+                <CardContent className="flex-1 pt-2">
+                  <Chart option={trendOption} height={220} />
+                </CardContent>
+              </Card>
+
+              <Card className="flex flex-col">
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Globe2 className="h-4 w-4 text-primary" />
+                    {t('superAdminPage.statusAndSizeTitle')}
+                  </CardTitle>
+                  <CardDescription>{t('superAdminPage.statusAndSizeDescription')}</CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-1 flex-col justify-between gap-3 pt-2">
+                  <Chart option={statusOption} height={175} />
+                  <div className="grid grid-cols-3 gap-2 border-t pt-3 text-center text-xs">
+                    <div>
+                      <p className="text-muted-foreground">{t('superAdminPage.sizeSmall')}</p>
+                      <p className="font-semibold tabular-nums">{dashboardData.segments.small}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">{t('superAdminPage.sizeMedium')}</p>
+                      <p className="font-semibold tabular-nums">{dashboardData.segments.medium}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">{t('superAdminPage.sizeLarge')}</p>
+                      <p className="font-semibold tabular-nums">{dashboardData.segments.large}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
           <Card>
             <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -1457,7 +1476,34 @@ export function SuperAdminPage() {
           </Card>
         </TabsContent>
 
-          <TabsContent value="permission-groups">
+          <TabsContent value="permission-groups" className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <KpiCard
+                label={t('superAdminPage.kpiPermissionGroups', { defaultValue: 'Grupos de Permissões' })}
+                value={permissionGroupsList.length}
+                icon={Layers}
+                accent="primary"
+              />
+              <KpiCard
+                label={t('superAdminPage.kpiCatalogPermissions', { defaultValue: 'Permissões no Catálogo' })}
+                value={tenantPermissionList.length}
+                icon={ShieldCheck}
+                accent="info"
+              />
+              <KpiCard
+                label={t('superAdminPage.kpiAvgPermissionsPerGroup', { defaultValue: 'Média Permissões / Grupo' })}
+                value={averageGroupPermissionsCount}
+                icon={KeyRound}
+                accent="success"
+              />
+              <KpiCard
+                label={t('superAdminPage.kpiActiveCompanies', { defaultValue: 'Empresas Ativas' })}
+                value={activeTenantsCount}
+                icon={Building2}
+                accent="neutral"
+              />
+            </div>
+
             <Card>
               <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -1574,7 +1620,34 @@ export function SuperAdminPage() {
         )}
 
         {canManagePlatformUsers && (
-          <TabsContent value="platform-users">
+          <TabsContent value="platform-users" className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <KpiCard
+                label={t('superAdminPage.kpiPlatformUsers', { defaultValue: 'Utilizadores de Plataforma' })}
+                value={platformUsersList.length}
+                icon={Users}
+                accent="primary"
+              />
+              <KpiCard
+                label={t('superAdminPage.kpiFullSuperAdmins', { defaultValue: 'Super-Admins Totais' })}
+                value={fullPlatformAdminsCount}
+                icon={ShieldCheck}
+                accent="success"
+              />
+              <KpiCard
+                label={t('superAdminPage.kpiLimitedSuperAdmins', { defaultValue: 'Acesso Restrito' })}
+                value={limitedPlatformAdminsCount}
+                icon={UserCog}
+                accent="info"
+              />
+              <KpiCard
+                label={t('superAdminPage.kpiActivePlatformUsers', { defaultValue: 'Contas Ativas' })}
+                value={activePlatformUsersCount}
+                icon={Activity}
+                accent="neutral"
+              />
+            </div>
+
             <Card>
               <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
                 <div>

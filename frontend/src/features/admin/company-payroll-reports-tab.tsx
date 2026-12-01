@@ -1,16 +1,18 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
   Archive,
   Building2,
   CheckCircle2,
+  ClipboardList,
   Download,
   FileSpreadsheet,
   FileText,
   Loader2,
   Printer,
+  Save,
   Search,
   XCircle,
 } from 'lucide-react'
@@ -32,6 +34,7 @@ import { Label } from '@/components/ui/label'
 import type {
   CompanyDossierInspectResponse,
   CompanyDossierSection,
+  CompanyMonthlyReportStatus,
   CompanyPayrollOverviewItem,
   CompanyPayrollOverviewResponse,
   CompanyPayrollReportPeriodicity,
@@ -485,11 +488,26 @@ function CompanyDossierModalBody({
   )
 }
 
+const MONTHLY_STATUS_SELECT_CLASSES: Record<CompanyMonthlyReportStatus, string> = {
+  ok: 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium',
+  andamento: 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium',
+  cancelado: 'border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-medium',
+}
+
+interface MonthlyEntryDraft {
+  status: CompanyMonthlyReportStatus
+  observation: string
+  situation: string
+}
+
 export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
   const { t, i18n } = useTranslation()
+  const qc = useQueryClient()
   const now = new Date()
+  const currentDateLabel = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`
   const numFmt = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }), [i18n.language])
 
+  const [viewMode, setViewMode] = useState<'compliance' | 'monthly_companies'>('compliance')
   const [periodicity, setPeriodicity] = useState<CompanyPayrollReportPeriodicity>('monthly')
   const [year, setYear] = useState<number>(now.getFullYear())
   const [month, setMonth] = useState<number>(now.getMonth() + 1)
@@ -499,6 +517,8 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
   const [companySearch, setCompanySearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active')
   const [selectedTenantIds, setSelectedTenantIds] = useState<number[]>([])
+  const [monthlyDrafts, setMonthlyDrafts] = useState<Record<string, Record<number, MonthlyEntryDraft>>>({})
+  const [savingMonthly, setSavingMonthly] = useState(false)
 
   const [dossierTargetId, setDossierTargetId] = useState<number | null>(null)
   const [bulkZipDialogOpen, setBulkZipDialogOpen] = useState(false)
@@ -647,6 +667,212 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
     }
   }
 
+  const periodKey = `${year}-${month}`
+
+  const getServerMonthlyEntry = (c: CompanyPayrollOverviewItem): MonthlyEntryDraft => ({
+    status: c.monthly_report?.status ?? 'andamento',
+    observation: c.monthly_report?.observation ?? '',
+    situation: c.monthly_report?.situation ?? '',
+  })
+
+  const getMonthlyEntry = (c: CompanyPayrollOverviewItem): MonthlyEntryDraft =>
+    monthlyDrafts[periodKey]?.[c.tenant_id] ?? getServerMonthlyEntry(c)
+
+  const isMonthlyRowDirty = (c: CompanyPayrollOverviewItem, override?: MonthlyEntryDraft): boolean => {
+    const draft = override ?? monthlyDrafts[periodKey]?.[c.tenant_id]
+    if (!draft) return false
+    const server = getServerMonthlyEntry(c)
+    return (
+      draft.status !== server.status ||
+      draft.observation !== server.observation ||
+      draft.situation !== server.situation
+    )
+  }
+
+  const dirtyMonthlyEntries = useMemo(() => {
+    const periodDrafts = monthlyDrafts[periodKey]
+    if (!periodDrafts) return []
+    const entries: Array<{ tenant_id: number } & MonthlyEntryDraft> = []
+    for (const c of allCompanies) {
+      const draft = periodDrafts[c.tenant_id]
+      if (!draft) continue
+      const server: MonthlyEntryDraft = {
+        status: c.monthly_report?.status ?? 'andamento',
+        observation: c.monthly_report?.observation ?? '',
+        situation: c.monthly_report?.situation ?? '',
+      }
+      if (
+        draft.status !== server.status ||
+        draft.observation !== server.observation ||
+        draft.situation !== server.situation
+      ) {
+        entries.push({ tenant_id: c.tenant_id, ...draft })
+      }
+    }
+    return entries
+  }, [allCompanies, monthlyDrafts, periodKey])
+
+  const monthlyKpis = useMemo(() => {
+    let ok = 0
+    let andamento = 0
+    let cancelado = 0
+    const periodDrafts = monthlyDrafts[periodKey] ?? {}
+    for (const c of scopedCompanies) {
+      const st = periodDrafts[c.tenant_id]?.status ?? c.monthly_report?.status ?? 'andamento'
+      if (st === 'ok') ok += 1
+      else if (st === 'cancelado') cancelado += 1
+      else andamento += 1
+    }
+    return {
+      total: scopedCompanies.length,
+      ok,
+      andamento,
+      cancelado,
+    }
+  }, [scopedCompanies, monthlyDrafts, periodKey])
+
+  const applySavedEntriesToCache = (savedList: Array<{ tenant_id: number; status: CompanyMonthlyReportStatus; observation: string; situation: string; updated_at?: string | null }>) => {
+    const byTenant = new Map(savedList.map((item) => [item.tenant_id, item]))
+    qc.setQueryData<CompanyPayrollOverviewResponse>(
+      ['superadmin', 'payroll-reports-overview', overviewParams],
+      (old) =>
+        old
+          ? {
+              ...old,
+              companies: old.companies.map((c) => {
+                const saved = byTenant.get(c.tenant_id)
+                if (!saved) return c
+                return {
+                  ...c,
+                  monthly_report: {
+                    status: saved.status,
+                    observation: saved.observation ?? '',
+                    situation: saved.situation ?? '',
+                    updated_at: saved.updated_at ?? null,
+                  },
+                }
+              }),
+            }
+          : old,
+    )
+    setMonthlyDrafts((prev) => {
+      const current = prev[periodKey]
+      if (!current) return prev
+      const nextPeriod = { ...current }
+      for (const saved of savedList) {
+        delete nextPeriod[saved.tenant_id]
+      }
+      return { ...prev, [periodKey]: nextPeriod }
+    })
+  }
+
+  const persistMonthlyEntries = async (
+    entries: Array<{ tenant_id: number } & MonthlyEntryDraft>,
+    options?: { showToast?: boolean },
+  ): Promise<boolean> => {
+    if (entries.length === 0) return true
+    setSavingMonthly(true)
+    try {
+      const saved = await api.put<Array<{ tenant_id: number; status: CompanyMonthlyReportStatus; observation: string; situation: string; updated_at?: string | null }>>(
+        'superadmin/payroll-reports/monthly-companies',
+        { year, month, entries },
+      )
+      applySavedEntriesToCache(saved)
+      if (options?.showToast) {
+        toast.success(t('companyReports.monthlySavedToast', { defaultValue: 'Dados do relatório mensal guardados.' }))
+      }
+      return true
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, t('companyReports.monthlySaveError', { defaultValue: 'Erro ao guardar dados do relatório mensal.' })))
+      return false
+    } finally {
+      setSavingMonthly(false)
+    }
+  }
+
+  const updateMonthlyDraft = (c: CompanyPayrollOverviewItem, patch: Partial<MonthlyEntryDraft>): MonthlyEntryDraft => {
+    const base = getMonthlyEntry(c)
+    const updated: MonthlyEntryDraft = { ...base, ...patch }
+    setMonthlyDrafts((prev) => ({
+      ...prev,
+      [periodKey]: {
+        ...(prev[periodKey] ?? {}),
+        [c.tenant_id]: updated,
+      },
+    }))
+    return updated
+  }
+
+  const toggleMonthlyCompaniesMode = () => {
+    if (viewMode === 'monthly_companies') {
+      setViewMode('compliance')
+      return
+    }
+    if (periodicity !== 'monthly') {
+      setPeriodicity('monthly')
+    }
+    setViewMode('monthly_companies')
+  }
+
+  const handleMonthlyCompaniesPdf = async (disposition: 'inline' | 'attachment') => {
+    const previewTab = disposition === 'inline' ? window.open('', '_blank') : null
+    if (previewTab) {
+      previewTab.document.write('<p style="font-family:sans-serif;padding:24px;">A gerar relatório mensal de empresas...</p>')
+    }
+    setBusyAction(`monthly-companies-${disposition}`)
+    try {
+      const entriesMap = new Map<number, { tenant_id: number } & MonthlyEntryDraft>()
+      for (const c of scopedCompanies) {
+        entriesMap.set(c.tenant_id, { tenant_id: c.tenant_id, ...getMonthlyEntry(c) })
+      }
+      for (const d of dirtyMonthlyEntries) {
+        entriesMap.set(d.tenant_id, d)
+      }
+      const entries = Array.from(entriesMap.values())
+
+      const payload = {
+        year,
+        month,
+        tenant_ids: exportTenantIds,
+        entries,
+        lang,
+        disposition,
+      }
+
+      if (disposition === 'inline') {
+        const blob = await api.fetchBlobPost('superadmin/payroll-reports/monthly-companies.pdf', payload)
+        const blobUrl = URL.createObjectURL(blob)
+        if (previewTab && !previewTab.closed) previewTab.location.href = blobUrl
+        else window.open(blobUrl, '_blank')
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+      } else {
+        await api.downloadFilePost(
+          'superadmin/payroll-reports/monthly-companies.pdf',
+          payload,
+          `relatorio-mensal-empresas-${year}-${String(month).padStart(2, '0')}.pdf`,
+        )
+      }
+
+      applySavedEntriesToCache(
+        entries.map((entry) => ({
+          ...entry,
+          updated_at: new Date().toISOString(),
+        })),
+      )
+      toast.success(t('common.success'))
+    } catch (error) {
+      if (previewTab && !previewTab.closed) previewTab.close()
+      toast.error(
+        getApiErrorMessage(
+          error,
+          t('companyReports.monthlyReportPdfError', { defaultValue: 'Erro ao gerar relatório mensal de empresas.' }),
+        ),
+      )
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   const handleGeneralSummary = async (disposition: 'inline' | 'attachment') => {
     const previewTab = disposition === 'inline' ? window.open('', '_blank') : null
     if (previewTab) {
@@ -755,39 +981,97 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
             ? t('companyReports.scopeInactiveAll', { count: visibleCompanies.length, defaultValue: `Inativas (${visibleCompanies.length})` })
             : t('companyReports.scopeAll', { count: visibleCompanies.length, defaultValue: `Todas (${visibleCompanies.length})` })
 
+  const isMonthlyMode = viewMode === 'monthly_companies'
+
   const reportActionButtons = (
     <div className="flex flex-wrap items-center gap-2">
       <Button
         type="button"
-        variant="outline"
+        variant={isMonthlyMode ? 'default' : 'outline'}
         size="sm"
-        disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-        onClick={() => void handleGeneralSummary('inline')}
+        disabled={busyAction !== null}
+        onClick={toggleMonthlyCompaniesMode}
       >
-        {busyAction === 'general-inline' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
-        {t('companyReports.printGeneralPdf', { defaultValue: 'Imprimir Resumo Geral PDF' })}
+        <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
+        {t('companyReports.monthlyCompaniesBtn', { defaultValue: 'Relatório Mensal Empresas' })}
       </Button>
-      <Button
-        type="button"
-        size="sm"
-        disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-        onClick={() => void handleGeneralSummary('attachment')}
-      >
-        {busyAction === 'general-attachment' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
-        {t('companyReports.downloadGeneralPdf', { defaultValue: 'Baixar Resumo Geral PDF' })}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-        onClick={() => setBulkZipDialogOpen(true)}
-      >
-        <Archive className="mr-1.5 h-3.5 w-3.5" />
-        {t('companyReports.bulkSingularZipBtn', {
-          defaultValue: `Baixar Singulares em Massa (${localizedMonthName(month, i18n.language)})`,
-        })}
-      </Button>
+
+      {isMonthlyMode ? (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={savingMonthly || busyAction !== null || dirtyMonthlyEntries.length === 0}
+            onClick={() => void persistMonthlyEntries(dirtyMonthlyEntries, { showToast: true })}
+          >
+            {savingMonthly ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1.5 h-3.5 w-3.5" />}
+            {t('companyReports.monthlySaveBtn', { defaultValue: 'Guardar Alterações' })}
+            {dirtyMonthlyEntries.length > 0 ? ` (${dirtyMonthlyEntries.length})` : ''}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+            onClick={() => void handleMonthlyCompaniesPdf('inline')}
+          >
+            {busyAction === 'monthly-companies-inline' ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Printer className="mr-1.5 h-3.5 w-3.5" />
+            )}
+            {t('companyReports.printMonthlyCompaniesPdf', { defaultValue: 'Imprimir Relatório Mensal PDF' })}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+            onClick={() => void handleMonthlyCompaniesPdf('attachment')}
+          >
+            {busyAction === 'monthly-companies-attachment' ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+            )}
+            {t('companyReports.downloadMonthlyCompaniesPdf', { defaultValue: 'Baixar Relatório Mensal PDF' })}
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+            onClick={() => void handleGeneralSummary('inline')}
+          >
+            {busyAction === 'general-inline' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
+            {t('companyReports.printGeneralPdf', { defaultValue: 'Imprimir Resumo Geral PDF' })}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+            onClick={() => void handleGeneralSummary('attachment')}
+          >
+            {busyAction === 'general-attachment' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
+            {t('companyReports.downloadGeneralPdf', { defaultValue: 'Baixar Resumo Geral PDF' })}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+            onClick={() => setBulkZipDialogOpen(true)}
+          >
+            <Archive className="mr-1.5 h-3.5 w-3.5" />
+            {t('companyReports.bulkSingularZipBtn', {
+              defaultValue: `Baixar Singulares em Massa (${localizedMonthName(month, i18n.language)})`,
+            })}
+          </Button>
+        </>
+      )}
     </div>
   )
 
@@ -816,40 +1100,69 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
 
       {/* KPIs Consolidados */}
       {overview && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground">{t('companyReports.kpiApproved', { defaultValue: 'Empresas c/ Folha Aprovada' })}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums">
-                {kpis.companiesWithApproved} / {kpis.companiesTotal}
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground">{t('companyReports.kpiInssPaid', { defaultValue: 'INSS Pago / Comprovativos' })}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums">
-                {kpis.inssPaidPeriodsCount} / {kpis.inssProofAttachedCount}
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalInssIrt', { defaultValue: 'Total INSS + IRT' })}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums">
-                {numFmt.format(kpis.totalInssIrt)} AOA
-              </p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalNet', { defaultValue: 'Total Salário Líquido' })}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">
-                {numFmt.format(kpis.totalNet)} AOA
-              </p>
-            </CardContent>
-          </Card>
-        </div>
+        isMonthlyMode ? (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Card>
+              <CardContent className="pt-5">
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyTotal', { defaultValue: 'Empresas no Relatório' })}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums">{monthlyKpis.total}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyOk', { defaultValue: 'Estado: Ok' })}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">{monthlyKpis.ok}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyProgress', { defaultValue: 'Estado: Andamento' })}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-amber-600">{monthlyKpis.andamento}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiMonthlyCancelled', { defaultValue: 'Estado: Cancelado' })}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-rose-600">{monthlyKpis.cancelado}</p>
+              </CardContent>
+            </Card>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Card>
+              <CardContent className="pt-5">
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiApproved', { defaultValue: 'Empresas c/ Folha Aprovada' })}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums">
+                  {kpis.companiesWithApproved} / {kpis.companiesTotal}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiInssPaid', { defaultValue: 'INSS Pago / Comprovativos' })}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums">
+                  {kpis.inssPaidPeriodsCount} / {kpis.inssProofAttachedCount}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalInssIrt', { defaultValue: 'Total INSS + IRT' })}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums">
+                  {numFmt.format(kpis.totalInssIrt)} AOA
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <p className="text-xs text-muted-foreground">{t('companyReports.kpiTotalNet', { defaultValue: 'Total Salário Líquido' })}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600">
+                  {numFmt.format(kpis.totalNet)} AOA
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+        )
       )}
 
       {/* Tabela de Empresas e Estados */}
@@ -919,7 +1232,13 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
               <select
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
                 value={periodicity}
-                onChange={(e) => setPeriodicity(e.target.value as CompanyPayrollReportPeriodicity)}
+                onChange={(e) => {
+                  const next = e.target.value as CompanyPayrollReportPeriodicity
+                  setPeriodicity(next)
+                  if (next !== 'monthly' && viewMode === 'monthly_companies') {
+                    setViewMode('compliance')
+                  }
+                }}
               >
                 <option value="monthly">{t('companyReports.periodicities.monthly', { defaultValue: 'Mensal' })}</option>
                 <option value="quarterly">{t('companyReports.periodicities.quarterly', { defaultValue: 'Trimestral' })}</option>
@@ -1040,21 +1359,34 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                       />
                     </th>
                     <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
-                    <th className="px-3 py-2.5 text-center font-medium">{t('companyReports.colPeriods', { defaultValue: 'Folhas' })}</th>
-                    <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_guide', { defaultValue: 'Guia INSS' })}</th>
-                    <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_proof', { defaultValue: 'Comp. INSS' })}</th>
-                    <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_paid', { defaultValue: 'INSS Pago' })}</th>
-                    <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.payslips', { defaultValue: 'Recibos' })}</th>
-                    <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.sheet', { defaultValue: 'Folha' })}</th>
-                    <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.summary', { defaultValue: 'Resumo' })}</th>
-                    <th className="px-3 py-2.5 text-right font-medium">{t('payroll.periodsPage.netTotal', { defaultValue: 'Líquido' })}</th>
-                    <th className="px-3 py-2.5 text-right font-medium">{t('common.actions', { defaultValue: 'Ações' })}</th>
+                    {isMonthlyMode ? (
+                      <>
+                        <th className="min-w-[180px] px-3 py-2.5 font-medium">{t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })}</th>
+                        <th className="w-40 px-3 py-2.5 font-medium">{t('companyReports.colState', { defaultValue: 'Estado' })}</th>
+                        <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colObservation', { defaultValue: 'Observação' })}</th>
+                        <th className="min-w-[200px] px-3 py-2.5 font-medium">{t('companyReports.colSituation', { defaultValue: 'Situação' })}</th>
+                        <th className="w-28 px-3 py-2.5 text-center font-medium">{t('companyReports.colDate', { defaultValue: 'Data' })}</th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="px-3 py-2.5 text-center font-medium">{t('companyReports.colPeriods', { defaultValue: 'Folhas' })}</th>
+                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_guide', { defaultValue: 'Guia INSS' })}</th>
+                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_proof', { defaultValue: 'Comp. INSS' })}</th>
+                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_paid', { defaultValue: 'INSS Pago' })}</th>
+                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.payslips', { defaultValue: 'Recibos' })}</th>
+                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.sheet', { defaultValue: 'Folha' })}</th>
+                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.summary', { defaultValue: 'Resumo' })}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('payroll.periodsPage.netTotal', { defaultValue: 'Líquido' })}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('common.actions', { defaultValue: 'Ações' })}</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {visibleCompanies.map((c: CompanyPayrollOverviewItem) => {
                     const isSelected = selectedIdSet.has(c.tenant_id)
                     const companyStatus = getCompanyStatus(c)
+                    const monthlyEntry = isMonthlyMode ? getMonthlyEntry(c) : null
                     return (
                       <tr key={c.tenant_id} className={isSelected ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/30'}>
                         <td className="w-10 px-3 py-2.5">
@@ -1090,88 +1422,161 @@ export function CompanyPayrollReportsTab({ tenants }: { tenants: Tenant[] }) {
                             </div>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 text-center tabular-nums">{c.periods_count}</td>
-                        {!c.has_approved_payroll ? (
-                          <td colSpan={6} className="px-3 py-2.5 text-center text-muted-foreground">
-                            {t('companyReports.noApprovedInPeriod', { defaultValue: 'Sem folha aprovada neste período' })}
-                          </td>
+                        {isMonthlyMode && monthlyEntry ? (
+                          <>
+                            <td className="px-3 py-2.5 align-top">
+                              <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-xs font-medium text-foreground">
+                                {t('companyReports.serviceProvidedValue', { defaultValue: 'Serviço de Recursos Humanos' })}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 align-top">
+                              <select
+                                aria-label={`${t('companyReports.colState', { defaultValue: 'Estado' })} — ${c.name}`}
+                                className={`h-8 w-full rounded-md border px-2 text-xs ${MONTHLY_STATUS_SELECT_CLASSES[monthlyEntry.status]}`}
+                                value={monthlyEntry.status}
+                                onChange={(e) => {
+                                  const nextStatus = e.target.value as CompanyMonthlyReportStatus
+                                  const updated = updateMonthlyDraft(c, { status: nextStatus })
+                                  void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...updated }])
+                                }}
+                              >
+                                <option value="andamento">
+                                  {t('companyReports.monthlyStates.andamento', { defaultValue: 'Andamento' })}
+                                </option>
+                                <option value="cancelado">
+                                  {t('companyReports.monthlyStates.cancelado', { defaultValue: 'Cancelado' })}
+                                </option>
+                                <option value="ok">
+                                  {t('companyReports.monthlyStates.ok', { defaultValue: 'Ok' })}
+                                </option>
+                              </select>
+                            </td>
+                            <td className="px-3 py-2.5 align-top">
+                              <textarea
+                                rows={2}
+                                aria-label={`${t('companyReports.colObservation', { defaultValue: 'Observação' })} — ${c.name}`}
+                                className="w-full min-w-[200px] resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                value={monthlyEntry.observation}
+                                placeholder={t('companyReports.observationPlaceholder', { defaultValue: 'Inserir observação...' })}
+                                onChange={(e) => {
+                                  updateMonthlyDraft(c, { observation: e.target.value })
+                                }}
+                                onBlur={(e) => {
+                                  const current: MonthlyEntryDraft = { ...monthlyEntry, observation: e.target.value }
+                                  if (isMonthlyRowDirty(c, current)) {
+                                    void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...current }])
+                                  }
+                                }}
+                              />
+                            </td>
+                            <td className="px-3 py-2.5 align-top">
+                              <textarea
+                                rows={2}
+                                aria-label={`${t('companyReports.colSituation', { defaultValue: 'Situação' })} — ${c.name}`}
+                                className="w-full min-w-[180px] resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                value={monthlyEntry.situation}
+                                placeholder={t('companyReports.situationPlaceholder', { defaultValue: 'Inserir situação...' })}
+                                onChange={(e) => {
+                                  updateMonthlyDraft(c, { situation: e.target.value })
+                                }}
+                                onBlur={(e) => {
+                                  const current: MonthlyEntryDraft = { ...monthlyEntry, situation: e.target.value }
+                                  if (isMonthlyRowDirty(c, current)) {
+                                    void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...current }])
+                                  }
+                                }}
+                              />
+                            </td>
+                            <td className="px-3 py-2.5 text-center align-top font-mono text-xs whitespace-nowrap text-muted-foreground">
+                              {currentDateLabel}
+                            </td>
+                          </>
                         ) : (
                           <>
-                            <td className="px-3 py-2.5 text-center">
-                              <BoolBadge ok={c.compliance.inss_guide_sent} trueText="Sim" falseText="Não" />
+                            <td className="px-3 py-2.5 text-center tabular-nums">{c.periods_count}</td>
+                            {!c.has_approved_payroll ? (
+                              <td colSpan={6} className="px-3 py-2.5 text-center text-muted-foreground">
+                                {t('companyReports.noApprovedInPeriod', { defaultValue: 'Sem folha aprovada neste período' })}
+                              </td>
+                            ) : (
+                              <>
+                                <td className="px-3 py-2.5 text-center">
+                                  <BoolBadge ok={c.compliance.inss_guide_sent} trueText="Sim" falseText="Não" />
+                                </td>
+                                <td className="px-3 py-2.5 text-center">
+                                  <BoolBadge ok={c.compliance.inss_payment_proof_sent} trueText="Sim" falseText="Não" />
+                                </td>
+                                <td className="px-3 py-2.5 text-center">
+                                  <BoolBadge ok={c.compliance.inss_paid} trueText="Pago" falseText="Não" />
+                                </td>
+                                <td className="px-3 py-2.5 text-center">
+                                  <BoolBadge ok={c.compliance.payslips_summary_sent} trueText="Sim" falseText="Não" />
+                                </td>
+                                <td className="px-3 py-2.5 text-center">
+                                  <BoolBadge ok={c.compliance.payroll_sheet_sent} trueText="Sim" falseText="Não" />
+                                </td>
+                                <td className="px-3 py-2.5 text-center">
+                                  <BoolBadge ok={c.compliance.is_summary_complete} trueText="Concluído" falseText="Pendente" />
+                                </td>
+                              </>
+                            )}
+                            <td className="px-3 py-2.5 text-right font-mono font-medium">
+                              {numFmt.format(c.total_net)} {c.currency}
                             </td>
-                            <td className="px-3 py-2.5 text-center">
-                              <BoolBadge ok={c.compliance.inss_payment_proof_sent} trueText="Sim" falseText="Não" />
-                            </td>
-                            <td className="px-3 py-2.5 text-center">
-                              <BoolBadge ok={c.compliance.inss_paid} trueText="Pago" falseText="Não" />
-                            </td>
-                            <td className="px-3 py-2.5 text-center">
-                              <BoolBadge ok={c.compliance.payslips_summary_sent} trueText="Sim" falseText="Não" />
-                            </td>
-                            <td className="px-3 py-2.5 text-center">
-                              <BoolBadge ok={c.compliance.payroll_sheet_sent} trueText="Sim" falseText="Não" />
-                            </td>
-                            <td className="px-3 py-2.5 text-center">
-                              <BoolBadge ok={c.compliance.is_summary_complete} trueText="Concluído" falseText="Pendente" />
+                            <td className="px-3 py-2.5 text-right">
+                              <div className="flex items-center justify-end gap-1">
+                                {periodicity === 'monthly' && c.has_approved_payroll && (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 px-2 text-xs"
+                                      disabled={busyAction !== null}
+                                      onClick={() => void handleRowTaxMap(c, 'inss')}
+                                    >
+                                      {busyAction === `row-inss-${c.tenant_id}` ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        'INSS'
+                                      )}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 px-2 text-xs"
+                                      disabled={busyAction !== null}
+                                      onClick={() => void handleRowTaxMap(c, 'irt')}
+                                    >
+                                      {busyAction === `row-irt-${c.tenant_id}` ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        'IRT'
+                                      )}
+                                    </Button>
+                                  </>
+                                )}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => setDossierTargetId(c.tenant_id)}
+                                >
+                                  <FileText className="mr-1 h-3 w-3" />
+                                  {t('companyReports.dossierShort', { defaultValue: 'Dossiê PDF' })}
+                                </Button>
+                              </div>
                             </td>
                           </>
                         )}
-                        <td className="px-3 py-2.5 text-right font-mono font-medium">
-                          {numFmt.format(c.total_net)} {c.currency}
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            {periodicity === 'monthly' && c.has_approved_payroll && (
-                              <>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 px-2 text-xs"
-                                  disabled={busyAction !== null}
-                                  onClick={() => void handleRowTaxMap(c, 'inss')}
-                                >
-                                  {busyAction === `row-inss-${c.tenant_id}` ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    'INSS'
-                                  )}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 px-2 text-xs"
-                                  disabled={busyAction !== null}
-                                  onClick={() => void handleRowTaxMap(c, 'irt')}
-                                >
-                                  {busyAction === `row-irt-${c.tenant_id}` ? (
-                                    <Loader2 className="h-3 w-3 animate-spin" />
-                                  ) : (
-                                    'IRT'
-                                  )}
-                                </Button>
-                              </>
-                            )}
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 px-2 text-xs"
-                              onClick={() => setDossierTargetId(c.tenant_id)}
-                            >
-                              <FileText className="mr-1 h-3 w-3" />
-                              {t('companyReports.dossierShort', { defaultValue: 'Dossiê PDF' })}
-                            </Button>
-                          </div>
-                        </td>
                       </tr>
                     )
                   })}
                   {visibleCompanies.length === 0 && (
                     <tr>
-                      <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">
+                      <td colSpan={isMonthlyMode ? 7 : 11} className="px-3 py-8 text-center text-muted-foreground">
                         {t('superAdminPage.noCompaniesFound', { defaultValue: 'Nenhuma empresa encontrada.' })}
                       </td>
                     </tr>

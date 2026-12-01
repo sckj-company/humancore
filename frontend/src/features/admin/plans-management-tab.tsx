@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { KpiCard } from '@/components/shared/kpi-card'
 import type { Paginated, Plan, PlanAgencyConfig, PlanCatalogResponse, Tenant } from '@/types'
 
 interface PlanDraft {
@@ -299,8 +300,39 @@ export function PlansManagementTab() {
     `${tn.name} ${tn.slug} ${tn.tax_id ?? ''}`.toLowerCase().includes(tenantSearch.trim().toLowerCase()),
   )
 
+  const activePlansCount = plans.filter((p) => p.is_active).length
+  const publicPlansCount = plans.filter((p) => p.visibility === 'public').length
+  const agencyPlansCount = plans.filter((p) => p.agency_config?.can_manage_other_tenants).length
+
   return (
     <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          label={t('saas.plans.kpiTotal', { defaultValue: 'Total de Planos' })}
+          value={plans.length}
+          icon={Layers}
+          accent="primary"
+        />
+        <KpiCard
+          label={t('saas.plans.kpiActive', { defaultValue: 'Planos Ativos' })}
+          value={activePlansCount}
+          icon={Check}
+          accent="success"
+        />
+        <KpiCard
+          label={t('saas.plans.kpiPublic', { defaultValue: 'Planos Públicos' })}
+          value={publicPlansCount}
+          icon={Sparkles}
+          accent="info"
+        />
+        <KpiCard
+          label={t('saas.plans.kpiAgency', { defaultValue: 'Com Gestão Multi-Empresa' })}
+          value={agencyPlansCount}
+          icon={Building2}
+          accent="neutral"
+        />
+      </div>
+
       <Card>
         <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
           <div>

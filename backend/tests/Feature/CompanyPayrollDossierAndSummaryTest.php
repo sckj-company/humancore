@@ -381,6 +381,157 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
         $this->assertContains($this->tenantB->id, collect($accessibleAfter)->pluck('id')->all());
     }
 
+    public function test_superadmin_can_save_and_download_monthly_companies_status_report(): void
+    {
+        $this->actingAs($this->superAdmin, 'sanctum');
+
+        $this->putJson('/api/v1/superadmin/payroll-reports/monthly-companies', [
+            'year' => 2026,
+            'month' => 6,
+            'entries' => [
+                [
+                    'tenant_id' => $this->tenantA->id,
+                    'status' => 'ok',
+                    'observation' => 'Folha conferida e enviada',
+                    'situation' => 'Regularizada no INSS',
+                ],
+                [
+                    'tenant_id' => $this->tenantB->id,
+                    'status' => 'andamento',
+                    'observation' => 'A aguardar comprovativo bancário',
+                    'situation' => 'Em validação',
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->assertDatabaseHas('company_monthly_reports', [
+            'tenant_id' => $this->tenantA->id,
+            'year' => 2026,
+            'month' => 6,
+            'status' => 'ok',
+            'observation' => 'Folha conferida e enviada',
+            'situation' => 'Regularizada no INSS',
+        ]);
+
+        $overview = $this->getJson('/api/v1/superadmin/payroll-reports/overview?periodicity=monthly&year=2026&month=6')
+            ->assertOk();
+        $companies = collect($overview->json('data.companies'))->keyBy('tenant_id');
+        $this->assertSame('ok', $companies[$this->tenantA->id]['monthly_report']['status']);
+        $this->assertSame('Folha conferida e enviada', $companies[$this->tenantA->id]['monthly_report']['observation']);
+        $this->assertSame('Regularizada no INSS', $companies[$this->tenantA->id]['monthly_report']['situation']);
+        $this->assertSame('andamento', $companies[$this->tenantB->id]['monthly_report']['status']);
+
+        // Download endpoint accepts inline updated entries, persists them, and renders valid PDF
+        $pdfRes = $this->postJson('/api/v1/superadmin/payroll-reports/monthly-companies.pdf', [
+            'year' => 2026,
+            'month' => 6,
+            'tenant_ids' => [$this->tenantA->id, $this->tenantB->id],
+            'lang' => 'pt',
+            'disposition' => 'attachment',
+            'entries' => [
+                [
+                    'tenant_id' => $this->tenantA->id,
+                    'status' => 'ok',
+                    'observation' => 'Folha conferida e enviada',
+                    'situation' => 'Regularizada no INSS',
+                ],
+                [
+                    'tenant_id' => $this->tenantB->id,
+                    'status' => 'cancelado',
+                    'observation' => 'Empresa sem movimento no mês',
+                    'situation' => 'Cancelada no período',
+                ],
+            ],
+        ]);
+
+        $pdfRes->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdfRes->getContent());
+
+        $this->assertDatabaseHas('company_monthly_reports', [
+            'tenant_id' => $this->tenantB->id,
+            'year' => 2026,
+            'month' => 6,
+            'status' => 'cancelado',
+            'observation' => 'Empresa sem movimento no mês',
+            'situation' => 'Cancelada no período',
+        ]);
+
+        // Rendered blade view contains the inserted values and current date column
+        $todayFormatted = now()->format('d/m/Y');
+        $renderedHtml = view('pdf.companies-monthly-status', [
+            'range' => app(\App\Services\Payroll\CompanyPayrollDossierService::class)->resolvePeriodRange('monthly', 2026, 6),
+            'rows' => [
+                [
+                    'tenant_id' => $this->tenantA->id,
+                    'name' => $this->tenantA->name,
+                    'tax_id' => $this->tenantA->tax_id,
+                    'company_status' => 'active',
+                    'service_provided' => 'Serviço de Recursos Humanos',
+                    'status' => 'ok',
+                    'observation' => 'Folha conferida e enviada',
+                    'situation' => 'Regularizada no INSS',
+                    'report_date' => $todayFormatted,
+                ],
+                [
+                    'tenant_id' => $this->tenantB->id,
+                    'name' => $this->tenantB->name,
+                    'tax_id' => $this->tenantB->tax_id,
+                    'company_status' => 'active',
+                    'service_provided' => 'Serviço de Recursos Humanos',
+                    'status' => 'cancelado',
+                    'observation' => 'Empresa sem movimento no mês',
+                    'situation' => 'Cancelada no período',
+                    'report_date' => $todayFormatted,
+                ],
+            ],
+            'counts' => ['total' => 2, 'ok' => 1, 'andamento' => 0, 'cancelado' => 1],
+            'reportDate' => $todayFormatted,
+            'scopeLabel' => '2 empresa(s) selecionada(s)',
+            'operatorName' => 'Super Admin',
+            'lang' => 'pt',
+            'isBilingual' => false,
+        ])->render();
+
+        $this->assertStringContainsString('Serviço Prestado', $renderedHtml);
+        $this->assertStringContainsString('Serviço de Recursos Humanos', $renderedHtml);
+        $this->assertStringContainsString('Data', $renderedHtml);
+        $this->assertStringContainsString($todayFormatted, $renderedHtml);
+        $this->assertStringContainsString('Folha conferida e enviada', $renderedHtml);
+        $this->assertStringContainsString('Regularizada no INSS', $renderedHtml);
+        $this->assertStringContainsString('Cancelado', $renderedHtml);
+        $this->assertStringContainsString('Empresa sem movimento no mês', $renderedHtml);
+
+        // Limited super-admin cannot update or export inaccessible tenant
+        $limitedRole = Role::firstOrCreate(['name' => 'super-admin-limited', 'guard_name' => 'web']);
+        $limitedUser = User::factory()->create(['is_active' => true]);
+        $limitedUser->assignRole($limitedRole);
+        $limitedUser->givePermissionTo('view_any_tenant');
+        $limitedUser->tenantAccesses()->create([
+            'tenant_id' => $this->tenantA->id,
+            'role_name' => 'admin',
+            'permissions' => ['view_any_payroll'],
+            'department_ids' => [],
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($limitedUser, 'sanctum')
+            ->putJson('/api/v1/superadmin/payroll-reports/monthly-companies', [
+                'year' => 2026,
+                'month' => 6,
+                'entries' => [
+                    [
+                        'tenant_id' => $this->tenantB->id,
+                        'status' => 'ok',
+                        'observation' => 'Tentativa indevida',
+                        'situation' => 'N/A',
+                    ],
+                ],
+            ])
+            ->assertForbidden();
+    }
+
     private function createApprovedPeriodForTenant(
         Tenant $tenant,
         string $name,

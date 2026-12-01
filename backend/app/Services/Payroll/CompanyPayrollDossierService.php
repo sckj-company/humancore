@@ -2,6 +2,7 @@
 
 namespace App\Services\Payroll;
 
+use App\Models\CompanyMonthlyReport;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollPeriodReport;
 use App\Models\PayrollRecord;
@@ -17,6 +18,7 @@ use Barryvdh\DomPDF\PDF as DomPdfDocument;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use ZipArchive;
@@ -790,6 +792,14 @@ class CompanyPayrollDossierService
                 ->get();
 
         $periodsByTenant = $periods->groupBy('tenant_id');
+        $monthlyReportsByTenant = ($range['periodicity'] === 'monthly' && ! empty($tenantIds) && ! empty($range['month']))
+            ? CompanyMonthlyReport::query()
+                ->whereIn('tenant_id', $tenantIds)
+                ->where('year', (int) $range['year'])
+                ->where('month', (int) $range['month'])
+                ->get()
+                ->keyBy('tenant_id')
+            : collect();
         $companies = [];
         $periodRows = [];
         $monthlyTimeline = [];
@@ -950,6 +960,8 @@ class CompanyPayrollDossierService
             $latestPeriod = $tPeriods->sortByDesc('period_end')->first();
             $latestReport = $latestPeriod?->report;
             $readyForDossier = $hasApproved && ($inssProofAttachedPeriods > 0);
+            /** @var CompanyMonthlyReport|null $monthlyReport */
+            $monthlyReport = $monthlyReportsByTenant->get($tenant->id);
 
             if ($hasApproved) {
                 $grand['companies_with_approved_payroll']++;
@@ -1015,6 +1027,12 @@ class CompanyPayrollDossierService
                     ],
                 ],
                 'periods' => $companyPeriodDetails,
+                'monthly_report' => [
+                    'status' => $monthlyReport?->status ?? CompanyMonthlyReport::STATUS_IN_PROGRESS,
+                    'observation' => $monthlyReport?->observation ?? '',
+                    'situation' => $monthlyReport?->situation ?? '',
+                    'updated_at' => $monthlyReport?->updated_at?->toIso8601String(),
+                ],
             ];
         }
 
@@ -1059,6 +1077,125 @@ class CompanyPayrollDossierService
                 'overview' => $overview,
                 'scopeLabel' => $scopeLabel,
                 'skippedCompanies' => $skippedCompanies,
+                'operatorName' => $actor->name ?: 'Sistema',
+            ],
+            paper: 'a4',
+            orientation: 'landscape',
+            lang: $lang,
+        );
+    }
+
+    /**
+     * Upsert monthly status/observation/situation entries for accessible companies.
+     *
+     * @param  array<int, array{tenant_id: int, status: string, observation?: ?string, situation?: ?string}>  $entries
+     * @return Collection<int, CompanyMonthlyReport>
+     */
+    public function upsertMonthlyCompanyReports(
+        Collection $accessibleTenants,
+        int $year,
+        int $month,
+        array $entries,
+        User $actor,
+    ): Collection {
+        $accessibleIds = $accessibleTenants->pluck('id')->flip();
+
+        return DB::transaction(function () use ($accessibleIds, $year, $month, $entries, $actor): Collection {
+            $saved = collect();
+            foreach ($entries as $entry) {
+                $tenantId = (int) $entry['tenant_id'];
+                if (! $accessibleIds->has($tenantId)) {
+                    abort(403, 'Sem acesso a uma das empresas selecionadas.');
+                }
+
+                $record = CompanyMonthlyReport::query()->updateOrCreate(
+                    [
+                        'tenant_id' => $tenantId,
+                        'year' => $year,
+                        'month' => $month,
+                    ],
+                    [
+                        'status' => (string) $entry['status'],
+                        'observation' => isset($entry['observation']) && trim((string) $entry['observation']) !== ''
+                            ? trim((string) $entry['observation'])
+                            : null,
+                        'situation' => isset($entry['situation']) && trim((string) $entry['situation']) !== ''
+                            ? trim((string) $entry['situation'])
+                            : null,
+                        'updated_by' => $actor->id,
+                    ],
+                );
+                $saved->put($tenantId, $record);
+            }
+
+            return $saved;
+        });
+    }
+
+    /**
+     * Render editable monthly companies status/observation/situation PDF.
+     *
+     * @param  Collection<int, Tenant>  $tenants
+     */
+    public function renderMonthlyCompaniesPdf(
+        Collection $tenants,
+        int $year,
+        int $month,
+        string $scopeLabel,
+        ?string $lang,
+        User $actor,
+    ): DomPdfDocument {
+        $range = $this->resolvePeriodRange('monthly', $year, $month);
+        $tenantIds = $tenants->pluck('id')->all();
+        $reportDate = now()->format('d/m/Y');
+
+        $savedByTenant = empty($tenantIds)
+            ? collect()
+            : CompanyMonthlyReport::query()
+                ->whereIn('tenant_id', $tenantIds)
+                ->where('year', $year)
+                ->where('month', $month)
+                ->get()
+                ->keyBy('tenant_id');
+
+        $counts = [
+            'total' => $tenants->count(),
+            'ok' => 0,
+            'andamento' => 0,
+            'cancelado' => 0,
+        ];
+
+        $rows = $tenants->map(function (Tenant $tenant) use ($savedByTenant, &$counts, $reportDate): array {
+            /** @var CompanyMonthlyReport|null $entry */
+            $entry = $savedByTenant->get($tenant->id);
+            $status = $entry?->status ?? CompanyMonthlyReport::STATUS_IN_PROGRESS;
+            if (isset($counts[$status])) {
+                $counts[$status]++;
+            } else {
+                $counts['andamento']++;
+            }
+
+            return [
+                'tenant_id' => $tenant->id,
+                'name' => $tenant->name,
+                'tax_id' => $tenant->tax_id,
+                'company_status' => $tenant->status,
+                'service_provided' => 'Serviço de Recursos Humanos',
+                'status' => $status,
+                'observation' => $entry?->observation ?? '',
+                'situation' => $entry?->situation ?? '',
+                'report_date' => $reportDate,
+            ];
+        })->values()->all();
+
+        return PdfDocument::make(
+            view: 'pdf.companies-monthly-status',
+            data: [
+                'range' => $range,
+                'rows' => $rows,
+                'counts' => $counts,
+                'reportDate' => $reportDate,
+                'scopeLabel' => $scopeLabel,
                 'operatorName' => $actor->name ?: 'Sistema',
             ],
             paper: 'a4',

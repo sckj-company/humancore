@@ -673,6 +673,15 @@ export interface CompanyPayrollPeriodOverviewRow {
   documents_count: number
 }
 
+export type CompanyMonthlyReportStatus = 'andamento' | 'cancelado' | 'ok'
+
+export interface CompanyMonthlyReportEntry {
+  status: CompanyMonthlyReportStatus
+  observation: string
+  situation: string
+  updated_at?: string | null
+}
+
 export interface CompanyPayrollOverviewItem {
   tenant_id: number
   name: string
@@ -716,6 +725,7 @@ export interface CompanyPayrollOverviewItem {
     }
   }
   periods: CompanyPayrollPeriodOverviewRow[]
+  monthly_report?: CompanyMonthlyReportEntry
 }
 
 export interface CompanyPayrollOverviewResponse {
