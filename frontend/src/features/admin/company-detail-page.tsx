@@ -134,8 +134,17 @@ interface EditCompanyForm {
   locale: string
   timezone: string
   work_start_date: string
+  closure_date: string
+  service_type: string
   status: Tenant['status']
 }
+
+const COMPANY_SERVICE_OPTIONS = [
+  { value: 'inss_monthly', label: 'Ajuda a resolver INSS - Mensal' },
+  { value: 'legal_consulting_monthly', label: 'Serviço de consultoria jurídica - Mensal' },
+  { value: 'legal_consulting', label: 'Serviço de consultoria jurídica' },
+  { value: 'hr_monthly', label: 'Serviço de Recursos humanos - Mensal' },
+] as const
 
 function formatDateOnly(iso?: string | null, lang = 'pt'): string {
   if (!iso) return '—'
@@ -238,6 +247,8 @@ export function CompanyDetailPage() {
     locale: 'pt',
     timezone: 'Africa/Luanda',
     work_start_date: '',
+    closure_date: '',
+    service_type: '',
     status: 'active',
   })
 
@@ -331,6 +342,8 @@ export function CompanyDetailPage() {
       locale: tenant.locale ?? 'pt',
       timezone: tenant.timezone ?? 'Africa/Luanda',
       work_start_date: tenant.work_start_date ? tenant.work_start_date.slice(0, 10) : '',
+      closure_date: tenant.closure_date ? tenant.closure_date.slice(0, 10) : '',
+      service_type: tenant.service_type ?? '',
       status: tenant.status,
     })
     setEditErrors({})
@@ -357,6 +370,8 @@ export function CompanyDetailPage() {
       billing_email: form.billing_email.trim() || null,
       website: form.website.trim() || null,
       work_start_date: form.work_start_date || null,
+      closure_date: form.closure_date || null,
+      service_type: form.service_type || null,
       inss_portal_number: form.inss_portal_number.trim() || null,
       inss_portal_password: form.inss_portal_password || null,
     })
@@ -1309,6 +1324,32 @@ export function CompanyDetailPage() {
                       value={form.work_start_date}
                       onChange={(e) => setForm({ ...form, work_start_date: e.target.value })}
                     />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                      {t('superAdminPage.closureDateLabel', { defaultValue: 'Data de encerramento' })}
+                    </Label>
+                    <Input
+                      type="date"
+                      value={form.closure_date}
+                      onChange={(e) => setForm({ ...form, closure_date: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label>{t('superAdminPage.serviceLabel', { defaultValue: 'Serviço contratado' })}</Label>
+                    <select
+                      className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                      value={form.service_type}
+                      onChange={(e) => setForm({ ...form, service_type: e.target.value })}
+                    >
+                      <option value="">{t('superAdminPage.noServiceOption', { defaultValue: 'Sem serviço' })}</option>
+                      {COMPANY_SERVICE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               </div>

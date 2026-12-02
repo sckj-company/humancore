@@ -6,6 +6,7 @@ use App\Models\Employee;
 use App\Models\EmployeeContract;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreContractRequest extends FormRequest
 {
@@ -59,7 +60,46 @@ class StoreContractRequest extends FormRequest
             'signed_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
             'is_active' => ['sometimes', 'boolean'],
+            'is_homologated' => ['sometimes', 'boolean'],
+            'homologated_at' => ['nullable', 'date'],
+            'homologation_document' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png,webp', 'max:10240'],
             'document' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png,webp', 'max:10240'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            $contract = $this->route('contract');
+            $contract = $contract instanceof EmployeeContract ? $contract : null;
+            $employee = $this->route('employee');
+            $employee = $employee instanceof Employee ? $employee : $contract?->employee;
+
+            if (! $employee || ! $employee->isForeign()) {
+                return;
+            }
+
+            $contractType = $this->input('contract_type', $contract?->contract_type);
+            if ($employee->effectiveForeignResidencyType() !== 'resident_card' && $contractType === 'permanent') {
+                $validator->errors()->add(
+                    'contract_type',
+                    'Funcionários estrangeiros com Visto de Trabalho devem ter contrato a termo determinado. Apenas estrangeiros com Cartão de Residente podem ter contrato por tempo indeterminado.'
+                );
+            }
+
+            if ($this->boolean('is_homologated')) {
+                $hasDocument = $this->hasFile('homologation_document') || ! empty($contract?->homologation_document_path);
+                if (! $hasDocument) {
+                    $validator->errors()->add(
+                        'homologation_document',
+                        'Para funcionários estrangeiros é obrigatório anexar o comprovativo de homologação do contrato.'
+                    );
+                }
+            }
+        });
     }
 }

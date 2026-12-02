@@ -123,6 +123,17 @@ const TIMEZONE_IDS = [
 
 const STATUS_VARIANT = { active: 'success', inactive: 'secondary', suspended: 'warning' } as const
 
+const COMPANY_SERVICE_OPTIONS = [
+  { value: 'inss_monthly', label: 'Ajuda a resolver INSS - Mensal' },
+  { value: 'legal_consulting_monthly', label: 'Serviço de consultoria jurídica - Mensal' },
+  { value: 'legal_consulting', label: 'Serviço de consultoria jurídica' },
+  { value: 'hr_monthly', label: 'Serviço de Recursos humanos - Mensal' },
+] as const
+
+const COMPANY_SERVICE_LABELS: Record<string, string> = Object.fromEntries(
+  COMPANY_SERVICE_OPTIONS.map((item) => [item.value, item.label]),
+)
+
 // ── Schema de validação ───────────────────────────────────────────────────────
 
 function createTenantSchema(t: TFunction) {
@@ -159,6 +170,8 @@ function createTenantSchema(t: TFunction) {
     locale: z.string().optional().or(z.literal('')),
     timezone: z.string().optional().or(z.literal('')),
     work_start_date: z.string().optional().or(z.literal('')),
+    closure_date: z.string().optional().or(z.literal('')),
+    service_type: z.string().optional().or(z.literal('')),
     status: z.enum(['active', 'inactive', 'suspended']),
 
     // Admin inicial
@@ -191,6 +204,8 @@ const emptyForm: TenantForm = {
   locale: 'pt',
   timezone: 'Africa/Luanda',
   work_start_date: '',
+  closure_date: '',
+  service_type: '',
   status: 'active',
   admin_name: '',
   admin_email: '',
@@ -534,7 +549,7 @@ export function SuperAdminPage() {
     void api
       .get<User>('auth/me')
       .then((freshUser) => useAuthStore.getState().setUser(freshUser))
-      .catch(() => {})
+      .catch(() => { })
   }
 
   const openCreate = () => {
@@ -569,6 +584,8 @@ export function SuperAdminPage() {
       locale: t.locale ?? 'pt',
       timezone: t.timezone ?? 'Africa/Luanda',
       work_start_date: t.work_start_date ? t.work_start_date.slice(0, 10) : '',
+      closure_date: t.closure_date ? t.closure_date.slice(0, 10) : '',
+      service_type: t.service_type ?? '',
       status: t.status,
       admin_name: '',
       admin_email: '',
@@ -591,6 +608,8 @@ export function SuperAdminPage() {
         ...data,
         slug: data.slug?.trim() || undefined,
         work_start_date: data.work_start_date || null,
+        closure_date: data.closure_date || null,
+        service_type: data.service_type || null,
         inss_portal_number: data.inss_portal_number?.trim() || null,
         inss_portal_password: data.inss_portal_password || null,
       }
@@ -633,11 +652,11 @@ export function SuperAdminPage() {
         (old) =>
           old
             ? {
-                ...old,
-                data: old.data.map((item) =>
-                  item.id === targetId ? { ...item, status: nextStatus } : item,
-                ),
-              }
+              ...old,
+              data: old.data.map((item) =>
+                item.id === targetId ? { ...item, status: nextStatus } : item,
+              ),
+            }
             : old,
       )
 
@@ -646,11 +665,11 @@ export function SuperAdminPage() {
         (old) =>
           old
             ? {
-                ...old,
-                companies: old.companies.map((c) =>
-                  c.tenant_id === targetId ? { ...c, status: nextStatus } : c,
-                ),
-              }
+              ...old,
+              companies: old.companies.map((c) =>
+                c.tenant_id === targetId ? { ...c, status: nextStatus } : c,
+              ),
+            }
             : old,
       )
 
@@ -664,6 +683,16 @@ export function SuperAdminPage() {
     mutationFn: (id: number) => api.delete(`superadmin/tenants/${id}`),
     onSuccess: () => { toast.success(t('superAdminPage.companyDeleted')); invalidate() },
     onError: (e) => toast.error(getApiErrorMessage(e, t('superAdminPage.companyDeleteError'))),
+  })
+
+  const setServiceType = useMutation({
+    mutationFn: ({ id, service_type }: { id: number; service_type: string | null }) =>
+      api.put<Tenant>(`superadmin/tenants/${id}`, { service_type }),
+    onSuccess: () => {
+      toast.success(t('superAdminPage.serviceTypeUpdated', { defaultValue: 'Serviço da empresa atualizado com sucesso.' }))
+      invalidate()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('common.error'))),
   })
 
   const createUser = useMutation({
@@ -1089,7 +1118,7 @@ export function SuperAdminPage() {
   const inactiveAndSuspendedCount =
     dashboardData?.kpis.inactive_or_suspended_tenants ??
     (dashboardData?.kpis.inactive_tenants ?? dashboardData?.by_status?.inactive ?? 0) +
-      suspendedTenantsCount
+    suspendedTenantsCount
 
   const displayedTenants = useMemo(() => {
     const list = tenants?.data ?? []
@@ -1179,8 +1208,8 @@ export function SuperAdminPage() {
   const averageGroupPermissionsCount =
     permissionGroupsList.length > 0
       ? Math.round(
-          permissionGroupsList.reduce((acc, g) => acc + g.permissions.length, 0) / permissionGroupsList.length,
-        )
+        permissionGroupsList.reduce((acc, g) => acc + g.permissions.length, 0) / permissionGroupsList.length,
+      )
       : 0
 
   return (
@@ -1338,12 +1367,12 @@ export function SuperAdminPage() {
                 <CardDescription>
                   {listMode === 'compliance'
                     ? t('companyReports.tabDescription', {
-                        defaultValue: 'Consulte o estado de envio/pagamento de todas as empresas ou selecione empresas específicas. Gere o PDF de Resumo Geral (mensal, trimestral, semestral ou anual) ou baixe dossiês completos singulares em massa.',
-                      })
+                      defaultValue: 'Consulte o estado de envio/pagamento de todas as empresas ou selecione empresas específicas. Gere o PDF de Resumo Geral (mensal, trimestral, semestral ou anual) ou baixe dossiês completos singulares em massa.',
+                    })
                     : listMode === 'monthly_companies'
                       ? t('companyReports.trackingFormSubtitle', {
-                          defaultValue: 'Preencha Estado, Observação e Situação; o PDF acompanha o idioma selecionado (PT ou Bilíngue).',
-                        })
+                        defaultValue: 'Preencha Estado, Observação e Situação; o PDF acompanha o idioma selecionado (PT ou Bilíngue).',
+                      })
                       : t('superAdminPage.registeredTenantsDescription')}
                 </CardDescription>
               </div>
@@ -1676,207 +1705,247 @@ export function SuperAdminPage() {
                   {loadingTenants ? (
                     <div className="flex justify-center p-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
                   ) : (
-                <div className="overflow-x-auto rounded-md border">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/50 text-left">
-                      <tr className="text-xs text-muted-foreground">
-                        <th className="w-10 px-3 py-2.5">
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 rounded border-input accent-primary"
-                            aria-label={t('superAdminPage.selectAllCompanies', { defaultValue: 'Selecionar todas as empresas' })}
-                            checked={allDisplayedSelected}
-                            onChange={toggleSelectAllDisplayed}
-                          />
-                        </th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel')}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.taxIdShort')}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.locationLabel')}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.status')}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.employeesCol')}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.departmentsCol')}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.usersCol', { defaultValue: 'Utilizadores' })}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.workStartDateCol', { defaultValue: 'Início de trabalho' })}</th>
-                        <th className="px-3 py-2.5 text-right font-medium">{t('superAdminPage.actions')}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {displayedTenants.map((tenantItem) => (
-                        <tr key={tenantItem.id} className="hover:bg-muted/40">
-                          <td className="px-3 py-2.5">
-                            <input
-                              type="checkbox"
-                              className="h-4 w-4 rounded border-input accent-primary"
-                              aria-label={t('superAdminPage.selectCompany', {
-                                name: tenantItem.name,
-                                defaultValue: 'Selecionar {{name}}',
-                              })}
-                              checked={selectedTenantIds.includes(tenantItem.id)}
-                              onChange={() => toggleSelectTenant(tenantItem.id)}
-                            />
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary">
-                                <Building2 className="h-4 w-4" />
-                              </div>
-                              <div>
-                                <Link
-                                  to={`/admin/tenants/${tenantItem.id}`}
-                                  className="font-medium hover:text-primary hover:underline"
-                                >
-                                  {tenantItem.name}
-                                </Link>
-                                <p className="text-xs text-muted-foreground">{tenantItem.slug} · {(tenantItem as any).legal_entity_type?.toUpperCase() ?? '—'}</p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
-                            {tenantItem.tax_id ?? '—'}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                              <MapPin className="h-3 w-3" />
-                              {(tenantItem as any).province ?? (tenantItem as any).city ?? '—'}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <Badge variant={STATUS_VARIANT[tenantItem.status] ?? 'secondary'}>
-                              {t(`superAdminPage.tenantStatuses.${tenantItem.status}`, { defaultValue: tenantItem.status })}
-                            </Badge>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span className="inline-flex items-center gap-1.5">
-                              <UserRound className="h-3.5 w-3.5 text-muted-foreground" />
-                              {tenantItem.stats?.employees ?? 0}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                              <Layers className="h-3.5 w-3.5" />
-                              {tenantItem.stats?.departments ?? 0}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                              <Users className="h-3.5 w-3.5" />
-                              {tenantItem.stats?.users ?? 0}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 text-muted-foreground">
-                            {formatDateOnly(tenantItem.work_start_date)}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <div className="flex justify-end gap-1">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                title={t('superAdminPage.viewCompanyDetails', { defaultValue: 'Ver perfil / detalhes da empresa' })}
-                                aria-label={t('superAdminPage.viewCompanyDetails', { defaultValue: 'Ver perfil / detalhes da empresa' })}
-                                onClick={() => navigate(`/admin/tenants/${tenantItem.id}`)}
-                              >
-                                <Eye className="h-3.5 w-3.5 text-sky-600" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                title={t('superAdminPage.openTenantPanel')}
-                                aria-label={t('superAdminPage.openTenantPanel')}
-                                onClick={() => {
-                                  localStorage.setItem('hrms_selected_tenant', String(tenantItem.id))
-                                  navigate('/')
-                                  window.location.reload()
-                                }}
-                              >
-                                <ArrowUpRight className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                title={t('companyReports.dossierRowAction', { defaultValue: 'Gerar Dossiê Completo PDF' })}
-                                aria-label={t('companyReports.dossierRowAction', { defaultValue: 'Gerar Dossiê Completo PDF' })}
-                                onClick={() => setDossierTenantId(tenantItem.id)}
-                              >
-                                <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />
-                              </Button>
-                              {canViewTenantUsers && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  title={t('superAdminPage.manageUsersPermissions')}
-                                  aria-label={t('superAdminPage.manageUsersPermissions')}
-                                  onClick={() => openUsers(tenantItem)}
-                                >
-                                  <Users className="h-3.5 w-3.5" />
-                                </Button>
-                              )}
-                              {canUpdateTenant && (
-                                <>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    title={t('superAdminPage.editCompany')}
-                                    aria-label={t('superAdminPage.editCompany')}
-                                    onClick={() => openEdit(tenantItem)}
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button
-                                    size="sm" variant="ghost"
-                                    title={
-                                      tenantItem.status === 'active'
-                                        ? t('superAdminPage.deactivateCompany', { defaultValue: 'Desativar empresa' })
-                                        : t('superAdminPage.activateCompany', { defaultValue: 'Ativar empresa' })
-                                    }
-                                    aria-label={
-                                      tenantItem.status === 'active'
-                                        ? t('superAdminPage.deactivateCompany', { defaultValue: 'Desativar empresa' })
-                                        : t('superAdminPage.activateCompany', { defaultValue: 'Ativar empresa' })
-                                    }
-                                    disabled={setStatus.isPending}
-                                    onClick={() =>
-                                      setStatus.mutate({
+                    <div className="overflow-x-auto rounded-md border">
+                      <table className="w-full text-sm">
+                        <thead className="bg-muted/50 text-left">
+                          <tr className="text-xs text-muted-foreground">
+                            <th className="w-10 px-3 py-2.5">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 rounded border-input accent-primary"
+                                aria-label={t('superAdminPage.selectAllCompanies', { defaultValue: 'Selecionar todas as empresas' })}
+                                checked={allDisplayedSelected}
+                                onChange={toggleSelectAllDisplayed}
+                              />
+                            </th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel')}</th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.taxIdShort')}</th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.locationLabel')}</th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.status')}</th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.employeesCol')}</th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.homologationCol', { defaultValue: 'Homologação' })}</th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.serviceCol', { defaultValue: 'Serviço' })}</th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.workStartDateCol', { defaultValue: 'Início de trabalho' })}</th>
+                            <th className="px-3 py-2.5 font-medium">{t('superAdminPage.closureDateCol', { defaultValue: 'Data de encerramento' })}</th>
+                            <th className="px-3 py-2.5 text-right font-medium">{t('superAdminPage.actions')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {displayedTenants.map((tenantItem) => (
+                            <tr key={tenantItem.id} className="hover:bg-muted/40">
+                              <td className="px-3 py-2.5">
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4 rounded border-input accent-primary"
+                                  aria-label={t('superAdminPage.selectCompany', {
+                                    name: tenantItem.name,
+                                    defaultValue: 'Selecionar {{name}}',
+                                  })}
+                                  checked={selectedTenantIds.includes(tenantItem.id)}
+                                  onChange={() => toggleSelectTenant(tenantItem.id)}
+                                />
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="flex items-center gap-3">
+                                  <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary">
+                                    <Building2 className="h-4 w-4" />
+                                  </div>
+                                  <div>
+                                    <Link
+                                      to={`/admin/tenants/${tenantItem.id}`}
+                                      className="font-medium hover:text-primary hover:underline"
+                                    >
+                                      {tenantItem.name}
+                                    </Link>
+                                    <p className="text-xs text-muted-foreground">{tenantItem.slug} · {(tenantItem as any).legal_entity_type?.toUpperCase() ?? '—'}</p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">
+                                {tenantItem.tax_id ?? '—'}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                                  <MapPin className="h-3 w-3" />
+                                  {(tenantItem as any).province ?? (tenantItem as any).city ?? '—'}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <Badge variant={STATUS_VARIANT[tenantItem.status] ?? 'secondary'}>
+                                  {t(`superAdminPage.tenantStatuses.${tenantItem.status}`, { defaultValue: tenantItem.status })}
+                                </Badge>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="space-y-0.5 text-xs">
+                                  <span className="inline-flex items-center gap-1.5 font-medium">
+                                    <UserRound className="h-3.5 w-3.5 text-muted-foreground" />
+                                    {tenantItem.stats?.employees ?? 0}
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                    <span className="text-emerald-600 dark:text-emerald-400">
+                                      {tenantItem.stats?.active_employees ?? 0} {t('superAdminPage.activeShort', { defaultValue: 'activos' })}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="text-amber-600 dark:text-amber-400">
+                                      {tenantItem.stats?.inactive_employees ?? 0} {t('superAdminPage.inactiveShort', { defaultValue: 'inactivos' })}
+                                    </span>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="flex flex-col gap-0.5 text-[11px]">
+                                  <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                                    {tenantItem.stats?.homologated_contracts ?? 0} {t('superAdminPage.homologatedShort', { defaultValue: 'homologados' })}
+                                  </span>
+                                  <span className="text-muted-foreground">
+                                    {tenantItem.stats?.non_homologated_contracts ?? 0} {t('superAdminPage.nonHomologatedShort', { defaultValue: 'não homologados' })}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                {canUpdateTenant ? (
+                                  <select
+                                    className="h-8 max-w-[230px] rounded-md border border-input bg-background px-2 text-xs"
+                                    aria-label={t('superAdminPage.serviceCol', { defaultValue: 'Serviço' })}
+                                    value={tenantItem.service_type ?? ''}
+                                    disabled={setServiceType.isPending}
+                                    onChange={(e) =>
+                                      setServiceType.mutate({
                                         id: tenantItem.id,
-                                        status: tenantItem.status === 'active' ? 'inactive' : 'active',
+                                        service_type: e.target.value || null,
                                       })
                                     }
                                   >
-                                    <Power
-                                      className={
-                                        tenantItem.status === 'active'
-                                          ? 'h-3.5 w-3.5 text-amber-600'
-                                          : 'h-3.5 w-3.5 text-emerald-600'
-                                      }
-                                    />
+                                    <option value="">{t('superAdminPage.noServiceOption', { defaultValue: 'Sem serviço' })}</option>
+                                    {COMPANY_SERVICE_OPTIONS.map((option) => (
+                                      <option key={option.value} value={option.value}>
+                                        {option.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    {(tenantItem.service_type && COMPANY_SERVICE_LABELS[tenantItem.service_type]) || '—'}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 text-muted-foreground">
+                                {formatDateOnly(tenantItem.work_start_date)}
+                              </td>
+                              <td className="px-3 py-2.5 text-muted-foreground">
+                                {formatDateOnly(tenantItem.closure_date)}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="flex justify-end gap-1">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    title={t('superAdminPage.viewCompanyDetails', { defaultValue: 'Ver perfil / detalhes da empresa' })}
+                                    aria-label={t('superAdminPage.viewCompanyDetails', { defaultValue: 'Ver perfil / detalhes da empresa' })}
+                                    onClick={() => navigate(`/admin/tenants/${tenantItem.id}`)}
+                                  >
+                                    <Eye className="h-3.5 w-3.5 text-sky-600" />
                                   </Button>
-                                </>
-                              )}
-                              {canDeleteTenant && (
-                                <Button
-                                  size="sm" variant="ghost" className="text-destructive hover:text-destructive"
-                                  title={t('superAdminPage.deleteCompany')}
-                                  aria-label={t('superAdminPage.deleteCompany')}
-                                  disabled={deleteTenant.isPending}
-                                  onClick={() => { if (window.confirm(t('superAdminPage.confirmDeleteCompany', { name: tenantItem.name }))) deleteTenant.mutate(tenantItem.id) }}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                      {!loadingTenants && displayedTenants.length === 0 && (
-                        <tr>
-                          <td colSpan={10} className="px-3 py-10 text-center text-muted-foreground">
-                            {t('superAdminPage.noCompaniesFound')}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    title={t('superAdminPage.openTenantPanel')}
+                                    aria-label={t('superAdminPage.openTenantPanel')}
+                                    onClick={() => {
+                                      localStorage.setItem('hrms_selected_tenant', String(tenantItem.id))
+                                      navigate('/')
+                                      window.location.reload()
+                                    }}
+                                  >
+                                    <ArrowUpRight className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    title={t('companyReports.dossierRowAction', { defaultValue: 'Gerar Dossiê Completo PDF' })}
+                                    aria-label={t('companyReports.dossierRowAction', { defaultValue: 'Gerar Dossiê Completo PDF' })}
+                                    onClick={() => setDossierTenantId(tenantItem.id)}
+                                  >
+                                    <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />
+                                  </Button>
+                                  {canViewTenantUsers && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      title={t('superAdminPage.manageUsersPermissions')}
+                                      aria-label={t('superAdminPage.manageUsersPermissions')}
+                                      onClick={() => openUsers(tenantItem)}
+                                    >
+                                      <Users className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                  {canUpdateTenant && (
+                                    <>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        title={t('superAdminPage.editCompany')}
+                                        aria-label={t('superAdminPage.editCompany')}
+                                        onClick={() => openEdit(tenantItem)}
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        size="sm" variant="ghost"
+                                        title={
+                                          tenantItem.status === 'active'
+                                            ? t('superAdminPage.deactivateCompany', { defaultValue: 'Desativar empresa' })
+                                            : t('superAdminPage.activateCompany', { defaultValue: 'Ativar empresa' })
+                                        }
+                                        aria-label={
+                                          tenantItem.status === 'active'
+                                            ? t('superAdminPage.deactivateCompany', { defaultValue: 'Desativar empresa' })
+                                            : t('superAdminPage.activateCompany', { defaultValue: 'Ativar empresa' })
+                                        }
+                                        disabled={setStatus.isPending}
+                                        onClick={() =>
+                                          setStatus.mutate({
+                                            id: tenantItem.id,
+                                            status: tenantItem.status === 'active' ? 'inactive' : 'active',
+                                          })
+                                        }
+                                      >
+                                        <Power
+                                          className={
+                                            tenantItem.status === 'active'
+                                              ? 'h-3.5 w-3.5 text-amber-600'
+                                              : 'h-3.5 w-3.5 text-emerald-600'
+                                          }
+                                        />
+                                      </Button>
+                                    </>
+                                  )}
+                                  {canDeleteTenant && (
+                                    <Button
+                                      size="sm" variant="ghost" className="text-destructive hover:text-destructive"
+                                      title={t('superAdminPage.deleteCompany')}
+                                      aria-label={t('superAdminPage.deleteCompany')}
+                                      disabled={deleteTenant.isPending}
+                                      onClick={() => { if (window.confirm(t('superAdminPage.confirmDeleteCompany', { name: tenantItem.name }))) deleteTenant.mutate(tenantItem.id) }}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {!loadingTenants && displayedTenants.length === 0 && (
+                            <tr>
+                              <td colSpan={10} className="px-3 py-10 text-center text-muted-foreground">
+                                {t('superAdminPage.noCompaniesFound')}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                   {!loadingTenants && (tenants?.meta?.total ?? 0) > 0 && tenants?.meta && (
                     <div className="flex flex-col gap-3 border-t border-border pt-3 text-sm sm:flex-row sm:items-center sm:justify-between">
                       <div className="text-muted-foreground">
@@ -1928,132 +1997,132 @@ export function SuperAdminPage() {
           </Card>
         </TabsContent>
 
-          <TabsContent value="permission-groups" className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <KpiCard
-                label={t('superAdminPage.kpiPermissionGroups', { defaultValue: 'Grupos de Permissões' })}
-                value={permissionGroupsList.length}
-                icon={Layers}
-                accent="primary"
-              />
-              <KpiCard
-                label={t('superAdminPage.kpiCatalogPermissions', { defaultValue: 'Permissões no Catálogo' })}
-                value={tenantPermissionList.length}
-                icon={ShieldCheck}
-                accent="info"
-              />
-              <KpiCard
-                label={t('superAdminPage.kpiAvgPermissionsPerGroup', { defaultValue: 'Média Permissões / Grupo' })}
-                value={averageGroupPermissionsCount}
-                icon={KeyRound}
-                accent="success"
-              />
-              <KpiCard
-                label={t('superAdminPage.kpiActiveCompanies', { defaultValue: 'Empresas Ativas' })}
-                value={activeTenantsCount}
-                icon={Building2}
-                accent="neutral"
-              />
-            </div>
+        <TabsContent value="permission-groups" className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              label={t('superAdminPage.kpiPermissionGroups', { defaultValue: 'Grupos de Permissões' })}
+              value={permissionGroupsList.length}
+              icon={Layers}
+              accent="primary"
+            />
+            <KpiCard
+              label={t('superAdminPage.kpiCatalogPermissions', { defaultValue: 'Permissões no Catálogo' })}
+              value={tenantPermissionList.length}
+              icon={ShieldCheck}
+              accent="info"
+            />
+            <KpiCard
+              label={t('superAdminPage.kpiAvgPermissionsPerGroup', { defaultValue: 'Média Permissões / Grupo' })}
+              value={averageGroupPermissionsCount}
+              icon={KeyRound}
+              accent="success"
+            />
+            <KpiCard
+              label={t('superAdminPage.kpiActiveCompanies', { defaultValue: 'Empresas Ativas' })}
+              value={activeTenantsCount}
+              icon={Building2}
+              accent="neutral"
+            />
+          </div>
 
-            <Card>
-              <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <CardTitle className="text-base">
-                    {t('superAdminPage.permissionGroupsTitle', { defaultValue: 'Grupos de Permissões Reutilizáveis' })}
-                  </CardTitle>
-                  <CardDescription>
-                    {t('superAdminPage.permissionGroupsDescription', {
-                      defaultValue: 'Crie perfis de permissões (incluindo permissões por campo e salários) para vincular rapidamente a empresas e departamentos.',
-                    })}
-                  </CardDescription>
-                </div>
-                <Button
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => {
-                    setEditingPermissionGroup(null)
-                    setPermissionGroupForm({ name: '', description: '', permissions: [] })
-                    setPermissionGroupDialogOpen(true)
-                  }}
-                >
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  {t('superAdminPage.createPermissionGroup', { defaultValue: 'Novo grupo' })}
-                </Button>
-              </CardHeader>
-              <CardContent>
-                {permissionGroupsQuery.isLoading ? (
-                  <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
-                ) : (
-                  <div className="overflow-x-auto rounded-md border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-                        <tr>
-                          <th className="px-3 py-2.5 font-medium">{t('superAdminPage.name')}</th>
-                          <th className="px-3 py-2.5 font-medium">{t('common.description', { defaultValue: 'Descrição' })}</th>
-                          <th className="px-3 py-2.5 font-medium">{t('superAdminPage.assignedPermissions')}</th>
-                          <th className="px-3 py-2.5 text-right font-medium">{t('superAdminPage.actions')}</th>
+          <Card>
+            <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle className="text-base">
+                  {t('superAdminPage.permissionGroupsTitle', { defaultValue: 'Grupos de Permissões Reutilizáveis' })}
+                </CardTitle>
+                <CardDescription>
+                  {t('superAdminPage.permissionGroupsDescription', {
+                    defaultValue: 'Crie perfis de permissões (incluindo permissões por campo e salários) para vincular rapidamente a empresas e departamentos.',
+                  })}
+                </CardDescription>
+              </div>
+              <Button
+                size="sm"
+                className="shrink-0"
+                onClick={() => {
+                  setEditingPermissionGroup(null)
+                  setPermissionGroupForm({ name: '', description: '', permissions: [] })
+                  setPermissionGroupDialogOpen(true)
+                }}
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                {t('superAdminPage.createPermissionGroup', { defaultValue: 'Novo grupo' })}
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {permissionGroupsQuery.isLoading ? (
+                <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+              ) : (
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.name')}</th>
+                        <th className="px-3 py-2.5 font-medium">{t('common.description', { defaultValue: 'Descrição' })}</th>
+                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.assignedPermissions')}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('superAdminPage.actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {permissionGroupsList.map((group) => (
+                        <tr key={group.id} className="hover:bg-muted/30">
+                          <td className="px-3 py-2.5 font-medium">{group.name}</td>
+                          <td className="px-3 py-2.5 text-xs text-muted-foreground">{group.description || '—'}</td>
+                          <td className="px-3 py-2.5">
+                            <Badge variant="outline" className="text-xs">
+                              {group.permissions.length}
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2.5 text-right">
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title={t('common.edit')}
+                                onClick={() => {
+                                  setEditingPermissionGroup(group)
+                                  setPermissionGroupForm({
+                                    name: group.name,
+                                    description: group.description ?? '',
+                                    permissions: [...group.permissions],
+                                  })
+                                  setPermissionGroupDialogOpen(true)
+                                }}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive hover:text-destructive"
+                                disabled={deletePermissionGroup.isPending}
+                                onClick={() => {
+                                  if (window.confirm(t('superAdminPage.confirmDeletePermissionGroup', { name: group.name, defaultValue: `Eliminar o grupo "${group.name}"?` }))) {
+                                    deletePermissionGroup.mutate(group.id)
+                                  }
+                                }}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {permissionGroupsList.map((group) => (
-                          <tr key={group.id} className="hover:bg-muted/30">
-                            <td className="px-3 py-2.5 font-medium">{group.name}</td>
-                            <td className="px-3 py-2.5 text-xs text-muted-foreground">{group.description || '—'}</td>
-                            <td className="px-3 py-2.5">
-                              <Badge variant="outline" className="text-xs">
-                                {group.permissions.length}
-                              </Badge>
-                            </td>
-                            <td className="px-3 py-2.5 text-right">
-                              <div className="flex justify-end gap-1">
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  title={t('common.edit')}
-                                  onClick={() => {
-                                    setEditingPermissionGroup(group)
-                                    setPermissionGroupForm({
-                                      name: group.name,
-                                      description: group.description ?? '',
-                                      permissions: [...group.permissions],
-                                    })
-                                    setPermissionGroupDialogOpen(true)
-                                  }}
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="text-destructive hover:text-destructive"
-                                  disabled={deletePermissionGroup.isPending}
-                                  onClick={() => {
-                                    if (window.confirm(t('superAdminPage.confirmDeletePermissionGroup', { name: group.name, defaultValue: `Eliminar o grupo "${group.name}"?` }))) {
-                                      deletePermissionGroup.mutate(group.id)
-                                    }
-                                  }}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                        {permissionGroupsList.length === 0 && (
-                          <tr>
-                            <td colSpan={4} className="px-3 py-8 text-center text-muted-foreground">
-                              {t('superAdminPage.noPermissionGroups', { defaultValue: 'Nenhum grupo de permissões criado.' })}
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
+                      ))}
+                      {permissionGroupsList.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="px-3 py-8 text-center text-muted-foreground">
+                            {t('superAdminPage.noPermissionGroups', { defaultValue: 'Nenhum grupo de permissões criado.' })}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
 
         {canManagePlatform && (
           <TabsContent value="plans">
@@ -2249,11 +2318,10 @@ export function SuperAdminPage() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    activeTab === tab.id
+                  className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${activeTab === tab.id
                       ? 'bg-background shadow-sm text-foreground'
                       : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -2461,6 +2529,38 @@ export function SuperAdminPage() {
                       })}
                     </p>
                   </div>
+                  <div className="space-y-1.5">
+                    <Label className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                      {t('superAdminPage.closureDateLabel', { defaultValue: 'Data de encerramento' })}
+                    </Label>
+                    <Input
+                      type="date"
+                      value={form.closure_date ?? ''}
+                      onChange={(e) => setForm({ ...form, closure_date: e.target.value })}
+                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      {t('superAdminPage.closureDateHint', {
+                        defaultValue: 'Data prevista ou efetiva de encerramento da colaboração ou atividade.',
+                      })}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>{t('superAdminPage.serviceLabel', { defaultValue: 'Serviço contratado' })}</Label>
+                  <select
+                    className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                    value={form.service_type ?? ''}
+                    onChange={(e) => setForm({ ...form, service_type: e.target.value })}
+                  >
+                    <option value="">{t('superAdminPage.noServiceOption', { defaultValue: 'Sem serviço' })}</option>
+                    {COMPANY_SERVICE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {!editing && (
@@ -2784,8 +2884,8 @@ export function SuperAdminPage() {
             <DialogDescription>
               {platformUserForm.role === 'super-admin'
                 ? t('superAdminPage.dialogDescriptionFull', {
-                    defaultValue: 'Este utilizador terá acesso total e irrestrito a toda a plataforma e a todas as empresas, igual ao seu perfil.',
-                  })
+                  defaultValue: 'Este utilizador terá acesso total e irrestrito a toda a plataforma e a todas as empresas, igual ao seu perfil.',
+                })
                 : t('superAdminPage.dialogDescription')}
             </DialogDescription>
           </DialogHeader>
@@ -2812,11 +2912,10 @@ export function SuperAdminPage() {
                   <button
                     type="button"
                     onClick={() => setPlatformUserForm((current) => ({ ...current, role: 'super-admin' }))}
-                    className={`rounded-lg border p-3 text-left transition-colors ${
-                      platformUserForm.role === 'super-admin'
+                    className={`rounded-lg border p-3 text-left transition-colors ${platformUserForm.role === 'super-admin'
                         ? 'border-primary bg-primary/10 text-foreground'
                         : 'border-border bg-background hover:bg-muted/40'
-                    }`}
+                      }`}
                   >
                     <p className="flex items-center gap-1.5 text-sm font-semibold">
                       <ShieldCheck className="h-4 w-4 text-primary" />
@@ -2831,11 +2930,10 @@ export function SuperAdminPage() {
                   <button
                     type="button"
                     onClick={() => setPlatformUserForm((current) => ({ ...current, role: 'super-admin-limited' }))}
-                    className={`rounded-lg border p-3 text-left transition-colors ${
-                      platformUserForm.role === 'super-admin-limited'
+                    className={`rounded-lg border p-3 text-left transition-colors ${platformUserForm.role === 'super-admin-limited'
                         ? 'border-primary bg-primary/10 text-foreground'
                         : 'border-border bg-background hover:bg-muted/40'
-                    }`}
+                      }`}
                   >
                     <p className="text-sm font-semibold">{t('superAdminPage.restrictedAdmin')}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -2943,11 +3041,10 @@ export function SuperAdminPage() {
                   <button
                     type="button"
                     onClick={() => setEditingPlatformUserRole('super-admin')}
-                    className={`rounded-lg border p-3 text-left transition-colors ${
-                      editingPlatformUserRole === 'super-admin'
+                    className={`rounded-lg border p-3 text-left transition-colors ${editingPlatformUserRole === 'super-admin'
                         ? 'border-primary bg-primary/10 text-foreground'
                         : 'border-border bg-background hover:bg-muted/40'
-                    }`}
+                      }`}
                   >
                     <p className="flex items-center gap-1.5 text-sm font-semibold">
                       <ShieldCheck className="h-4 w-4 text-primary" />
@@ -2965,11 +3062,10 @@ export function SuperAdminPage() {
                       setEditingPlatformUserRole('super-admin-limited')
                       setPlatformUserPermissions((prev) => normalizePlatformPermissions(prev))
                     }}
-                    className={`rounded-lg border p-3 text-left transition-colors ${
-                      editingPlatformUserRole === 'super-admin-limited'
+                    className={`rounded-lg border p-3 text-left transition-colors ${editingPlatformUserRole === 'super-admin-limited'
                         ? 'border-primary bg-primary/10 text-foreground'
                         : 'border-border bg-background hover:bg-muted/40'
-                    }`}
+                      }`}
                   >
                     <p className="text-sm font-semibold">{t('superAdminPage.restrictedAdmin')}</p>
                     <p className="mt-1 text-xs text-muted-foreground">

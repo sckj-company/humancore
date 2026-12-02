@@ -232,6 +232,7 @@ Route::prefix('v1')->group(function () {
 
                 // Contratos & Rescisão Contratual
                 Route::apiResource('contracts', ContractController::class);
+                Route::post('contracts/{contract}/homologate', [ContractController::class, 'homologate']);
                 Route::post('contracts/{contract}/deactivate', [ContractController::class, 'deactivate']);
                 Route::post('contracts/{contract}/termination-preview', [ContractController::class, 'terminationPreview']);
                 Route::post('contracts/{contract}/terminate', [ContractController::class, 'terminate']);

@@ -25,6 +25,8 @@ class EmployeeListResource extends JsonResource
             'phone' => $canContact ? $this->phone : null,
             'photo_path' => $this->photo_path,
             'status' => $this->status,
+            'foreign_residency_type' => $this->foreign_residency_type,
+            'is_foreign' => $this->isForeign(),
             'approval_status' => $this->approval_status ?? 'approved',
             'approved_at' => $this->approved_at?->toIso8601String(),
             'hired_at' => $canOrg ? $this->hired_at?->format('Y-m-d') : null,
@@ -39,6 +41,7 @@ class EmployeeListResource extends JsonResource
                 'contract_type' => $this->activeContract->contract_type,
                 'end_date' => $this->activeContract->end_date?->format('Y-m-d'),
                 'is_active' => $this->activeContract->is_active,
+                'is_homologated' => (bool) $this->activeContract->is_homologated,
             ] : null),
             'is_contract_expired' => $this->when(
                 $this->relationLoaded('activeContract') || $this->relationLoaded('latestContract'),

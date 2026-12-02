@@ -131,7 +131,7 @@
     "deductions": "Deductions",
     "emailTemplates": "Email Templates",
     "section_platform": "Platform",
-    "tenants": "Company Management",
+    "tenants": "Company Summary",
     "portfolio": "Managed Companies",
     "team": "Team & Access",
     "billing": "Plan & Billing"
@@ -2145,7 +2145,7 @@
       }
     },
     "eyebrow": "SUPER ADMIN",
-    "pageTitle": "Company Management & Global Panel",
+    "pageTitle": "Company Summary",
     "pageDescription": "Monitor the platform and manage companies (tenants), users and permissions",
     "newCompany": "New company",
     "kpiCompanies": "Total Companies ({{active}} active)",

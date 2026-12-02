@@ -149,6 +149,55 @@ export function EmployeesPage() {
         }
       />
 
+      {data?.summary && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Card className="p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('employeesPage.summary.withContract', { defaultValue: 'Com contrato ativo' })}
+            </p>
+            <p className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              {data.summary.with_contract}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('employeesPage.summary.withoutContract', { defaultValue: 'Sem contrato ativo' })}
+            </p>
+            <p className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
+              {data.summary.without_contract}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('employeesPage.summary.terminated', { defaultValue: 'Saíram (Desligados)' })}
+            </p>
+            <p className="mt-1 text-2xl font-bold text-destructive">
+              {data.summary.terminated}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('employeesPage.summary.homologation', { defaultValue: 'Homologação de Contratos' })}
+            </p>
+            <div className="mt-1 flex items-baseline gap-2 text-sm">
+              <span className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                {data.summary.homologated_contracts}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {t('employeesPage.summary.homologatedLabel', { defaultValue: 'homologados' })}
+              </span>
+              <span className="text-muted-foreground">·</span>
+              <span className="text-xl font-bold text-foreground">
+                {data.summary.non_homologated_contracts}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {t('employeesPage.summary.nonHomologatedLabel', { defaultValue: 'não homologados' })}
+              </span>
+            </div>
+          </Card>
+        </div>
+      )}
+
       <Card>
         <CardContent className="pt-6">
           <div className="flex flex-col gap-3 sm:flex-row">

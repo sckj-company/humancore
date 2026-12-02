@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { NationalitySelect } from '@/components/shared/nationality-select'
 import type { Employee, Paginated } from '@/types'
 
 interface EmployeeEditDialogProps {
@@ -30,6 +31,7 @@ type EmployeeEditForm = Record<
   | 'gender'
   | 'marital_status'
   | 'nationality'
+  | 'foreign_residency_type'
   | 'address'
   | 'city'
   | 'state'
@@ -76,6 +78,7 @@ export function EmployeeEditDialog({ employee, open, onOpenChange }: EmployeeEdi
     mutationFn: () => api.put(`employees/${employee.id}`, {
       ...form,
       email: form.email.trim() || undefined,
+      foreign_residency_type: form.foreign_residency_type || null,
       department_id: form.department_id ? Number(form.department_id) : null,
       position_id: form.position_id ? Number(form.position_id) : null,
       manager_id: form.manager_id ? Number(form.manager_id) : null,
@@ -94,7 +97,7 @@ export function EmployeeEditDialog({ employee, open, onOpenChange }: EmployeeEdi
     setForm((current) => ({ ...current, [key]: value }))
   }
 
-  const selectValue = (key: 'gender' | 'marital_status' | 'state' | 'status' | 'approval_status' | 'department_id' | 'position_id' | 'manager_id') =>
+  const selectValue = (key: 'gender' | 'marital_status' | 'foreign_residency_type' | 'state' | 'status' | 'approval_status' | 'department_id' | 'position_id' | 'manager_id') =>
     form[key] || 'none'
   const setSelectValue = (key: keyof EmployeeEditForm, value: string) => update(key, value === 'none' ? '' : value)
   const handleOpenChange = (nextOpen: boolean) => {
@@ -127,7 +130,31 @@ export function EmployeeEditDialog({ employee, open, onOpenChange }: EmployeeEdi
                 <SelectField label={t('employeeEdit.maritalStatus')} value={selectValue('marital_status')} onChange={(value) => setSelectValue('marital_status', value)} options={[
                   ['single', t('employeeEdit.maritalStatuses.single')], ['married', t('employeeEdit.maritalStatuses.married')], ['divorced', t('employeeEdit.maritalStatuses.divorced')], ['widowed', t('employeeEdit.maritalStatuses.widowed')],
                 ]} />
-                <TextField label={t('employeeEdit.nationality')} value={form.nationality} onChange={(value) => update('nationality', value)} />
+                <div className="space-y-1.5">
+                  <Label htmlFor="employee-edit-nationality">{t('employeeEdit.nationality')}</Label>
+                  <NationalitySelect
+                    id="employee-edit-nationality"
+                    value={form.nationality}
+                    onChange={(value) => {
+                      const norm = value.trim().toLowerCase()
+                      const isNational = ['angolana', 'angolano', 'angola', 'ao'].includes(norm)
+                      setForm((current) => ({
+                        ...current,
+                        nationality: value,
+                        foreign_residency_type: isNational ? '' : current.foreign_residency_type,
+                      }))
+                    }}
+                  />
+                </div>
+                <SelectField
+                  label={t('employeeEdit.foreignResidencyType', { defaultValue: 'Tipo de Visto / Residência (Estrangeiro)' })}
+                  value={selectValue('foreign_residency_type')}
+                  onChange={(value) => setSelectValue('foreign_residency_type', value)}
+                  options={[
+                    ['work_visa', t('employeeEdit.foreignResidencyTypes.work_visa', { defaultValue: 'Visto de Trabalho (Contrato determinado)' })],
+                    ['resident_card', t('employeeEdit.foreignResidencyTypes.resident_card', { defaultValue: 'Cartão de Residente (Permite indeterminado)' })],
+                  ]}
+                />
               </div>
             </section>
 
@@ -257,6 +284,7 @@ function createForm(employee: Employee): EmployeeEditForm {
     gender: employee.gender ?? '',
     marital_status: employee.marital_status ?? '',
     nationality: employee.nationality ?? '',
+    foreign_residency_type: employee.foreign_residency_type ?? '',
     address: employee.address ?? '',
     city: employee.city ?? '',
     state: employee.state ?? '',

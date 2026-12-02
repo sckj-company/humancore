@@ -56,6 +56,8 @@ interface ContractFormState {
   end_date: string
   signed_at: string
   notes: string
+  is_homologated: boolean
+  homologated_at: string
 }
 
 export function EmployeeDetailPage() {
@@ -185,10 +187,15 @@ export function EmployeeDetailPage() {
   const [isDeactivateContractOpen, setIsDeactivateContractOpen] = useState(false)
   const [isTerminateContractOpen, setIsTerminateContractOpen] = useState(false)
   const [isReactivateOpen, setIsReactivateOpen] = useState(false)
+  const [isHomologateDialogOpen, setIsHomologateDialogOpen] = useState(false)
+  const [homologateTargetContract, setHomologateTargetContract] = useState<EmployeeContract | null>(null)
+  const [homologateForm, setHomologateForm] = useState({ is_homologated: true, homologated_at: new Date().toISOString().slice(0, 10) })
+  const [homologateFile, setHomologateFile] = useState<File | null>(null)
   const [deactivateContractForm, setDeactivateContractForm] = useState({ reason: '', end_date: new Date().toISOString().slice(0, 10) })
   const [isContractDialogOpen, setIsContractDialogOpen] = useState(false)
   const [editingContract, setEditingContract] = useState<EmployeeContract | null>(null)
   const [contractDocument, setContractDocument] = useState<File | null>(null)
+  const [contractHomologationFile, setContractHomologationFile] = useState<File | null>(null)
   const [contractForm, setContractForm] = useState<ContractFormState>({
     contract_type: 'permanent',
     position_id: '',
@@ -201,6 +208,8 @@ export function EmployeeDetailPage() {
     end_date: '',
     signed_at: '',
     notes: '',
+    is_homologated: false,
+    homologated_at: '',
   })
   const [historyCategory, setHistoryCategory] = useState('all')
   const [historySearch, setHistorySearch] = useState('')
@@ -412,7 +421,7 @@ export function EmployeeDetailPage() {
         ? parsedHours
         : null
 
-      const payload: Record<string, string | number | null | undefined> = {
+      const payload: Record<string, string | number | boolean | null | undefined> = {
         contract_type: contractForm.contract_type,
         position_id: contractForm.position_id ? Number(contractForm.position_id) : null,
         department_id: contractForm.department_id ? Number(contractForm.department_id) : null,
@@ -422,6 +431,8 @@ export function EmployeeDetailPage() {
         end_date: contractForm.end_date || null,
         signed_at: contractForm.signed_at || null,
         notes: contractForm.notes,
+        is_homologated: contractForm.is_homologated,
+        homologated_at: contractForm.is_homologated ? (contractForm.homologated_at || todayStr) : null,
       }
 
       if (!editingContract || contractForm.start_date) {
@@ -432,14 +443,19 @@ export function EmployeeDetailPage() {
         payload.base_salary = Number(contractForm.base_salary)
       }
 
-      if (contractDocument) {
+      if (contractDocument || contractHomologationFile) {
         const formData = new FormData()
         Object.entries(payload).forEach(([key, value]) => {
           if (value !== undefined) {
-            formData.append(key, value == null ? '' : String(value))
+            if (typeof value === 'boolean') {
+              formData.append(key, value ? '1' : '0')
+            } else {
+              formData.append(key, value == null ? '' : String(value))
+            }
           }
         })
-        formData.append('document', contractDocument)
+        if (contractDocument) formData.append('document', contractDocument)
+        if (contractHomologationFile) formData.append('homologation_document', contractHomologationFile)
         if (editingContract) {
           formData.append('_method', 'PUT')
           return api.upload(`contracts/${editingContract.id}`, formData)
@@ -455,6 +471,7 @@ export function EmployeeDetailPage() {
       setIsContractDialogOpen(false)
       setEditingContract(null)
       setContractDocument(null)
+      setContractHomologationFile(null)
       qc.invalidateQueries({ queryKey: ['employees'] })
       qc.invalidateQueries({ queryKey: ['employees', id] })
       qc.invalidateQueries({ queryKey: ['employee-contracts', id] })
@@ -466,6 +483,31 @@ export function EmployeeDetailPage() {
       qc.invalidateQueries({ queryKey: ['hr-dashboard'] })
     },
     onError: (error) => toast.error(getApiErrorMessage(error, t('employeeDetail.messages.contractSaveError'))),
+  })
+  const homologateMutation = useMutation({
+    mutationFn: () => {
+      if (!homologateTargetContract) throw new Error('Contrato não selecionado.')
+      const fd = new FormData()
+      fd.append('is_homologated', homologateForm.is_homologated ? '1' : '0')
+      if (homologateForm.is_homologated && homologateForm.homologated_at) {
+        fd.append('homologated_at', homologateForm.homologated_at)
+      }
+      if (homologateFile) {
+        fd.append('homologation_document', homologateFile)
+      }
+      return api.upload(`contracts/${homologateTargetContract.id}/homologate`, fd)
+    },
+    onSuccess: () => {
+      toast.success(t('employeeDetail.messages.homologationUpdated', { defaultValue: 'Homologação do contrato atualizada com sucesso.' }))
+      setIsHomologateDialogOpen(false)
+      setHomologateTargetContract(null)
+      setHomologateFile(null)
+      qc.invalidateQueries({ queryKey: ['employees', id] })
+      qc.invalidateQueries({ queryKey: ['employees'] })
+      qc.invalidateQueries({ queryKey: ['employee-contracts', id] })
+      qc.invalidateQueries({ queryKey: ['employee-documents', id] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, t('employeeDetail.messages.homologationError', { defaultValue: 'Não foi possível atualizar a homologação do contrato.' }))),
   })
   const deactivateContractMutation = useMutation({
     mutationFn: () => {
@@ -661,11 +703,26 @@ export function EmployeeDetailPage() {
   const formatMinutes = (m?: number | null) => formatMinutesToHours(m)
   const formatCurrency = (a?: number | null) => { if (a == null) return '—'; return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(a) }
   const calculateAge = (b?: string | null) => { if (!b) return null; try { const diff = Date.now() - new Date(b).getTime(); const a = Math.abs(new Date(diff).getUTCFullYear() - 1970); return isNaN(a) ? null : t('employeeDetail.text.ageYears', { count: a }) } catch { return null } }
+  const openHomologateDialog = (contract: EmployeeContract) => {
+    setHomologateTargetContract(contract)
+    setHomologateFile(null)
+    setHomologateForm({
+      is_homologated: contract.is_homologated ?? true,
+      homologated_at: contract.homologated_at ? String(contract.homologated_at).slice(0, 10) : todayStr,
+    })
+    setIsHomologateDialogOpen(true)
+  }
+
   const openContractDialog = (contract?: EmployeeContract | null, renew = false) => {
     setEditingContract(renew ? null : contract ?? null)
     setContractDocument(null)
+    setContractHomologationFile(null)
+    const defaultContractType =
+      data.is_foreign && data.foreign_residency_type !== 'resident_card' && (!contract || contract.contract_type === 'permanent')
+        ? 'fixed_term'
+        : (contract?.contract_type ?? 'permanent')
     setContractForm({
-      contract_type: contract?.contract_type ?? 'permanent',
+      contract_type: defaultContractType,
       position_id: String(contract?.position_id ?? data.position_id ?? ''),
       department_id: String(contract?.department_id ?? data.department_id ?? ''),
       manager_id: String(contract?.manager_id ?? data.manager_id ?? ''),
@@ -676,6 +733,8 @@ export function EmployeeDetailPage() {
       end_date: renew ? '' : (contract?.end_date ? String(contract.end_date).slice(0, 10) : ''),
       signed_at: renew ? '' : (contract?.signed_at ? String(contract.signed_at).slice(0, 10) : ''),
       notes: renew ? '' : contract?.notes ?? '',
+      is_homologated: renew ? false : Boolean(contract?.is_homologated),
+      homologated_at: renew ? '' : (contract?.homologated_at ? String(contract.homologated_at).slice(0, 10) : ''),
     })
     setIsContractDialogOpen(true)
   }
@@ -1075,6 +1134,42 @@ export function EmployeeDetailPage() {
 
         {/* Tab: Contrato */}
         <TabsContent value="contract" className="mt-6 space-y-6">
+          {data.is_foreign && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold">
+                    {t('employeeDetail.text.foreignEmployeeContractAlertTitle', { defaultValue: 'Funcionário Estrangeiro — Regras Contratuais e Homologação' })}
+                  </p>
+                  <p>
+                    {t('employeeDetail.text.foreignResidencyCurrent', { defaultValue: 'Regime de residência:' })}{' '}
+                    <strong>
+                      {data.foreign_residency_type === 'resident_card'
+                        ? 'Cartão de Residente (permite contrato indeterminado)'
+                        : data.foreign_residency_type === 'work_visa'
+                          ? 'Visto de Trabalho (obrigatório contrato determinado)'
+                          : 'Não definido (defina em Editar Funcionário; apenas Cartão de Residente permite indeterminado)'}
+                    </strong>
+                  </p>
+                  <p>
+                    É obrigatório anexar o <strong>comprovativo de homologação</strong> ao marcar o contrato como homologado.
+                  </p>
+                </div>
+              </div>
+              {canUpdateContracts && data.active_contract && !data.active_contract.is_homologated && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white"
+                  onClick={() => openHomologateDialog(data.active_contract!)}
+                >
+                  <FileCheck className="mr-1.5 h-3.5 w-3.5" />
+                  {t('employeeDetail.text.homologateContract', { defaultValue: 'Homologar Contrato' })}
+                </Button>
+              )}
+            </div>
+          )}
           <div className="grid gap-6 md:grid-cols-2">
             <Card>
               <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
@@ -1085,6 +1180,14 @@ export function EmployeeDetailPage() {
                   <CardDescription>{t('employeeDetail.text.contractDescription')}</CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {canUpdateContracts && data.active_contract && (
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => openHomologateDialog(data.active_contract!)}>
+                      <FileCheck className="h-3.5 w-3.5" />
+                      {data.active_contract.is_homologated
+                        ? t('employeeDetail.text.updateHomologation', { defaultValue: 'Homologação' })
+                        : t('employeeDetail.text.homologateContract', { defaultValue: 'Homologar' })}
+                    </Button>
+                  )}
                   {canUpdateContracts && data.active_contract && (
                     <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => openContractDialog(data.active_contract)}>
                       <Pencil className="h-3.5 w-3.5" />{t('employeeDetail.text.editContract')}
@@ -1135,6 +1238,30 @@ export function EmployeeDetailPage() {
                       <DF label={t('employeeDetail.text.endDate')} value={data.active_contract.end_date ? formatDate(data.active_contract.end_date) : 'Indeterminado'} />
                       <DF label={t('employeeDetail.text.signature')} value={formatDate(data.active_contract.signed_at)} />
                       <div>
+                        <p className="text-[11px] font-medium tracking-wide uppercase text-muted-foreground">
+                          {t('employeeDetail.text.homologationLabel', { defaultValue: 'Homologação' })}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <Badge
+                            variant="outline"
+                            className={
+                              data.active_contract.is_homologated
+                                ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
+                                : 'bg-amber-500/10 text-amber-600 border-amber-500/30'
+                            }
+                          >
+                            {data.active_contract.is_homologated
+                              ? t('employeeDetail.text.homologated', { defaultValue: 'Homologado' })
+                              : t('employeeDetail.text.notHomologated', { defaultValue: 'Não Homologado' })}
+                          </Badge>
+                          {data.active_contract.homologated_at && (
+                            <span className="text-xs text-muted-foreground">
+                              {formatDate(data.active_contract.homologated_at)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div>
                         <p className="text-[11px] font-medium tracking-wide uppercase text-muted-foreground">{t('employeeDetail.text.situation')}</p>
                         <div className="mt-1 flex items-center gap-2">
                           {data.active_contract.is_active ? (
@@ -1167,6 +1294,23 @@ export function EmployeeDetailPage() {
                         <div className="flex items-center gap-1.5">
                           <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => handleDownload(data.active_contract?.document_url ?? data.active_contract?.document_path, `Contrato_${data.full_name.replace(/\s+/g, '_')}.pdf`)}><Download className="h-3.5 w-3.5" />{t('employeeDetail.text.download')}</Button>
                           <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={t('employeeDetail.text.open')} asChild><a href={data.active_contract.document_url ?? data.active_contract.document_path ?? '#'} target="_blank" rel="noreferrer"><ExternalLink className="h-3.5 w-3.5" /></a></Button>
+                        </div>
+                      </div>
+                    )}
+                    {(data.active_contract.homologation_document_url || data.active_contract.homologation_document_path) && (
+                      <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileCheck className="h-5 w-5 text-emerald-600 shrink-0" />
+                          <div>
+                            <p className="text-xs font-semibold">{t('employeeDetail.text.homologationDocumentTitle', { defaultValue: 'Comprovativo de Homologação' })}</p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {data.active_contract.homologated_at ? formatDate(data.active_contract.homologated_at) : 'Anexo'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => handleDownload(data.active_contract?.homologation_document_url ?? data.active_contract?.homologation_document_path, `Homologacao_${data.full_name.replace(/\s+/g, '_')}.pdf`)}><Download className="h-3.5 w-3.5" />{t('employeeDetail.text.download')}</Button>
+                          <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={t('employeeDetail.text.open')} asChild><a href={data.active_contract.homologation_document_url ?? data.active_contract.homologation_document_path ?? '#'} target="_blank" rel="noreferrer"><ExternalLink className="h-3.5 w-3.5" /></a></Button>
                         </div>
                       </div>
                     )}
@@ -2379,15 +2523,34 @@ export function EmployeeDetailPage() {
             <DialogDescription>{t('employeeDetail.text.contractDialogDescription', { name: data.full_name })}</DialogDescription>
           </DialogHeader>
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto py-2 pr-1 sm:grid-cols-2">
+            {data.is_foreign && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200 sm:col-span-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div className="space-y-0.5">
+                  <p className="font-semibold">Funcionário Estrangeiro</p>
+                  <p>
+                    {data.foreign_residency_type === 'resident_card'
+                      ? 'Cartão de Residente: contrato indeterminado permitido. Ao homologar, anexe o comprovativo.'
+                      : 'Sem Cartão de Residente (Visto de Trabalho): apenas contrato determinado é permitido. Ao homologar, anexe o comprovativo.'}
+                  </p>
+                </div>
+              </div>
+            )}
             <div className="border-b pb-2 sm:col-span-2"><p className="text-sm font-semibold">{t('employeeDetail.text.contractTerms')}</p></div>
             <div className="space-y-1.5">
               <Label>{t('employeeDetail.text.contractType')} *</Label>
               <Select value={contractForm.contract_type} onValueChange={(value) => setContractForm((form) => ({ ...form, contract_type: value }))}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {['permanent', 'fixed_term', 'temporary', 'probation', 'internship', 'outsourced'].map((value) => (
-                    <SelectItem key={value} value={value}>{contractTypeLabels[value] ?? value}</SelectItem>
-                  ))}
+                  {['permanent', 'fixed_term', 'temporary', 'probation', 'internship', 'outsourced'].map((value) => {
+                    const isDisabled = value === 'permanent' && data.is_foreign && data.foreign_residency_type !== 'resident_card'
+                    return (
+                      <SelectItem key={value} value={value} disabled={isDisabled}>
+                        {contractTypeLabels[value] ?? value}
+                        {isDisabled ? ' (Apenas Cartão de Residente)' : ''}
+                      </SelectItem>
+                    )
+                  })}
                 </SelectContent>
               </Select>
             </div>
@@ -2476,6 +2639,37 @@ export function EmployeeDetailPage() {
               <Label>{t('employeeDetail.text.signedContractDocument')}</Label>
               <Input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp" onChange={(event) => setContractDocument(event.target.files?.[0] ?? null)} />
               <p className="text-xs text-muted-foreground">{t('employeeDetail.text.signedContractDocumentHint')}</p>
+            </div>
+            <div className="grid gap-3 rounded-lg border border-border/70 bg-muted/20 p-3 sm:col-span-2 sm:grid-cols-3">
+              <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 rounded border-input accent-primary"
+                  checked={contractForm.is_homologated}
+                  onChange={(e) => setContractForm((form) => ({ ...form, is_homologated: e.target.checked }))}
+                />
+                {t('employeeDetail.text.contractHomologated', { defaultValue: 'Contrato homologado' })}
+              </label>
+              <div className="space-y-1">
+                <Label className="text-xs">{t('employeeDetail.text.homologatedAt', { defaultValue: 'Data de homologação' })}</Label>
+                <Input
+                  type="date"
+                  disabled={!contractForm.is_homologated}
+                  value={contractForm.homologated_at}
+                  onChange={(e) => setContractForm((form) => ({ ...form, homologated_at: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">
+                  {t('employeeDetail.text.homologationDocumentTitle', { defaultValue: 'Comprovativo de homologação' })}
+                  {data.is_foreign && contractForm.is_homologated ? ' *' : ''}
+                </Label>
+                <Input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
+                  onChange={(e) => setContractHomologationFile(e.target.files?.[0] ?? null)}
+                />
+              </div>
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label>{t('common.notes')}</Label>
@@ -2597,6 +2791,72 @@ export function EmployeeDetailPage() {
             >
               {reactivateMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <UserCheck className="mr-1.5 h-4 w-4" />}
               {t('employeeDetail.text.confirmReactivate', { defaultValue: 'Confirmar Ativação' })}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isHomologateDialogOpen} onOpenChange={(open) => { setIsHomologateDialogOpen(open); if (!open) { setHomologateTargetContract(null); setHomologateFile(null) } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('employeeDetail.text.homologateContract', { defaultValue: 'Homologação do Contrato' })}</DialogTitle>
+            <DialogDescription>
+              {t('employeeDetail.text.homologateContractDescription', {
+                name: data.full_name,
+                defaultValue: `Marque o estado de homologação do contrato de ${data.full_name} e anexe o comprovativo.`,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            {data.is_foreign && (
+              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+                Funcionário estrangeiro: é obrigatório anexar o comprovativo de homologação do contrato.
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-input accent-primary"
+                checked={homologateForm.is_homologated}
+                onChange={(e) => setHomologateForm((f) => ({ ...f, is_homologated: e.target.checked }))}
+              />
+              {t('employeeDetail.text.contractHomologated', { defaultValue: 'Contrato homologado' })}
+            </label>
+            {homologateForm.is_homologated && (
+              <>
+                <div className="space-y-1.5">
+                  <Label>{t('employeeDetail.text.homologatedAt', { defaultValue: 'Data de homologação' })}</Label>
+                  <Input
+                    type="date"
+                    value={homologateForm.homologated_at}
+                    onChange={(e) => setHomologateForm((f) => ({ ...f, homologated_at: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>
+                    {t('employeeDetail.text.homologationDocumentTitle', { defaultValue: 'Comprovativo de Homologação' })}
+                    {data.is_foreign && !homologateTargetContract?.homologation_document_path ? ' *' : ''}
+                  </Label>
+                  <Input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
+                    onChange={(e) => setHomologateFile(e.target.files?.[0] ?? null)}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setIsHomologateDialogOpen(false)} disabled={homologateMutation.isPending}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => homologateMutation.mutate()}
+              disabled={homologateMutation.isPending}
+            >
+              {homologateMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <FileCheck className="mr-1.5 h-4 w-4" />}
+              {t('common.save', { defaultValue: 'Guardar' })}
             </Button>
           </DialogFooter>
         </DialogContent>

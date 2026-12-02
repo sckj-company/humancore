@@ -19,11 +19,11 @@ abstract class BaseController extends Controller
         ], $status);
     }
 
-    protected function paginated(mixed $data, string $message = 'Operação realizada com sucesso'): JsonResponse
+    protected function paginated(mixed $data, string $message = 'Operação realizada com sucesso', array $extra = []): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'data' => [
+            'data' => array_merge([
                 'data' => $data->items(),
                 'meta' => [
                     'current_page' => $data->currentPage(),
@@ -31,7 +31,7 @@ abstract class BaseController extends Controller
                     'per_page' => $data->perPage(),
                     'total' => $data->total(),
                 ],
-            ],
+            ], $extra),
             'message' => $message,
         ]);
     }

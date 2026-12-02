@@ -13,6 +13,13 @@ class Tenant extends Model
     use HasFactory;
     use SoftDeletes;
 
+    public const SERVICE_TYPES = [
+        'inss_monthly' => 'Ajuda a resolver INSS - Mensal',
+        'legal_consulting_monthly' => 'Serviço de consultoria jurídica - Mensal',
+        'legal_consulting' => 'Serviço de consultoria jurídica',
+        'hr_monthly' => 'Serviço de Recursos humanos - Mensal',
+    ];
+
     protected $fillable = [
         'name',
         'slug',
@@ -37,6 +44,8 @@ class Tenant extends Model
         'date_format',
         'fiscal_year_start',
         'work_start_date',
+        'closure_date',
+        'service_type',
         'status',
         'created_by_tenant_id',
         'origin_type',
@@ -54,6 +63,7 @@ class Tenant extends Model
         return [
             'fiscal_year_start' => 'date',
             'work_start_date' => 'date',
+            'closure_date' => 'date',
             'inss_portal_password' => 'encrypted',
             'config' => 'array',
             'branding' => 'array',
@@ -140,6 +150,11 @@ class Tenant extends Model
     public function employees()
     {
         return $this->hasMany(Employee::class);
+    }
+
+    public function contracts()
+    {
+        return $this->hasMany(EmployeeContract::class);
     }
 
     public function users()

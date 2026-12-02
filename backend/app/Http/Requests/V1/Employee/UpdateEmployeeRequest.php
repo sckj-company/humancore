@@ -33,6 +33,7 @@ class UpdateEmployeeRequest extends FormRequest
             'gender' => ['nullable', Rule::in(['male', 'female', 'other'])],
             'marital_status' => ['nullable', Rule::in(['single', 'married', 'divorced', 'widowed'])],
             'nationality' => ['nullable', 'string', 'max:100'],
+            'foreign_residency_type' => ['nullable', Rule::in(['work_visa', 'resident_card'])],
             'address' => ['nullable', 'string'],
             'city' => ['nullable', 'string', 'max:150'],
             'state' => ['nullable', 'string', 'max:100'],

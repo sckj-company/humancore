@@ -51,6 +51,7 @@ class Employee extends Model
         'gender',
         'marital_status',
         'nationality',
+        'foreign_residency_type',
         'address',
         'city',
         'state',
@@ -270,6 +271,38 @@ class Employee extends Model
     public function getFullNameAttribute(): string
     {
         return trim($this->first_name.' '.$this->last_name);
+    }
+
+    public function isForeign(): bool
+    {
+        if ($this->foreign_residency_type !== null && $this->foreign_residency_type !== '') {
+            return true;
+        }
+
+        $nationality = mb_strtolower(trim((string) $this->nationality));
+        if ($nationality === '') {
+            return false;
+        }
+
+        return ! in_array($nationality, ['angolana', 'angolano', 'angola', 'ao'], true);
+    }
+
+    public function effectiveForeignResidencyType(): ?string
+    {
+        if ($this->foreign_residency_type !== null && $this->foreign_residency_type !== '') {
+            return $this->foreign_residency_type;
+        }
+
+        if (! $this->isForeign()) {
+            return null;
+        }
+
+        $docType = mb_strtolower(trim((string) $this->id_document_type));
+        if (in_array($docType, ['cartão de residente', 'cartao de residente', 'residence_permit'], true)) {
+            return 'resident_card';
+        }
+
+        return null;
     }
 
     public function scopeActive(Builder $query): Builder

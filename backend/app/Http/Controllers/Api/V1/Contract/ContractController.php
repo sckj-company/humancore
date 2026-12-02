@@ -59,7 +59,7 @@ class ContractController extends BaseController
         ) {
             return $this->error('Sem permissão para alterar o salário base do contrato.', 403);
         }
-        unset($data['document']);
+        unset($data['document'], $data['homologation_document']);
         $uploaded = null;
         $file = null;
 
@@ -71,6 +71,25 @@ class ContractController extends BaseController
                 'auto'
             );
             $data['document_path'] = $uploaded['url'];
+        }
+
+        $homologationFile = null;
+        $homologationUploaded = null;
+        if ($request->hasFile('homologation_document')) {
+            $homologationFile = $request->file('homologation_document');
+            $homologationUploaded = app(CloudinaryService::class)->upload(
+                $homologationFile,
+                'humancore/tenants/'.$contract->tenant_id.'/contracts/homologations',
+                'auto'
+            );
+            $data['homologation_document_path'] = $homologationUploaded['url'];
+        }
+
+        if (array_key_exists('is_homologated', $data)) {
+            $data['is_homologated'] = (bool) $data['is_homologated'];
+            $data['homologated_at'] = $data['is_homologated']
+                ? ($data['homologated_at'] ?? $contract->homologated_at?->toDateString() ?? now()->toDateString())
+                : null;
         }
 
         if ($contract->terminated_at === null && $contract->termination_type === null && ! array_key_exists('is_active', $data)) {
@@ -92,7 +111,7 @@ class ContractController extends BaseController
             }
         }
 
-        DB::transaction(function () use ($contract, $data, $file, $uploaded, $request): void {
+        DB::transaction(function () use ($contract, $data, $file, $uploaded, $homologationFile, $homologationUploaded, $request): void {
             $contract->update($data);
 
             if ($file && $uploaded) {
@@ -110,6 +129,22 @@ class ContractController extends BaseController
                 ]);
             }
 
+            if ($homologationFile && $homologationUploaded) {
+                EmployeeDocument::query()->create([
+                    'employee_id' => $contract->employee_id,
+                    'tenant_id' => $contract->tenant_id,
+                    'uploader_id' => $request->user()->id,
+                    'name' => 'Comprovativo de Homologação - '.($contract->start_date?->format('Y-m-d') ?? now()->toDateString()),
+                    'document_type' => 'homologation',
+                    'file_path' => $homologationUploaded['url'],
+                    'original_name' => $homologationFile->getClientOriginalName(),
+                    'mime_type' => $homologationFile->getMimeType(),
+                    'file_size' => $homologationUploaded['bytes'] ?? $homologationFile->getSize(),
+                    'is_confidential' => false,
+                    'is_verified' => true,
+                ]);
+            }
+
             if ($contract->is_active && $contract->employee) {
                 $contract->employee->update([
                     'position_id' => $contract->position_id,
@@ -122,6 +157,76 @@ class ContractController extends BaseController
         return $this->success(
             new ContractResource($contract->fresh(['employee', 'position', 'department', 'manager'])),
             'Contrato atualizado com sucesso.'
+        );
+    }
+
+    public function homologate(Request $request, EmployeeContract $contract): JsonResponse
+    {
+        $this->authorize('update', $contract);
+
+        $validated = $request->validate([
+            'is_homologated' => ['required', 'boolean'],
+            'homologated_at' => ['nullable', 'date'],
+            'homologation_document' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+
+        $isHomologated = (bool) $validated['is_homologated'];
+        $contract->loadMissing('employee');
+
+        if ($isHomologated && $contract->employee?->isForeign()) {
+            $hasDocument = $request->hasFile('homologation_document') || ! empty($contract->homologation_document_path);
+            if (! $hasDocument) {
+                return $this->error(
+                    'Para funcionários estrangeiros é obrigatório anexar o comprovativo de homologação do contrato.',
+                    422,
+                    ['homologation_document' => ['Para funcionários estrangeiros é obrigatório anexar o comprovativo de homologação do contrato.']],
+                );
+            }
+        }
+
+        $homologationPath = $contract->homologation_document_path;
+        $homologationFile = null;
+        $homologationUploaded = null;
+
+        if ($request->hasFile('homologation_document')) {
+            $homologationFile = $request->file('homologation_document');
+            $homologationUploaded = app(CloudinaryService::class)->upload(
+                $homologationFile,
+                'humancore/tenants/'.$contract->tenant_id.'/contracts/homologations',
+                'auto'
+            );
+            $homologationPath = $homologationUploaded['url'];
+        }
+
+        DB::transaction(function () use ($contract, $isHomologated, $validated, $homologationPath, $homologationFile, $homologationUploaded, $request): void {
+            $contract->update([
+                'is_homologated' => $isHomologated,
+                'homologated_at' => $isHomologated
+                    ? ($validated['homologated_at'] ?? $contract->homologated_at?->toDateString() ?? now()->toDateString())
+                    : null,
+                'homologation_document_path' => $homologationPath,
+            ]);
+
+            if ($homologationFile && $homologationUploaded) {
+                EmployeeDocument::query()->create([
+                    'employee_id' => $contract->employee_id,
+                    'tenant_id' => $contract->tenant_id,
+                    'uploader_id' => $request->user()->id,
+                    'name' => 'Comprovativo de Homologação - '.($contract->start_date?->format('Y-m-d') ?? now()->toDateString()),
+                    'document_type' => 'homologation',
+                    'file_path' => $homologationUploaded['url'],
+                    'original_name' => $homologationFile->getClientOriginalName(),
+                    'mime_type' => $homologationFile->getMimeType(),
+                    'file_size' => $homologationUploaded['bytes'] ?? $homologationFile->getSize(),
+                    'is_confidential' => false,
+                    'is_verified' => true,
+                ]);
+            }
+        });
+
+        return $this->success(
+            new ContractResource($contract->fresh(['employee', 'position', 'department', 'manager'])),
+            $isHomologated ? 'Contrato marcado como homologado com sucesso.' : 'Homologação do contrato removida.'
         );
     }
 

@@ -21,6 +21,7 @@ import {
   ExternalLink,
   FileSearch,
   Loader2,
+  AlertCircle,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -30,6 +31,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { NationalitySelect } from '@/components/shared/nationality-select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select,
@@ -115,6 +117,7 @@ export function EmployeeCreatePage() {
     gender: 'male' as 'male' | 'female' | 'other',
     marital_status: 'single' as 'single' | 'married' | 'divorced' | 'widowed',
     nationality: 'Angolana',
+    foreign_residency_type: '' as '' | 'work_visa' | 'resident_card',
     id_document_type: 'BI',
     id_document_number: '',
     id_document_expiry: '',
@@ -143,7 +146,22 @@ export function EmployeeCreatePage() {
     contract_end_date: '',
     contract_signed_at: new Date().toISOString().split('T')[0],
     contract_notes: '',
+    is_homologated: false,
+    homologated_at: '',
   })
+  const [homologationFile, setHomologationFile] = useState<File | null>(null)
+
+  const normalizedNationality = basicData.nationality.trim().toLowerCase()
+  const isForeignEmployee =
+    basicData.foreign_residency_type !== '' ||
+    (normalizedNationality !== '' && !['angolana', 'angolano', 'angola', 'ao'].includes(normalizedNationality))
+  const canUsePermanentContract = !isForeignEmployee || basicData.foreign_residency_type === 'resident_card'
+
+  useEffect(() => {
+    if (isForeignEmployee && basicData.foreign_residency_type !== 'resident_card' && contractData.contract_type === 'permanent') {
+      setContractData((c) => ({ ...c, contract_type: 'fixed_term' }))
+    }
+  }, [isForeignEmployee, basicData.foreign_residency_type, contractData.contract_type])
 
   // Tab 2: Documentos do Funcionário (linhas unificadas: input à esquerda + tipo à direita)
   const [documentRows, setDocumentRows] = useState<DocumentRow[]>([])
@@ -570,6 +588,13 @@ export function EmployeeCreatePage() {
       if (contractData.contract_end_date) formData.append('contract_end_date', contractData.contract_end_date)
       if (contractData.contract_signed_at) formData.append('contract_signed_at', contractData.contract_signed_at)
       if (contractData.contract_notes) formData.append('contract_notes', contractData.contract_notes)
+      if (contractData.is_homologated) {
+        formData.append('contract_is_homologated', '1')
+        if (contractData.homologated_at) formData.append('contract_homologated_at', contractData.homologated_at)
+      }
+      if (homologationFile) {
+        formData.append('contract_homologation_document', homologationFile)
+      }
 
       // Documents List (PDFs or Images) + overrides bilaterais de obrigatoriedade
       documents.forEach((doc) => {
@@ -860,11 +885,19 @@ export function EmployeeCreatePage() {
 
                   <div className="space-y-2">
                     <Label htmlFor="nationality">{t('employeeCreate.fields.nationality')}</Label>
-                    <Input
+                    <NationalitySelect
                       id="nationality"
                       value={basicData.nationality}
-                      onChange={(e) => setBasicData((p) => ({ ...p, nationality: e.target.value }))}
                       placeholder={t('employeeCreate.placeholders.nationality')}
+                      onChange={(val) => {
+                        const norm = val.trim().toLowerCase()
+                        const isNational = ['angolana', 'angolano', 'angola', 'ao'].includes(norm)
+                        setBasicData((p) => ({
+                          ...p,
+                          nationality: val,
+                          foreign_residency_type: isNational ? '' : p.foreign_residency_type,
+                        }))
+                      }}
                     />
                   </div>
 
@@ -872,7 +905,16 @@ export function EmployeeCreatePage() {
                     <Label htmlFor="id_document_type">{t('employeeCreate.fields.idDocumentType')}</Label>
                     <Select
                       value={basicData.id_document_type}
-                      onValueChange={(val) => setBasicData((p) => ({ ...p, id_document_type: val }))}
+                      onValueChange={(val) =>
+                        setBasicData((p) => ({
+                          ...p,
+                          id_document_type: val,
+                          foreign_residency_type:
+                            val === 'Cartão de Residente'
+                              ? 'resident_card'
+                              : p.foreign_residency_type,
+                        }))
+                      }
                     >
                       <SelectTrigger id="id_document_type">
                         <SelectValue />
@@ -885,6 +927,48 @@ export function EmployeeCreatePage() {
                       </SelectContent>
                     </Select>
                   </div>
+
+                  {isForeignEmployee && (
+                    <div className="space-y-2">
+                      <Label htmlFor="foreign_residency_type">
+                        {t('employeeCreate.fields.foreignResidencyType', { defaultValue: 'Tipo de Visto / Residência (Estrangeiro)' })}
+                      </Label>
+                      <Select
+                        value={basicData.foreign_residency_type || 'none'}
+                        onValueChange={(val) =>
+                          setBasicData((p) => ({
+                            ...p,
+                            foreign_residency_type: val === 'none' ? '' : (val as 'work_visa' | 'resident_card'),
+                          }))
+                        }
+                      >
+                        <SelectTrigger id="foreign_residency_type">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">{t('employeeEdit.undefined', { defaultValue: 'Não definido' })}</SelectItem>
+                          <SelectItem value="work_visa">Visto de Trabalho (Contrato determinado)</SelectItem>
+                          <SelectItem value="resident_card">Cartão de Residente (Permite indeterminado)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {isForeignEmployee && (
+                    <div className="col-span-full flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <div className="space-y-1">
+                        <p className="font-semibold">
+                          {t('employeeCreate.foreignAlertTitle', { defaultValue: 'Atenção: Regras para Funcionário Estrangeiro' })}
+                        </p>
+                        <ul className="list-disc pl-4 space-y-0.5">
+                          <li>Para homologar o contrato de funcionário estrangeiro é obrigatório anexar o comprovativo de homologação.</li>
+                          <li>Com <strong>Visto de Trabalho</strong>, o contrato deve ser <strong>determinado</strong>.</li>
+                          <li>Apenas com <strong>Cartão de Residente</strong> é permitido contrato por tempo <strong>indeterminado</strong>.</li>
+                        </ul>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-2">
                     <Label htmlFor="id_document_number">{t('employeeCreate.fields.idDocumentNumber')}</Label>
@@ -1224,6 +1308,21 @@ export function EmployeeCreatePage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                {isForeignEmployee && (
+                  <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">
+                        {t('employeeCreate.foreignAlertTitle', { defaultValue: 'Regras obrigatórias para funcionário estrangeiro' })}
+                      </p>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        <li>Para homologar o contrato de funcionário estrangeiro é obrigatório anexar o comprovativo de homologação.</li>
+                        <li>Funcionários estrangeiros com <strong>Visto de Trabalho</strong> devem ter contrato <strong>determinado</strong>.</li>
+                        <li>Apenas funcionários estrangeiros com <strong>Cartão de Residente</strong> podem ter contrato por tempo <strong>indeterminado</strong>.</li>
+                      </ul>
+                    </div>
+                  </div>
+                )}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <div className="space-y-2">
                     <Label htmlFor="contract_type">{t('employeeCreate.fields.contractType')}</Label>
@@ -1235,7 +1334,10 @@ export function EmployeeCreatePage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="permanent">{t('employeeDetail.contractType.permanent')}</SelectItem>
+                        <SelectItem value="permanent" disabled={!canUsePermanentContract}>
+                          {t('employeeDetail.contractType.permanent')}
+                          {!canUsePermanentContract ? ' (Apenas Cartão de Residente)' : ''}
+                        </SelectItem>
                         <SelectItem value="fixed_term">{t('employeeDetail.contractType.fixed_term')}</SelectItem>
                         <SelectItem value="temporary">{t('employeeDetail.contractType.temporary')}</SelectItem>
                         <SelectItem value="probation">{t('employeeDetail.contractType.probation')}</SelectItem>
@@ -1338,6 +1440,46 @@ export function EmployeeCreatePage() {
                       onChange={(e) =>
                         setContractData((c) => ({ ...c, contract_signed_at: e.target.value }))
                       }
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 rounded-lg border border-border/70 bg-muted/20 p-3 sm:grid-cols-3">
+                  <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-input accent-primary"
+                      checked={contractData.is_homologated}
+                      onChange={(e) =>
+                        setContractData((c) => ({ ...c, is_homologated: e.target.checked }))
+                      }
+                    />
+                    {t('employeeCreate.fields.contractHomologated', { defaultValue: 'Contrato homologado' })}
+                  </label>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="homologated_at" className="text-xs">
+                      {t('employeeCreate.fields.homologatedAt', { defaultValue: 'Data de homologação' })}
+                    </Label>
+                    <Input
+                      id="homologated_at"
+                      type="date"
+                      disabled={!contractData.is_homologated}
+                      value={contractData.homologated_at}
+                      onChange={(e) =>
+                        setContractData((c) => ({ ...c, homologated_at: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contract_homologation_document" className="text-xs">
+                      {t('employeeCreate.fields.homologationDocument', { defaultValue: 'Comprovativo de homologação' })}
+                      {isForeignEmployee && contractData.is_homologated ? ' *' : ''}
+                    </Label>
+                    <Input
+                      id="contract_homologation_document"
+                      type="file"
+                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
+                      onChange={(e) => setHomologationFile(e.target.files?.[0] ?? null)}
                     />
                   </div>
                 </div>

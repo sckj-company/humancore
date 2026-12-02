@@ -159,7 +159,7 @@
     "deductions": "Descontos",
     "emailTemplates": "Templates de Email",
     "section_platform": "Plataforma",
-    "tenants": "Gestão de Empresas",
+    "tenants": "Resumo Empresa",
     "portfolio": "Empresas Geridas",
     "team": "Equipa & Acessos",
     "billing": "Plano & Faturação"
@@ -2301,7 +2301,7 @@
       }
     },
     "eyebrow": "SUPER ADMIN",
-    "pageTitle": "Gestão de Empresas & Painel Global",
+    "pageTitle": "Resumo Empresa",
     "pageDescription": "Monitorize a plataforma, gira empresas (tenants), utilizadores e permissões",
     "newCompany": "Nova empresa",
     "kpiCompanies": "Total de Empresas ({{active}} ativas)",

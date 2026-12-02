@@ -18,6 +18,14 @@ export interface User {
   entitlements?: TenantEntitlements | null
 }
 
+export type CompanyServiceType =
+  | 'inss_monthly'
+  | 'legal_consulting_monthly'
+  | 'legal_consulting'
+  | 'hr_monthly'
+
+export type ForeignResidencyType = 'work_visa' | 'resident_card'
+
 export interface Tenant {
   id: number
   name: string
@@ -42,10 +50,21 @@ export interface Tenant {
   locale: string
   timezone: string
   work_start_date?: string | null
+  closure_date?: string | null
+  service_type?: CompanyServiceType | null
   status: 'active' | 'inactive' | 'suspended'
   origin_type?: 'platform' | 'agency' | 'self_service'
   created_by_tenant_id?: number | null
-  stats?: { employees: number; departments: number; users: number; managed_tenants?: number } | null
+  stats?: {
+    employees: number
+    active_employees?: number
+    inactive_employees?: number
+    homologated_contracts?: number
+    non_homologated_contracts?: number
+    departments: number
+    users: number
+    managed_tenants?: number
+  } | null
   subscription?: {
     id: number
     plan_id: number
@@ -80,6 +99,8 @@ export interface EmployeeSummary {
   state?: string
   postal_code?: string
   status: EmployeeStatus
+  foreign_residency_type?: ForeignResidencyType | null
+  is_foreign?: boolean
   approval_status?: 'pending' | 'approved'
   approved_at?: string | null
   hired_at?: string
@@ -89,6 +110,7 @@ export interface EmployeeSummary {
     contract_type: ContractType
     end_date?: string | null
     is_active?: boolean
+    is_homologated?: boolean
   }
   is_contract_expired?: boolean
 }
@@ -117,6 +139,8 @@ export interface Employee {
   gender?: 'male' | 'female' | 'other'
   marital_status?: 'single' | 'married' | 'divorced' | 'widowed'
   nationality?: string
+  foreign_residency_type?: ForeignResidencyType | null
+  is_foreign?: boolean
   address?: string
   city?: string
   state?: string
@@ -228,6 +252,10 @@ export interface EmployeeContract {
   start_date: string
   end_date?: string
   is_active: boolean
+  is_homologated?: boolean
+  homologated_at?: string | null
+  homologation_document_path?: string | null
+  homologation_document_url?: string | null
   signed_at?: string
   document_path?: string
   document_url?: string
@@ -432,6 +460,15 @@ export interface DocxPreviewResponse {
   images_count: number
 }
 
+export interface EmployeeListSummary {
+  total: number
+  with_contract: number
+  without_contract: number
+  terminated: number
+  homologated_contracts: number
+  non_homologated_contracts: number
+}
+
 export interface Paginated<T> {
   data: T[]
   meta: {
@@ -440,6 +477,7 @@ export interface Paginated<T> {
     per_page: number
     total: number
   }
+  summary?: EmployeeListSummary
 }
 
 export type PayrollPeriodStatus =

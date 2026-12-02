@@ -34,6 +34,7 @@ class StoreEmployeeRequest extends FormRequest
             'gender' => ['nullable', Rule::in(['male', 'female', 'other'])],
             'marital_status' => ['nullable', Rule::in(['single', 'married', 'divorced', 'widowed'])],
             'nationality' => ['nullable', 'string', 'max:100'],
+            'foreign_residency_type' => ['nullable', Rule::in(['work_visa', 'resident_card'])],
             'address' => ['nullable', 'string'],
             'city' => ['nullable', 'string', 'max:150'],
             'state' => ['nullable', 'string', 'max:100'],
@@ -63,6 +64,9 @@ class StoreEmployeeRequest extends FormRequest
             'contract_signed_at' => ['nullable', 'date'],
             'contract_notes' => ['nullable', 'string'],
             'contract_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'],
+            'contract_is_homologated' => ['sometimes', 'boolean'],
+            'contract_homologated_at' => ['nullable', 'date'],
+            'contract_homologation_document' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'],
 
             // Documentos Anexados (Imagens ou PDFs)
             'documents' => ['nullable', 'array'],
@@ -83,6 +87,37 @@ class StoreEmployeeRequest extends FormRequest
         $validator->after(function (Validator $validator): void {
             if ($validator->errors()->isNotEmpty()) {
                 return;
+            }
+
+            $residencyType = trim((string) $this->input('foreign_residency_type', ''));
+            $nationality = mb_strtolower(trim((string) $this->input('nationality', '')));
+            $isForeign = $residencyType !== '' || ($nationality !== '' && ! in_array($nationality, ['angolana', 'angolano', 'angola', 'ao'], true));
+
+            $hasContractInfo = $this->filled('base_salary')
+                || $this->filled('contract_start_date')
+                || $this->hasFile('contract_file')
+                || $this->boolean('contract_is_homologated')
+                || $this->hasFile('contract_homologation_document');
+
+            if ($isForeign && $hasContractInfo) {
+                $docType = mb_strtolower(trim((string) $this->input('id_document_type', '')));
+                $effectiveResidency = $residencyType !== ''
+                    ? $residencyType
+                    : (in_array($docType, ['cartão de residente', 'cartao de residente', 'residence_permit'], true) ? 'resident_card' : '');
+
+                if ($effectiveResidency !== 'resident_card' && $this->input('contract_type') === 'permanent') {
+                    $validator->errors()->add(
+                        'contract_type',
+                        'Funcionários estrangeiros com Visto de Trabalho devem ter contrato a termo determinado. Apenas estrangeiros com Cartão de Residente podem ter contrato por tempo indeterminado.'
+                    );
+                }
+
+                if ($this->boolean('contract_is_homologated') && ! $this->hasFile('contract_homologation_document')) {
+                    $validator->errors()->add(
+                        'contract_homologation_document',
+                        'Para funcionários estrangeiros é obrigatório anexar o comprovativo de homologação do contrato.'
+                    );
+                }
             }
 
             $requiredDocuments = Setting::query()

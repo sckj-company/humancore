@@ -26,8 +26,7 @@ class EmployeeController extends BaseController
 
         $allowedDeptIds = $request->user()?->allowedDepartmentIds();
 
-        $employees = Employee::query()
-            ->with(['department', 'departments:id,name', 'position', 'activeContract', 'latestContract'])
+        $baseQuery = Employee::query()
             ->when($allowedDeptIds !== null, function ($q) use ($allowedDeptIds): void {
                 $q->where(function ($sub) use ($allowedDeptIds): void {
                     $sub->whereIn('department_id', $allowedDeptIds)
@@ -35,6 +34,26 @@ class EmployeeController extends BaseController
                 });
             })
             ->when($request->filled('search'), fn ($q) => $q->search($request->string('search')))
+            ->when($request->filled('department_id'), function ($q) use ($request): void {
+                $deptId = $request->integer('department_id');
+                $q->where(function ($sub) use ($deptId): void {
+                    $sub->where('department_id', $deptId)
+                        ->orWhereHas('departments', fn ($dq) => $dq->where('departments.id', $deptId));
+                });
+            })
+            ->when($request->filled('position_id'), fn ($q) => $q->where('position_id', $request->integer('position_id')));
+
+        $summary = [
+            'total' => (clone $baseQuery)->count(),
+            'with_contract' => (clone $baseQuery)->whereHas('activeContract')->count(),
+            'without_contract' => (clone $baseQuery)->whereDoesntHave('activeContract')->count(),
+            'terminated' => (clone $baseQuery)->where('status', 'terminated')->count(),
+            'homologated_contracts' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', true))->count(),
+            'non_homologated_contracts' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', false))->count(),
+        ];
+
+        $employees = (clone $baseQuery)
+            ->with(['department', 'departments:id,name', 'position', 'activeContract', 'latestContract'])
             ->when($request->filled('approval_status'), fn ($q) => $q->where('approval_status', $request->string('approval_status')))
             ->when($request->filled('status'), function ($q) use ($request) {
                 $statusFilter = $request->string('status')->toString();
@@ -44,18 +63,12 @@ class EmployeeController extends BaseController
                     $q->where('status', $statusFilter);
                 }
             })
-            ->when($request->filled('department_id'), function ($q) use ($request): void {
-                $deptId = $request->integer('department_id');
-                $q->where(function ($sub) use ($deptId): void {
-                    $sub->where('department_id', $deptId)
-                        ->orWhereHas('departments', fn ($dq) => $dq->where('departments.id', $deptId));
-                });
-            })
-            ->when($request->filled('position_id'), fn ($q) => $q->where('position_id', $request->integer('position_id')))
             ->orderBy($request->string('sort_by', 'first_name'), $request->string('sort_dir', 'asc'))
             ->paginate($request->integer('per_page', 15));
 
-        return $this->paginated(EmployeeListResource::collection($employees));
+        return $this->paginated(EmployeeListResource::collection($employees), 'Operação realizada com sucesso', [
+            'summary' => $summary,
+        ]);
     }
 
     public function store(StoreEmployeeRequest $request): JsonResponse
@@ -82,6 +95,9 @@ class EmployeeController extends BaseController
                 'contract_signed_at',
                 'contract_notes',
                 'contract_file',
+                'contract_is_homologated',
+                'contract_homologated_at',
+                'contract_homologation_document',
                 'documents',
                 'document_names',
                 'document_types',
@@ -126,6 +142,21 @@ class EmployeeController extends BaseController
                     $contractDocPath = $cldContract['url'];
                 }
 
+                $homologationDocPath = null;
+                $homologationFile = null;
+                $homologationUpload = null;
+                if ($request->hasFile('contract_homologation_document')) {
+                    $homologationFile = $request->file('contract_homologation_document');
+                    $homologationUpload = app(CloudinaryService::class)->upload(
+                        $homologationFile,
+                        'humancore/tenants/'.$employee->tenant_id.'/contracts/homologations',
+                        'auto'
+                    );
+                    $homologationDocPath = $homologationUpload['url'];
+                }
+
+                $isHomologated = $request->boolean('contract_is_homologated');
+
                 EmployeeContract::query()->create([
                     'employee_id' => $employee->id,
                     'tenant_id' => $employee->tenant_id,
@@ -142,7 +173,26 @@ class EmployeeController extends BaseController
                     'document_path' => $contractDocPath,
                     'notes' => $validated['contract_notes'] ?? null,
                     'is_active' => true,
+                    'is_homologated' => $isHomologated,
+                    'homologated_at' => $isHomologated ? ($validated['contract_homologated_at'] ?? now()->toDateString()) : null,
+                    'homologation_document_path' => $homologationDocPath,
                 ]);
+
+                if ($homologationDocPath && $homologationFile) {
+                    EmployeeDocument::query()->create([
+                        'employee_id' => $employee->id,
+                        'tenant_id' => $employee->tenant_id,
+                        'uploader_id' => $request->user()->id,
+                        'name' => 'Comprovativo de Homologação do Contrato',
+                        'document_type' => 'homologation',
+                        'file_path' => $homologationDocPath,
+                        'original_name' => $homologationFile->getClientOriginalName(),
+                        'mime_type' => $homologationFile->getMimeType(),
+                        'file_size' => $homologationUpload['bytes'] ?? $homologationFile->getSize(),
+                        'is_confidential' => false,
+                        'is_verified' => true,
+                    ]);
+                }
 
                 if ($contractDocPath && $contractFile) {
                     EmployeeDocument::query()->create([
@@ -213,7 +263,7 @@ class EmployeeController extends BaseController
         $data = $request->validated();
         $user = $request->user();
         $fieldGroups = [
-            'personal_identity' => ['first_name', 'last_name', 'birth_date', 'gender', 'marital_status', 'nationality', 'id_document_type', 'id_document_number', 'id_document_expiry'],
+            'personal_identity' => ['first_name', 'last_name', 'birth_date', 'gender', 'marital_status', 'nationality', 'foreign_residency_type', 'id_document_type', 'id_document_number', 'id_document_expiry'],
             'fiscal_ids' => ['tax_id', 'social_security_id'],
             'contact_address' => ['email', 'phone', 'alternative_phone', 'address', 'city', 'state', 'country', 'postal_code'],
             'organization' => ['department_id', 'position_id', 'manager_id', 'hired_at', 'probation_end', 'status', 'termination_at', 'termination_reason'],
@@ -368,7 +418,27 @@ class EmployeeController extends BaseController
         unset($data['document']);
         $data['document_path'] = $documentPath;
 
-        $contract = DB::transaction(function () use ($employee, $data, $request, $contractFile, $uploadedDocument) {
+        $homologationFile = null;
+        $uploadedHomologation = null;
+        if ($request->hasFile('homologation_document')) {
+            $homologationFile = $request->file('homologation_document');
+            $uploadedHomologation = app(CloudinaryService::class)->upload(
+                $homologationFile,
+                'humancore/tenants/'.$employee->tenant_id.'/contracts/homologations',
+                'auto'
+            );
+            $data['homologation_document_path'] = $uploadedHomologation['url'];
+        }
+        unset($data['homologation_document']);
+
+        if (array_key_exists('is_homologated', $data)) {
+            $data['is_homologated'] = (bool) $data['is_homologated'];
+            $data['homologated_at'] = $data['is_homologated']
+                ? ($data['homologated_at'] ?? now()->toDateString())
+                : null;
+        }
+
+        $contract = DB::transaction(function () use ($employee, $data, $request, $contractFile, $uploadedDocument, $homologationFile, $uploadedHomologation) {
             EmployeeContract::query()
                 ->where('employee_id', $employee->id)
                 ->update(['is_active' => false]);
@@ -395,6 +465,22 @@ class EmployeeController extends BaseController
                     'mime_type' => $contractFile->getMimeType(),
                     'file_size' => $uploadedDocument['bytes'] ?? $contractFile->getSize(),
                     'is_confidential' => false,
+                ]);
+            }
+
+            if ($homologationFile && $uploadedHomologation) {
+                EmployeeDocument::query()->create([
+                    'employee_id' => $employee->id,
+                    'tenant_id' => $employee->tenant_id,
+                    'uploader_id' => $request->user()->id,
+                    'name' => 'Comprovativo de Homologação - '.$contract->start_date->format('Y-m-d'),
+                    'document_type' => 'homologation',
+                    'file_path' => $uploadedHomologation['url'],
+                    'original_name' => $homologationFile->getClientOriginalName(),
+                    'mime_type' => $homologationFile->getMimeType(),
+                    'file_size' => $uploadedHomologation['bytes'] ?? $homologationFile->getSize(),
+                    'is_confidential' => false,
+                    'is_verified' => true,
                 ]);
             }
 

@@ -493,6 +493,10 @@ class SuperAdminController extends BaseController
             ])
             ->withCount([
                 'employees' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'employees as active_employees_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('status', 'active'),
+                'employees as inactive_employees_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('status', '!=', 'active'),
+                'contracts as homologated_contracts_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('is_active', true)->where('is_homologated', true),
+                'contracts as non_homologated_contracts_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('is_active', true)->where('is_homologated', false),
                 'users',
                 'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
                 'activeManagedRelationships',
@@ -682,6 +686,8 @@ class SuperAdminController extends BaseController
             'locale'             => ['nullable', 'string', 'max:10'],
             'timezone'           => ['nullable', 'string', 'max:100'],
             'work_start_date'    => ['nullable', 'date'],
+            'closure_date'       => ['nullable', 'date'],
+            'service_type'       => ['nullable', 'string', Rule::in(array_keys(Tenant::SERVICE_TYPES))],
             'status'             => ['nullable', 'in:active,inactive,suspended'],
             // Admin user (optional)
             'admin_name'         => ['nullable', 'string', 'max:255'],
@@ -1210,6 +1216,8 @@ class SuperAdminController extends BaseController
             'locale' => ['nullable', 'string', 'max:10'],
             'timezone' => ['nullable', 'string', 'max:100'],
             'work_start_date' => ['nullable', 'date'],
+            'closure_date' => ['nullable', 'date'],
+            'service_type' => ['nullable', 'string', Rule::in(array_keys(Tenant::SERVICE_TYPES))],
             'status' => ['sometimes', 'in:active,inactive,suspended'],
         ]);
 
@@ -1439,6 +1447,10 @@ class SuperAdminController extends BaseController
             ])
             ->loadCount([
                 'employees' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'employees as active_employees_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('status', 'active'),
+                'employees as inactive_employees_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('status', '!=', 'active'),
+                'contracts as homologated_contracts_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('is_active', true)->where('is_homologated', true),
+                'contracts as non_homologated_contracts_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('is_active', true)->where('is_homologated', false),
                 'users',
                 'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
                 'activeManagedRelationships',
@@ -1460,6 +1472,10 @@ class SuperAdminController extends BaseController
                 'inss_portal_password' => $tenant->inss_portal_password,
                 'stats' => [
                     'employees' => (int) ($tenant->employees_count ?? 0),
+                    'active_employees' => (int) ($tenant->active_employees_count ?? 0),
+                    'inactive_employees' => (int) ($tenant->inactive_employees_count ?? 0),
+                    'homologated_contracts' => (int) ($tenant->homologated_contracts_count ?? 0),
+                    'non_homologated_contracts' => (int) ($tenant->non_homologated_contracts_count ?? 0),
                     'departments' => (int) ($tenant->departments_count ?? 0),
                     'users' => (int) ($tenant->users_count ?? 0),
                     'managed_tenants' => (int) ($tenant->active_managed_relationships_count ?? 0),

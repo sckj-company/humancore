@@ -131,7 +131,7 @@
     "deductions": "扣款",
     "emailTemplates": "邮件模板",
     "section_platform": "平台",
-    "tenants": "企业管理",
+    "tenants": "企业概览",
     "portfolio": "托管企业",
     "team": "团队与权限",
     "billing": "套餐与账单"
@@ -2098,7 +2098,7 @@
       }
     },
     "eyebrow": "超级管理员",
-    "pageTitle": "企业管理与全局面板",
+    "pageTitle": "企业概览",
     "pageDescription": "监控平台并管理企业（租户）、用户和权限",
     "newCompany": "新建企业",
     "kpiCompanies": "企业总数（{{active}} 家活跃）",
