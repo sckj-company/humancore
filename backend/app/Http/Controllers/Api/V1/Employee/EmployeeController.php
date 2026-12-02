@@ -257,9 +257,36 @@ class EmployeeController extends BaseController
             $data['approved_at'] = $data['approval_status'] === 'approved' ? now() : null;
         }
 
+        if (($data['status'] ?? null) === 'active' && $employee->status !== 'active') {
+            $data['termination_at'] = null;
+            $data['termination_reason'] = null;
+        }
+
         $employee->update($data);
 
         return $this->success(new EmployeeResource($employee->fresh()->load('department', 'position', 'manager', 'activeContract', 'latestContract', 'activeSchedule.shift')), 'Funcionário atualizado com sucesso.');
+    }
+
+    public function reactivate(Request $request, Employee $employee): JsonResponse
+    {
+        $this->authorize('update', $employee);
+
+        if (! $request->user()->hasFieldPermission('employee', 'organization', 'edit')) {
+            return $this->error('Sem permissão para alterar o estado do funcionário.', 403);
+        }
+
+        DB::transaction(function () use ($employee): void {
+            $employee->update([
+                'status' => 'active',
+                'termination_at' => null,
+                'termination_reason' => null,
+            ]);
+        });
+
+        return $this->success(
+            new EmployeeResource($employee->fresh()->load('department', 'departments:id,name', 'position', 'manager', 'activeContract', 'latestContract', 'activeSchedule.shift')),
+            'Funcionário reativado com sucesso.',
+        );
     }
 
     public function updateApproval(Request $request, Employee $employee): JsonResponse

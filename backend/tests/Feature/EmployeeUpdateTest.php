@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Employee;
+use App\Models\EmployeeContract;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Tenant\TenantManager;
@@ -65,6 +66,100 @@ class EmployeeUpdateTest extends TestCase
         $this->assertDatabaseHas('employees', [
             'id' => $employee->id,
             'first_name' => $employee->first_name,
+        ]);
+    }
+
+    public function test_admin_can_reactivate_terminated_employee(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+        $employee = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'terminated',
+            'termination_at' => '2026-01-15',
+            'termination_reason' => 'Rescisão anterior',
+        ]);
+        $contract = EmployeeContract::query()->create([
+            'employee_id' => $employee->id,
+            'tenant_id' => $tenant->id,
+            'contract_type' => 'permanent',
+            'base_salary' => 150000,
+            'salary_frequency' => 'monthly',
+            'work_hours_per_week' => 40,
+            'start_date' => '2025-01-01',
+            'end_date' => null,
+            'is_active' => true,
+        ]);
+        $admin = User::factory()->create(['tenant_id' => $tenant->id]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin, 'sanctum');
+
+        $this->patchJson("/api/v1/employees/{$employee->id}/reactivate")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.termination_at', null)
+            ->assertJsonPath('data.termination_reason', null)
+            ->assertJsonPath('data.active_contract.is_active', true);
+
+        $this->assertDatabaseHas('employees', [
+            'id' => $employee->id,
+            'status' => 'active',
+            'termination_at' => null,
+            'termination_reason' => null,
+        ]);
+        $this->assertDatabaseHas('employee_contracts', [
+            'id' => $contract->id,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_updating_terminated_employee_status_to_active_clears_termination_fields(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+        $employee = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'terminated',
+            'termination_at' => '2026-01-15',
+            'termination_reason' => 'Saída anterior',
+        ]);
+        $admin = User::factory()->create(['tenant_id' => $tenant->id]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin, 'sanctum');
+
+        $this->putJson("/api/v1/employees/{$employee->id}", [
+            'status' => 'active',
+        ])->assertOk()
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.termination_at', null)
+            ->assertJsonPath('data.termination_reason', null);
+
+        $this->assertDatabaseHas('employees', [
+            'id' => $employee->id,
+            'status' => 'active',
+            'termination_at' => null,
+            'termination_reason' => null,
+        ]);
+    }
+
+    public function test_unauthorized_user_cannot_reactivate_employee(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+        $employee = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'terminated',
+        ]);
+        $user = User::factory()->create(['tenant_id' => $tenant->id, 'employee_id' => $employee->id]);
+        $user->assignRole('employee');
+        $this->actingAs($user, 'sanctum');
+
+        $this->patchJson("/api/v1/employees/{$employee->id}/reactivate")
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('employees', [
+            'id' => $employee->id,
+            'status' => 'terminated',
         ]);
     }
 }

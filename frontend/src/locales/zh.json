@@ -332,7 +332,9 @@
       "verifyError": "无法核验该文档。",
       "employeeApproved": "员工已批准并可参与各项操作。",
       "employeeSetPending": "员工已切换为待审批状态。",
-      "approvalError": "无法更新审批状态。"
+      "approvalError": "无法更新审批状态。",
+      "employeeReactivated": "员工已成功重新激活。",
+      "reactivateError": "无法重新激活员工。"
     },
     "text": {
       "absences": "缺勤",
@@ -588,6 +590,14 @@
       "bonusAllowance": "绩效奖金",
       "approveEmployee": "批准员工",
       "setEmployeePending": "设为待审批",
+      "reactivateEmployee": "重新激活员工",
+      "activateEmployee": "激活员工",
+      "confirmReactivate": "确认激活",
+      "reactivateConfirmDescription": "确定将 {{name}} 的状态更改为“在职”吗？离职记录将被清除；若已批准且存在有效合同，将重新参与薪资计算。",
+      "reactivateNoActiveContractNote": "提示：该员工当前没有有效合同。重新激活后，如需纳入薪资计算，请在“合同”标签页创建或续签合同。",
+      "inactiveStatusBanner": "该员工当前状态为“{{status}}”，不参与薪资计算。",
+      "terminationDateLabel": "日期",
+      "terminationReasonLabel": "原因",
       "pendingApprovalBanner": "该员工当前为待审批（PENDENTE）。请先在“文档”标签页核验附件并批准，之后方可执行考勤、休假及薪资操作。",
       "reviewDocuments": "核验文档",
       "documentVerifiedBadge": "已核验",

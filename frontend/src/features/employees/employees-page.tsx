@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, Search, Eye, Filter, X, CalendarCheck2, FileWarning } from 'lucide-react'
-import { api } from '@/lib/api'
-import { hasFieldPermission, useAuthStore } from '@/stores/auth-store'
+import { Plus, Search, Eye, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { api, getApiErrorMessage } from '@/lib/api'
+import { hasFieldPermission, hasPermission, useAuthStore } from '@/stores/auth-store'
 import { useEmployeesFilterStore } from '@/stores/employees-filter-store'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { EmployeeImportModal } from '@/features/employees/components/employee-import-modal'
@@ -50,9 +52,23 @@ export function EmployeesPage() {
   const user = useAuthStore((s) => s.user)
   const tenantKey = localStorage.getItem('hrms_selected_tenant') || String(user?.tenant?.id ?? '')
   const { search, status, page, setSearch, setStatus, setPage, syncTenant, resetFilters } = useEmployeesFilterStore()
+  const qc = useQueryClient()
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [reportEmployeeId, setReportEmployeeId] = useState<number | null>(null)
+  const [reactivateTarget, setReactivateTarget] = useState<EmployeeSummary | null>(null)
   const urlStatus = searchParams.get('status')
+
+  const reactivateMutation = useMutation({
+    mutationFn: (employeeId: number) => api.patch(`employees/${employeeId}/reactivate`),
+    onSuccess: (_res, employeeId) => {
+      toast.success(t('employeeDetail.messages.employeeReactivated', { defaultValue: 'Funcionário reativado com sucesso.' }))
+      setReactivateTarget(null)
+      qc.invalidateQueries({ queryKey: ['employees'] })
+      qc.invalidateQueries({ queryKey: ['employees', String(employeeId)] })
+      qc.invalidateQueries({ queryKey: ['hr-dashboard'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, t('employeeDetail.messages.reactivateError', { defaultValue: 'Não foi possível reativar o funcionário.' }))),
+  })
 
   useEffect(() => {
     if (tenantKey) {
@@ -88,6 +104,7 @@ export function EmployeesPage() {
   const canViewSalary =
     hasFieldPermission(user, 'employee', 'salary', 'view')
     || hasFieldPermission(user, 'contract', 'base_salary', 'view')
+  const canUpdateEmployee = hasPermission(user, 'update_employee')
 
   const params: Record<string, string | number> = { page, per_page: 12 }
   if (search) params.search = search
@@ -267,6 +284,17 @@ export function EmployeesPage() {
                       )}
                       <td className="px-6 py-3 text-right" onClick={(ev) => ev.stopPropagation()}>
                         <div className="inline-flex items-center justify-end gap-1">
+                          {canUpdateEmployee && e.status !== 'active' && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10"
+                              title={t('employeeDetail.text.reactivateEmployee', { defaultValue: 'Reativar Funcionário' })}
+                              onClick={() => setReactivateTarget(e)}
+                            >
+                              <UserCheck className="h-4 w-4" />
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -327,6 +355,38 @@ export function EmployeesPage() {
         initialSearch={search}
         initialEmployeeStatus={status}
       />
+
+      <Dialog open={!!reactivateTarget} onOpenChange={(open) => { if (!open) setReactivateTarget(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {reactivateTarget?.status === 'terminated'
+                ? t('employeeDetail.text.reactivateEmployee', { defaultValue: 'Reativar Funcionário' })
+                : t('employeeDetail.text.activateEmployee', { defaultValue: 'Ativar Funcionário' })}
+            </DialogTitle>
+            <DialogDescription>
+              {t('employeeDetail.text.reactivateConfirmDescription', {
+                name: reactivateTarget?.full_name ?? '',
+                defaultValue: `Deseja alterar o estado de ${reactivateTarget?.full_name ?? ''} para Ativo? Os registos de desligamento serão limpos e, se tiver contrato ativo e estiver aprovado, voltará a ser elegível para processamento salarial.`,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setReactivateTarget(null)} disabled={reactivateMutation.isPending}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={() => reactivateTarget && reactivateMutation.mutate(reactivateTarget.id)}
+              disabled={reactivateMutation.isPending}
+            >
+              {reactivateMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <UserCheck className="mr-1.5 h-4 w-4" />}
+              {t('employeeDetail.text.confirmReactivate', { defaultValue: 'Confirmar Ativação' })}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

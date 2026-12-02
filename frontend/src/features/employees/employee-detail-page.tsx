@@ -184,6 +184,7 @@ export function EmployeeDetailPage() {
   })
   const [isDeactivateContractOpen, setIsDeactivateContractOpen] = useState(false)
   const [isTerminateContractOpen, setIsTerminateContractOpen] = useState(false)
+  const [isReactivateOpen, setIsReactivateOpen] = useState(false)
   const [deactivateContractForm, setDeactivateContractForm] = useState({ reason: '', end_date: new Date().toISOString().slice(0, 10) })
   const [isContractDialogOpen, setIsContractDialogOpen] = useState(false)
   const [editingContract, setEditingContract] = useState<EmployeeContract | null>(null)
@@ -341,6 +342,20 @@ export function EmployeeDetailPage() {
       qc.invalidateQueries({ queryKey: ['hr-dashboard'] })
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.approvalError', { defaultValue: 'Não foi possível alterar o estado de aprovação.' }))),
+  })
+  const reactivateMutation = useMutation({
+    mutationFn: () => api.patch(`employees/${id}/reactivate`),
+    onSuccess: () => {
+      toast.success(t('employeeDetail.messages.employeeReactivated', { defaultValue: 'Funcionário reativado com sucesso.' }))
+      setIsReactivateOpen(false)
+      qc.invalidateQueries({ queryKey: ['employees', id] })
+      qc.invalidateQueries({ queryKey: ['employees'] })
+      qc.invalidateQueries({ queryKey: ['employees', id, 'timeline'] })
+      qc.invalidateQueries({ queryKey: ['hr-dashboard'] })
+      qc.invalidateQueries({ queryKey: ['payroll-period'] })
+      qc.invalidateQueries({ queryKey: ['payroll-period-validations'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('employeeDetail.messages.reactivateError', { defaultValue: 'Não foi possível reativar o funcionário.' }))),
   })
   const uploadMutation = useMutation({
     mutationFn: async () => {
@@ -827,6 +842,20 @@ export function EmployeeDetailPage() {
                   </Button>
                 )
               )}
+              {hasPermission(user, 'update_employee') && data.status !== 'active' && (
+                <Button
+                  size="sm"
+                  variant="default"
+                  className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                  disabled={reactivateMutation.isPending}
+                  onClick={() => setIsReactivateOpen(true)}
+                >
+                  {reactivateMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserCheck className="h-3.5 w-3.5" />}
+                  {data.status === 'terminated'
+                    ? t('employeeDetail.text.reactivateEmployee', { defaultValue: 'Reativar Funcionário' })
+                    : t('employeeDetail.text.activateEmployee', { defaultValue: 'Ativar Funcionário' })}
+                </Button>
+              )}
               {hasPermission(user, 'update_employee') && (
                 <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setIsEmployeeEditOpen(true)}>
                   <Pencil className="h-3.5 w-3.5" />{t('employeeDetail.text.editEmployee')}
@@ -873,6 +902,47 @@ export function EmployeeDetailPage() {
               </Button>
             </div>
           </div>
+          {data.status !== 'active' && (
+            <div className={`mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border p-3 text-xs ${
+              data.status === 'terminated'
+                ? 'border-destructive/40 bg-destructive/10 text-destructive dark:text-red-300'
+                : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+            }`}>
+              <div className="flex items-start gap-2">
+                <AlertCircle className={`mt-0.5 h-4 w-4 shrink-0 ${data.status === 'terminated' ? 'text-destructive' : 'text-amber-600 dark:text-amber-400'}`} />
+                <div className="space-y-0.5">
+                  <p>
+                    {t('employeeDetail.text.inactiveStatusBanner', {
+                      status: statusLabels[data.status] ?? data.status,
+                      defaultValue: `Este funcionário está com o estado "${statusLabels[data.status] ?? data.status}" e não entra no processamento salarial.`,
+                    })}
+                  </p>
+                  {(data.termination_at || data.termination_reason) && (
+                    <p className="opacity-85">
+                      {data.termination_at ? `${t('employeeDetail.text.terminationDateLabel', { defaultValue: 'Data' })}: ${formatDate(data.termination_at)}` : ''}
+                      {data.termination_at && data.termination_reason ? ' · ' : ''}
+                      {data.termination_reason ? `${t('employeeDetail.text.terminationReasonLabel', { defaultValue: 'Motivo' })}: ${data.termination_reason}` : ''}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {hasPermission(user, 'update_employee') && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white"
+                  disabled={reactivateMutation.isPending}
+                  onClick={() => setIsReactivateOpen(true)}
+                >
+                  <UserCheck className="mr-1.5 h-3.5 w-3.5" />
+                  {data.status === 'terminated'
+                    ? t('employeeDetail.text.reactivateEmployee', { defaultValue: 'Reativar Funcionário' })
+                    : t('employeeDetail.text.activateEmployee', { defaultValue: 'Ativar Funcionário' })}
+                </Button>
+              )}
+            </div>
+          )}
           {data.approval_status === 'pending' && (
             <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
               <div className="flex items-center gap-2">
@@ -2492,6 +2562,45 @@ export function EmployeeDetailPage() {
         onOpenChange={leavePdfPrompt.onOpenChange}
         onSelect={leavePdfPrompt.handleSelect}
       />
+
+      <Dialog open={isReactivateOpen} onOpenChange={setIsReactivateOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {data.status === 'terminated'
+                ? t('employeeDetail.text.reactivateEmployee', { defaultValue: 'Reativar Funcionário' })
+                : t('employeeDetail.text.activateEmployee', { defaultValue: 'Ativar Funcionário' })}
+            </DialogTitle>
+            <DialogDescription>
+              {t('employeeDetail.text.reactivateConfirmDescription', {
+                name: data.full_name,
+                defaultValue: `Deseja alterar o estado de ${data.full_name} para Ativo? Os registos de desligamento serão limpos e, se tiver contrato ativo e estiver aprovado, voltará a ser elegível para processamento salarial.`,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          {!data.active_contract?.is_active && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+              {t('employeeDetail.text.reactivateNoActiveContractNote', {
+                defaultValue: 'Nota: Este funcionário não possui um contrato ativo no momento. Após reativar, crie ou renove um contrato no separador Contrato caso pretenda incluí-lo na folha salarial.',
+              })}
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setIsReactivateOpen(false)} disabled={reactivateMutation.isPending}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={() => reactivateMutation.mutate()}
+              disabled={reactivateMutation.isPending}
+            >
+              {reactivateMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <UserCheck className="mr-1.5 h-4 w-4" />}
+              {t('employeeDetail.text.confirmReactivate', { defaultValue: 'Confirmar Ativação' })}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -335,7 +335,9 @@
       "verifyError": "Could not verify document.",
       "employeeApproved": "Employee approved and enabled for operations.",
       "employeeSetPending": "Employee moved to Pending status.",
-      "approvalError": "Could not update approval status."
+      "approvalError": "Could not update approval status.",
+      "employeeReactivated": "Employee reactivated successfully.",
+      "reactivateError": "Could not reactivate employee."
     },
     "text": {
       "absences": "Absences",
@@ -656,6 +658,14 @@
       "working": "Working",
       "approveEmployee": "Approve Employee",
       "setEmployeePending": "Set as Pending",
+      "reactivateEmployee": "Reactivate Employee",
+      "activateEmployee": "Activate Employee",
+      "confirmReactivate": "Confirm Activation",
+      "reactivateConfirmDescription": "Do you want to change {{name}}'s status to Active? Termination records will be cleared and, if approved with an active contract, the employee will be eligible for payroll again.",
+      "reactivateNoActiveContractNote": "Note: This employee currently has no active contract. After reactivating, create or renew a contract in the Contract tab if you want to include them in payroll.",
+      "inactiveStatusBanner": "This employee has status \"{{status}}\" and is excluded from payroll processing.",
+      "terminationDateLabel": "Date",
+      "terminationReasonLabel": "Reason",
       "pendingApprovalBanner": "This employee is PENDING. Verify attached documents in the Documents tab and approve them to unlock payroll, attendance, and other operations.",
       "reviewDocuments": "Verify Documents",
       "documentVerifiedBadge": "Verified",

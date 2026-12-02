@@ -219,6 +219,7 @@ Route::prefix('v1')->group(function () {
                 Route::apiResource('employees', EmployeeController::class)->middleware('plan.quota:max_employees');
                 Route::patch('employees/{employee}/approval', [EmployeeController::class, 'updateApproval'])
                     ->middleware('plan.feature:employee_approvals');
+                Route::patch('employees/{employee}/reactivate', [EmployeeController::class, 'reactivate']);
                 Route::get('employees/{employee}/contracts', [EmployeeController::class, 'contracts']);
                 Route::get('employees/{employee}/timeline', [EmployeeController::class, 'timeline']);
                 Route::post('employees/{employee}/contracts', [EmployeeController::class, 'storeContract']);

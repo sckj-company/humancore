@@ -445,7 +445,9 @@
       "verifyError": "Não foi possível verificar o documento.",
       "employeeApproved": "Funcionário aprovado e disponível para operações.",
       "employeeSetPending": "Funcionário movido para estado Pendente.",
-      "approvalError": "Não foi possível alterar o estado de aprovação."
+      "approvalError": "Não foi possível alterar o estado de aprovação.",
+      "employeeReactivated": "Funcionário reativado com sucesso.",
+      "reactivateError": "Não foi possível reativar o funcionário."
     },
     "text": {
       "absences": "Faltas",
@@ -766,6 +768,14 @@
       "working": "Em Trabalho",
       "approveEmployee": "Aprovar Funcionário",
       "setEmployeePending": "Mover para Pendente",
+      "reactivateEmployee": "Reativar Funcionário",
+      "activateEmployee": "Ativar Funcionário",
+      "confirmReactivate": "Confirmar Ativação",
+      "reactivateConfirmDescription": "Deseja alterar o estado de {{name}} para Ativo? Os registos de desligamento serão limpos e, se tiver contrato ativo e estiver aprovado, voltará a ser elegível para processamento salarial.",
+      "reactivateNoActiveContractNote": "Nota: Este funcionário não possui um contrato ativo no momento. Após reativar, crie ou renove um contrato no separador Contrato caso pretenda incluí-lo na folha salarial.",
+      "inactiveStatusBanner": "Este funcionário está com o estado \"{{status}}\" e não entra no processamento salarial.",
+      "terminationDateLabel": "Data",
+      "terminationReasonLabel": "Motivo",
       "pendingApprovalBanner": "Este funcionário está PENDENTE. Verifique os documentos anexados no separador Documentos e aprove-o para liberar folha salarial, presenças e restantes operações.",
       "reviewDocuments": "Verificar Documentos",
       "documentVerifiedBadge": "Verificado",
