@@ -1790,6 +1790,15 @@ export function SuperAdminPage() {
                                       {tenantItem.stats?.inactive_employees ?? 0} {t('superAdminPage.inactiveShort', { defaultValue: 'inactivos' })}
                                     </span>
                                   </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                    <span>
+                                      {tenantItem.stats?.employees_with_contract ?? 0} {t('superAdminPage.withContractShort', { defaultValue: 'c/ contrato' })}
+                                    </span>
+                                    <span>·</span>
+                                    <span>
+                                      {tenantItem.stats?.employees_without_contract ?? 0} {t('superAdminPage.withoutContractShort', { defaultValue: 's/ contrato' })}
+                                    </span>
+                                  </div>
                                 </div>
                               </td>
                               <td className="px-3 py-2.5">

@@ -59,6 +59,8 @@ export interface Tenant {
     employees: number
     active_employees?: number
     inactive_employees?: number
+    employees_with_contract?: number
+    employees_without_contract?: number
     homologated_contracts?: number
     non_homologated_contracts?: number
     departments: number
@@ -741,6 +743,7 @@ export interface CompanyPayrollOverviewItem {
   name: string
   slug: string
   status?: Tenant['status']
+  service_type?: CompanyServiceType | null
   tax_id?: string | null
   inss_number?: string | null
   currency: string

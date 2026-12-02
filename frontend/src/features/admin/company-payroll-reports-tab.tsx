@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import {
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { hasPermission, useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -68,6 +69,17 @@ const DOSSIER_SECTION_OPTIONS: Array<{
   { id: 'inss_payment_proof', labelKey: 'companyReports.sections.inss_payment_proof', defaultLabel: 'Comprovativo de Pagamento de INSS' },
   { id: 'attendance', labelKey: 'companyReports.sections.attendance', defaultLabel: 'Assiduidade' },
 ]
+
+const COMPANY_SERVICE_OPTIONS = [
+  { value: 'inss_monthly', label: 'Ajuda a resolver INSS - Mensal' },
+  { value: 'legal_consulting_monthly', label: 'Serviço de consultoria jurídica - Mensal' },
+  { value: 'legal_consulting', label: 'Serviço de consultoria jurídica' },
+  { value: 'hr_monthly', label: 'Serviço de Recursos humanos - Mensal' },
+] as const
+
+const COMPANY_SERVICE_LABELS: Record<string, string> = Object.fromEntries(
+  COMPANY_SERVICE_OPTIONS.map((item) => [item.value, item.label]),
+)
 
 export function localizedMonthName(monthNum: number, lang: string): string {
   const m = MONTHS.find((item) => item.value === monthNum) ?? MONTHS[0]
@@ -884,6 +896,34 @@ export function CompanyPayrollReportsTab({
     return updated
   }
 
+  const currentUser = useAuthStore((s) => s.user)
+  const canUpdateTenantService = hasPermission(currentUser, 'update_tenant') || (currentUser?.roles ?? []).some((r) => ['super-admin', 'super-admin-limited'].includes(r))
+
+  const setCompanyServiceType = useMutation({
+    mutationFn: ({ id, service_type }: { id: number; service_type: string | null }) =>
+      api.put<Tenant>(`superadmin/tenants/${id}`, { service_type }),
+    onSuccess: (_updated, variables) => {
+      qc.setQueryData<CompanyPayrollOverviewResponse>(
+        ['superadmin', 'payroll-reports-overview', overviewParams],
+        (old) =>
+          old
+            ? {
+                ...old,
+                companies: old.companies.map((item) =>
+                  item.tenant_id === variables.id
+                    ? { ...item, service_type: (variables.service_type as CompanyPayrollOverviewItem['service_type']) ?? null }
+                    : item,
+                ),
+              }
+            : old,
+      )
+      qc.invalidateQueries({ queryKey: ['superadmin', 'tenants'] })
+      qc.invalidateQueries({ queryKey: ['superadmin', 'all-tenants-for-scopes'] })
+      toast.success(t('superAdminPage.serviceTypeUpdated', { defaultValue: 'Serviço da empresa atualizado com sucesso.' }))
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, t('common.error'))),
+  })
+
   const handleDownloadMonthlyCompaniesPdf = async () => {
     setBusyAction('monthly-companies-attachment')
     try {
@@ -1544,9 +1584,32 @@ export function CompanyPayrollReportsTab({
                             </td>
                             {companyCell}
                             <td className="px-3 py-2.5 align-top">
-                              <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-xs font-medium whitespace-nowrap text-foreground">
-                                {t('companyReports.serviceProvidedValue', { defaultValue: 'Serviço de Recursos Humanos - Mensal' })}
-                              </span>
+                              {canUpdateTenantService ? (
+                                <select
+                                  aria-label={`${t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })} — ${c.name}`}
+                                  className="h-8 w-full min-w-[210px] rounded-md border border-input bg-background px-2 text-xs"
+                                  value={c.service_type ?? ''}
+                                  disabled={setCompanyServiceType.isPending}
+                                  onChange={(e) =>
+                                    setCompanyServiceType.mutate({
+                                      id: c.tenant_id,
+                                      service_type: e.target.value || null,
+                                    })
+                                  }
+                                >
+                                  <option value="">{t('superAdminPage.noServiceOption', { defaultValue: 'Sem serviço' })}</option>
+                                  {COMPANY_SERVICE_OPTIONS.map((option) => (
+                                    <option key={option.value} value={option.value}>
+                                      {option.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-xs font-medium whitespace-nowrap text-foreground">
+                                  {(c.service_type && COMPANY_SERVICE_LABELS[c.service_type]) ||
+                                    t('companyReports.serviceProvidedValue', { defaultValue: 'Serviço de Recursos Humanos - Mensal' })}
+                                </span>
+                              )}
                             </td>
                             <td className="px-3 py-2.5 align-top">
                               <select

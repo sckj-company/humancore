@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Save } from 'lucide-react'
+import { Loader2, Save, AlertCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { ANGOLA_PROVINCES } from '@/lib/angola-provinces'
@@ -100,6 +100,10 @@ export function EmployeeEditDialog({ employee, open, onOpenChange }: EmployeeEdi
   const selectValue = (key: 'gender' | 'marital_status' | 'foreign_residency_type' | 'state' | 'status' | 'approval_status' | 'department_id' | 'position_id' | 'manager_id') =>
     form[key] || 'none'
   const setSelectValue = (key: keyof EmployeeEditForm, value: string) => update(key, value === 'none' ? '' : value)
+  const normalizedNationality = form.nationality.trim().toLowerCase()
+  const isForeignEmployee =
+    form.foreign_residency_type !== '' ||
+    (normalizedNationality !== '' && !['angolana', 'angolano', 'angola', 'ao'].includes(normalizedNationality))
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) setForm(createForm(employee))
     onOpenChange(nextOpen)
@@ -155,6 +159,21 @@ export function EmployeeEditDialog({ employee, open, onOpenChange }: EmployeeEdi
                     ['resident_card', t('employeeEdit.foreignResidencyTypes.resident_card', { defaultValue: 'Cartão de Residente (Permite indeterminado)' })],
                   ]}
                 />
+                {isForeignEmployee && (
+                  <div className="col-span-full flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">
+                        {t('employeeCreate.foreignAlertTitle', { defaultValue: 'Atenção: Regras para Funcionário Estrangeiro' })}
+                      </p>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        <li>Para homologar o contrato de funcionário estrangeiro é obrigatório anexar o comprovativo de homologação.</li>
+                        <li>Com <strong>Visto de Trabalho</strong>, o contrato deve ser <strong>determinado</strong>.</li>
+                        <li>Apenas com <strong>Cartão de Residente</strong> é permitido contrato por tempo <strong>indeterminado</strong>.</li>
+                      </ul>
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
 

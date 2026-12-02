@@ -1080,6 +1080,7 @@ class CompanyPayrollDossierService
                     ],
                 ],
                 'periods' => $companyPeriodDetails,
+                'service_type' => $tenant->service_type,
                 'monthly_report' => [
                     'status' => $monthlyReport?->status ?? CompanyMonthlyReport::STATUS_IN_PROGRESS,
                     'observation' => $monthlyReport?->observation ?? '',
@@ -1233,7 +1234,7 @@ class CompanyPayrollDossierService
                 'name' => $tenant->name,
                 'tax_id' => $tenant->tax_id,
                 'company_status' => $tenant->status,
-                'service_provided' => 'Serviço de Recursos Humanos - Mensal',
+                'service_provided' => Tenant::SERVICE_TYPES[$tenant->service_type] ?? 'Serviço de Recursos humanos - Mensal',
                 'status' => $status,
                 'observation' => $entry?->observation ?? '',
                 'situation' => $entry?->situation ?? '',

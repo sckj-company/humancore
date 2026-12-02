@@ -34,6 +34,7 @@ class CompanySummaryAndContractHomologationTest extends TestCase
 
         $activeEmp = Employee::factory()->create(['tenant_id' => $tenant->id, 'status' => 'active']);
         $inactiveEmp = Employee::factory()->create(['tenant_id' => $tenant->id, 'status' => 'terminated']);
+        Employee::factory()->create(['tenant_id' => $tenant->id, 'status' => 'active']);
 
         EmployeeContract::query()->create([
             'employee_id' => $activeEmp->id,
@@ -76,8 +77,10 @@ class CompanySummaryAndContractHomologationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.data.0.closure_date', '2026-12-31')
             ->assertJsonPath('data.data.0.service_type', 'inss_monthly')
-            ->assertJsonPath('data.data.0.stats.active_employees', 1)
+            ->assertJsonPath('data.data.0.stats.active_employees', 2)
             ->assertJsonPath('data.data.0.stats.inactive_employees', 1)
+            ->assertJsonPath('data.data.0.stats.employees_with_contract', 2)
+            ->assertJsonPath('data.data.0.stats.employees_without_contract', 1)
             ->assertJsonPath('data.data.0.stats.homologated_contracts', 1)
             ->assertJsonPath('data.data.0.stats.non_homologated_contracts', 1);
     }
