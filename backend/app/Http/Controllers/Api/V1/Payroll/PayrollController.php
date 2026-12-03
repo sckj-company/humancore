@@ -212,7 +212,10 @@ class PayrollController extends BaseController
                 if ($allowedDeptIds !== null) {
                     $query->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds));
                 }
-                $query->with(['employee.department', 'contract', 'items']);
+                $query->orderByRaw('CASE WHEN payroll_records.sort_order IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('payroll_records.sort_order', 'asc')
+                    ->orderBy('payroll_records.id', 'asc')
+                    ->with(['employee.department', 'contract', 'items']);
             },
             'events.actor:id,name',
             'processedBy:id,name',
@@ -622,6 +625,78 @@ class PayrollController extends BaseController
         ])->loadCount('records');
 
         return $this->success(new PayrollPeriodResource($period), 'Funcionários removidos da folha e valores recalculados com sucesso.');
+    }
+
+    public function reorderRecords(Request $request, PayrollPeriod $period): JsonResponse
+    {
+        $this->authorize('reorderRecords', $period);
+
+        $validated = $request->validate([
+            'record_ids' => ['required', 'array', 'min:1'],
+            'record_ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $submittedIds = array_values(array_map('intval', $validated['record_ids']));
+        $allowedDeptIds = $request->user()?->allowedDepartmentIds();
+
+        DB::transaction(function () use ($period, $submittedIds, $allowedDeptIds): void {
+            $hasNullSortOrder = $period->records()->whereNull('sort_order')->exists();
+            if ($hasNullSortOrder) {
+                $allIds = $period->records()
+                    ->orderByRaw('CASE WHEN payroll_records.sort_order IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('payroll_records.sort_order', 'asc')
+                    ->orderBy('payroll_records.id', 'asc')
+                    ->pluck('id');
+
+                foreach ($allIds as $index => $recId) {
+                    DB::table('payroll_records')
+                        ->where('id', $recId)
+                        ->update(['sort_order' => $index + 1]);
+                }
+            }
+
+            $matched = $period->records()
+                ->whereIn('id', $submittedIds)
+                ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
+                ->get(['id', 'sort_order'])
+                ->keyBy('id');
+
+            $filteredIds = array_values(array_filter($submittedIds, fn (int $id) => $matched->has($id)));
+            if ($filteredIds === []) {
+                return;
+            }
+
+            $slots = collect($filteredIds)
+                ->map(fn (int $id) => (int) ($matched->get($id)?->sort_order ?? 0))
+                ->sort()
+                ->values()
+                ->all();
+
+            foreach ($filteredIds as $index => $recId) {
+                DB::table('payroll_records')
+                    ->where('id', $recId)
+                    ->update(['sort_order' => $slots[$index]]);
+            }
+        });
+
+        $period->refresh()->load([
+            'records' => function ($query) use ($allowedDeptIds) {
+                if ($allowedDeptIds !== null) {
+                    $query->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds));
+                }
+                $query->orderByRaw('CASE WHEN payroll_records.sort_order IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('payroll_records.sort_order', 'asc')
+                    ->orderBy('payroll_records.id', 'asc')
+                    ->with(['employee.department', 'contract', 'items']);
+            },
+            'events.actor:id,name',
+            'processedBy:id,name',
+            'approvedBy:id,name',
+            'report.documents.uploadedBy:id,name',
+            'report.updatedBy:id,name',
+        ])->loadCount('records');
+
+        return $this->success(new PayrollPeriodResource($period), 'Ordem da folha atualizada com sucesso.');
     }
 
     public function validations(PayrollPeriod $period, PayrollValidationService $validator): JsonResponse
@@ -1090,6 +1165,9 @@ class PayrollController extends BaseController
                     $q->where('status', $status);
                 }
             })
+            ->orderByRaw('CASE WHEN payroll_records.sort_order IS NULL THEN 1 ELSE 0 END ASC')
+            ->orderBy('payroll_records.sort_order', 'asc')
+            ->orderBy('payroll_records.id', 'asc')
             ->with(['employee.department', 'contract', 'items'])
             ->get();
 

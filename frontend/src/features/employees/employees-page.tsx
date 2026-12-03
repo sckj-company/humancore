@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, Search, Eye, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2 } from 'lucide-react'
+import { Plus, Search, Eye, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { hasFieldPermission, hasPermission, useAuthStore } from '@/stores/auth-store'
@@ -56,6 +56,9 @@ export function EmployeesPage() {
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [reportEmployeeId, setReportEmployeeId] = useState<number | null>(null)
   const [reactivateTarget, setReactivateTarget] = useState<EmployeeSummary | null>(null)
+  const [draggedId, setDraggedId] = useState<number | null>(null)
+  const [dragOverId, setDragOverId] = useState<number | null>(null)
+  const [dropPosition, setDropPosition] = useState<'before' | 'after'>('before')
   const urlStatus = searchParams.get('status')
 
   const reactivateMutation = useMutation({
@@ -114,6 +117,64 @@ export function EmployeesPage() {
     queryKey: ['employees', tenantKey, params],
     queryFn: () => api.get<Paginated<EmployeeSummary>>('employees', params),
   })
+
+  const reorderMutation = useMutation({
+    mutationFn: (employeeIds: number[]) => api.post('employees/reorder', { employee_ids: employeeIds }),
+    onMutate: async (employeeIds) => {
+      const queryKey = ['employees', tenantKey, params] as const
+      await qc.cancelQueries({ queryKey })
+      const previous = qc.getQueryData<Paginated<EmployeeSummary>>(queryKey)
+      if (previous) {
+        const byId = new Map(previous.data.map((emp) => [emp.id, emp]))
+        const reordered = employeeIds
+          .map((empId) => byId.get(empId))
+          .filter((emp): emp is EmployeeSummary => Boolean(emp))
+        if (reordered.length === previous.data.length) {
+          qc.setQueryData<Paginated<EmployeeSummary>>(queryKey, {
+            ...previous,
+            data: reordered,
+          })
+        }
+      }
+      return { previous, queryKey }
+    },
+    onError: (err, _vars, context) => {
+      if (context?.previous) {
+        qc.setQueryData(context.queryKey, context.previous)
+      }
+      toast.error(getApiErrorMessage(err, t('employeesPage.reorderError', { defaultValue: 'Não foi possível reordenar os funcionários.' })))
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['employees'] })
+    },
+  })
+
+  const clearDragState = () => {
+    setDraggedId(null)
+    setDragOverId(null)
+  }
+
+  const handleEmployeeDrop = (targetId: number) => {
+    if (!data?.data || draggedId === null || draggedId === targetId) {
+      clearDragState()
+      return
+    }
+    const items = [...data.data]
+    const fromIndex = items.findIndex((emp) => emp.id === draggedId)
+    const toIndex = items.findIndex((emp) => emp.id === targetId)
+    if (fromIndex === -1 || toIndex === -1) {
+      clearDragState()
+      return
+    }
+    const [moved] = items.splice(fromIndex, 1)
+    let insertIndex = fromIndex < toIndex ? toIndex - 1 : toIndex
+    if (dropPosition === 'after') {
+      insertIndex += 1
+    }
+    items.splice(insertIndex, 0, moved)
+    clearDragState()
+    reorderMutation.mutate(items.map((emp) => emp.id))
+  }
 
   return (
     <div className="space-y-6">
@@ -261,6 +322,7 @@ export function EmployeesPage() {
               <table className="w-full">
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
+                    {canUpdateEmployee && <th className="w-8 pl-3 pr-0 py-3" aria-label={t('common.reorder', { defaultValue: 'Reordenar' })} />}
                     <th className="px-6 py-3 font-medium">{t('employeesPage.employee')}</th>
                     <th className="px-6 py-3 font-medium">{t('employeesPage.position')}</th>
                     <th className="px-6 py-3 font-medium">{t('employeesPage.department')}</th>
@@ -275,13 +337,48 @@ export function EmployeesPage() {
                 <tbody className="divide-y divide-border text-sm">
                   {data.data.map((e) => {
                     const displayStatus = getDisplayStatus(e)
+                    const isDragged = draggedId === e.id
+                    const isDropTarget = dragOverId === e.id && draggedId !== e.id
 
                     return (
                     <tr
                       key={e.id}
+                      draggable={canUpdateEmployee && !reorderMutation.isPending}
+                      onDragStart={(ev) => {
+                        if (!canUpdateEmployee) return
+                        setDraggedId(e.id)
+                        ev.dataTransfer.effectAllowed = 'move'
+                        ev.dataTransfer.setData('text/plain', String(e.id))
+                      }}
+                      onDragOver={(ev) => {
+                        if (!canUpdateEmployee || draggedId === null || draggedId === e.id) return
+                        ev.preventDefault()
+                        ev.dataTransfer.dropEffect = 'move'
+                        const rect = ev.currentTarget.getBoundingClientRect()
+                        const nextPos = ev.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+                        if (dragOverId !== e.id || dropPosition !== nextPos) {
+                          setDragOverId(e.id)
+                          setDropPosition(nextPos)
+                        }
+                      }}
+                      onDrop={(ev) => {
+                        if (!canUpdateEmployee) return
+                        ev.preventDefault()
+                        handleEmployeeDrop(e.id)
+                      }}
+                      onDragEnd={clearDragState}
                       onClick={() => navigate(`/employees/${e.id}`)}
-                      className="cursor-pointer transition-colors hover:bg-muted/40"
+                      className={`cursor-pointer transition-colors hover:bg-muted/40 ${isDragged ? 'opacity-50' : ''} ${isDropTarget ? (dropPosition === 'before' ? 'border-t-2 border-t-primary' : 'border-b-2 border-b-primary') : ''}`}
                     >
+                      {canUpdateEmployee && (
+                        <td
+                          className="w-8 pl-3 pr-0 py-3 cursor-grab active:cursor-grabbing text-muted-foreground/60 hover:text-foreground"
+                          onClick={(ev) => ev.stopPropagation()}
+                          title={t('common.dragToReorder', { defaultValue: 'Arrastar para reordenar' })}
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </td>
+                      )}
                       <td className="px-6 py-3">
                         <div className="flex items-center gap-3">
                           <Avatar className="h-8 w-8">

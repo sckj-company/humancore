@@ -17,6 +17,7 @@ class PayrollRecord extends Model
         'tenant_id',
         'payroll_period_id',
         'employee_id',
+        'sort_order',
         'contract_id',
         'base_salary',
         'gross_salary',
@@ -70,6 +71,7 @@ class PayrollRecord extends Model
             'validation_errors' => 'array',
             'approved_at' => 'datetime',
             'paid_at' => 'datetime',
+            'sort_order' => 'integer',
         ];
     }
 

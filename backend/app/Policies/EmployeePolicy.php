@@ -54,6 +54,11 @@ class EmployeePolicy
         return $this->canAccessDepartment($user, $employee) && $user->can('update_employee');
     }
 
+    public function reorder(User $user): bool
+    {
+        return $user->can('update_employee');
+    }
+
     public function delete(User $user, Employee $employee): bool
     {
         return $this->canAccessDepartment($user, $employee) && $user->can('delete_employee');

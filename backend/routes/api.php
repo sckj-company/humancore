@@ -216,6 +216,7 @@ Route::prefix('v1')->group(function () {
             Route::post('employees/ocr-id', EmployeeIdentityOcrController::class)
                 ->middleware(['throttle:10,1', 'plan.feature:ocr_identity', 'plan.quota:max_ocr_requests_per_month']);
             Route::middleware('plan.feature:employees')->group(function () {
+                Route::post('employees/reorder', [EmployeeController::class, 'reorder']);
                 Route::apiResource('employees', EmployeeController::class)->middleware('plan.quota:max_employees');
                 Route::patch('employees/{employee}/approval', [EmployeeController::class, 'updateApproval'])
                     ->middleware('plan.feature:employee_approvals');
@@ -277,6 +278,7 @@ Route::prefix('v1')->group(function () {
                 Route::post('payroll/periods/{period}/recalculate', [PayrollController::class, 'recalculate']);
                 Route::delete('payroll/periods/{period}/records/{record}', [PayrollController::class, 'destroyRecord']);
                 Route::post('payroll/periods/{period}/records/bulk-delete', [PayrollController::class, 'bulkDestroyRecords']);
+                Route::post('payroll/periods/{period}/records/reorder', [PayrollController::class, 'reorderRecords']);
                 Route::get('payroll/periods/{period}/progress', [PayrollController::class, 'progress']);
                 Route::get('payroll/periods/{period}/processable-employees', [PayrollController::class, 'processableEmployees']);
                 Route::get('payroll/periods/{period}/validations', [PayrollController::class, 'validations']);

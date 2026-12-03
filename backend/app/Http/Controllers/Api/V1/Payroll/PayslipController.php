@@ -20,9 +20,12 @@ class PayslipController extends BaseController
             'tenant',
             'processedBy:id,name',
             'approvedBy:id,name',
-            'records.employee',
-            'records.contract.position',
-            'records.items.deduction',
+            'records' => function ($query): void {
+                $query->orderByRaw('CASE WHEN payroll_records.sort_order IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('payroll_records.sort_order', 'asc')
+                    ->orderBy('payroll_records.id', 'asc')
+                    ->with(['employee', 'contract.position', 'items.deduction']);
+            },
         ]);
 
         $filename = 'folha-salarial-'.$period->id.'.pdf';
@@ -97,7 +100,11 @@ class PayslipController extends BaseController
                 'items',
             ])
             ->get()
-            ->sortBy(fn (PayrollRecord $record) => mb_strtolower((string) ($record->employee?->full_name ?? '')))
+            ->sortBy(fn (PayrollRecord $record) => [
+                $record->sort_order === null ? 1 : 0,
+                $record->sort_order ?? PHP_INT_MAX,
+                mb_strtolower((string) ($record->employee?->full_name ?? '')),
+            ])
             ->values();
 
         if ($records->isEmpty()) {

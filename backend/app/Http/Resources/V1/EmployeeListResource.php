@@ -20,6 +20,7 @@ class EmployeeListResource extends JsonResource
         return [
             'id' => $this->id,
             'employee_code' => $this->employee_code,
+            'sort_order' => $this->sort_order,
             'full_name' => $this->full_name,
             'email' => $canContact ? $this->email : null,
             'phone' => $canContact ? $this->phone : null,

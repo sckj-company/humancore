@@ -108,4 +108,11 @@ class PayrollPeriodPolicy
             || $user->can('approve_payroll')
             || $user->can('close_payroll');
     }
+
+    public function reorderRecords(User $user, PayrollPeriod $period): bool
+    {
+        return $user->can('process_payroll')
+            || $user->can('approve_payroll')
+            || $user->can('close_payroll');
+    }
 }

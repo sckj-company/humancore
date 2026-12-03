@@ -25,6 +25,7 @@ class PayrollRecordResource extends JsonResource
         return [
             'id' => $this->id,
             'employee_id' => $this->employee_id,
+            'sort_order' => $this->sort_order,
             'payroll_period_id' => $this->payroll_period_id,
             'period_name' => $this->whenLoaded('period', fn () => $this->period?->displayName()),
             'base_salary' => $canBaseSalary ? (float) $this->base_salary : null,

@@ -416,6 +416,10 @@ class PayrollEngineService
                 ],
             );
 
+            if ($record->sort_order === null && $employee->sort_order !== null) {
+                $record->forceFill(['sort_order' => $employee->sort_order])->saveQuietly();
+            }
+
             // Itemização em payroll_record_items
             $record->items()->delete();
 

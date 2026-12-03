@@ -41,6 +41,7 @@ class Employee extends Model
         'position_id',
         'manager_id',
         'employee_code',
+        'sort_order',
         'biometric_code',
         'first_name',
         'last_name',
@@ -84,6 +85,7 @@ class Employee extends Model
             'termination_at' => 'date',
             'approved_at' => 'datetime',
             'overtime_hourly_rate' => 'decimal:2',
+            'sort_order' => 'integer',
         ];
     }
 

@@ -63,7 +63,14 @@ class EmployeeController extends BaseController
                     $q->where('status', $statusFilter);
                 }
             })
-            ->orderBy($request->string('sort_by', 'first_name'), $request->string('sort_dir', 'asc'))
+            ->when($request->filled('sort_by'), function ($q) use ($request): void {
+                $q->orderBy($request->string('sort_by'), $request->string('sort_dir', 'asc'));
+            }, function ($q): void {
+                $q->orderByRaw('CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('sort_order', 'asc')
+                    ->orderBy('first_name', 'asc')
+                    ->orderBy('id', 'asc');
+            })
             ->paginate($request->integer('per_page', 15));
 
         return $this->paginated(EmployeeListResource::collection($employees), 'Operação realizada com sucesso', [
@@ -500,6 +507,69 @@ class EmployeeController extends BaseController
         ]);
 
         return $this->success($timeline);
+    }
+
+    public function reorder(Request $request): JsonResponse
+    {
+        $this->authorize('reorder', Employee::class);
+
+        $validated = $request->validate([
+            'employee_ids' => ['required', 'array', 'min:1'],
+            'employee_ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $submittedIds = array_values(array_map('intval', $validated['employee_ids']));
+        $allowedDeptIds = $request->user()?->allowedDepartmentIds();
+
+        $orderedIds = DB::transaction(function () use ($submittedIds, $allowedDeptIds): array {
+            $hasNullSortOrder = Employee::query()->whereNull('sort_order')->exists();
+            if ($hasNullSortOrder) {
+                $allIds = Employee::query()
+                    ->orderByRaw('CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('sort_order', 'asc')
+                    ->orderBy('first_name', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->pluck('id');
+
+                foreach ($allIds as $index => $empId) {
+                    DB::table('employees')
+                        ->where('id', $empId)
+                        ->update(['sort_order' => $index + 1]);
+                }
+            }
+
+            $matched = Employee::query()
+                ->whereIn('id', $submittedIds)
+                ->when($allowedDeptIds !== null, function ($q) use ($allowedDeptIds): void {
+                    $q->where(function ($sub) use ($allowedDeptIds): void {
+                        $sub->whereIn('department_id', $allowedDeptIds)
+                            ->orWhereHas('departments', fn ($dq) => $dq->whereIn('departments.id', $allowedDeptIds));
+                    });
+                })
+                ->get(['id', 'sort_order'])
+                ->keyBy('id');
+
+            $filteredIds = array_values(array_filter($submittedIds, fn (int $id) => $matched->has($id)));
+            if ($filteredIds === []) {
+                return [];
+            }
+
+            $slots = collect($filteredIds)
+                ->map(fn (int $id) => (int) ($matched->get($id)?->sort_order ?? 0))
+                ->sort()
+                ->values()
+                ->all();
+
+            foreach ($filteredIds as $index => $empId) {
+                DB::table('employees')
+                    ->where('id', $empId)
+                    ->update(['sort_order' => $slots[$index]]);
+            }
+
+            return $filteredIds;
+        });
+
+        return $this->success(['employee_ids' => $orderedIds], 'Ordem dos funcionários atualizada com sucesso.');
     }
 
     protected function generateEmployeeCode(): string

@@ -7,7 +7,7 @@ import {
   TrendingUp, Wallet, Building2, AlertTriangle, AlertCircle, Info,
   Loader2, Clock, Calendar, FileText, BarChart3, XCircle, Send,
   Banknote, RotateCcw, History, X, ExternalLink, Settings2, Calculator, Plus, Trash2, Search,
-  Printer, RefreshCw, FileCheck2, FileUp,
+  Printer, RefreshCw, FileCheck2, FileUp, GripVertical,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -326,6 +326,48 @@ export function PayrollPeriodDetailPage() {
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('payroll.detail.bulkRecordDeleteError', { defaultValue: 'Não foi possível remover os funcionários selecionados.' }))),
   })
+
+  const reorderRecordsMutation = useMutation({
+    mutationFn: (recordIds: number[]) =>
+      api.post<PayrollPeriod>(`payroll/periods/${id}/records/reorder`, { record_ids: recordIds }),
+    onMutate: async (recordIds) => {
+      const queryKey = ['payroll-period', id] as const
+      await qc.cancelQueries({ queryKey })
+      const previous = qc.getQueryData<PayrollPeriod>(queryKey)
+      if (previous?.records) {
+        const byId = new Map(previous.records.map((rec) => [rec.id, rec]))
+        const reorderedSubset = recordIds
+          .map((rid) => byId.get(rid))
+          .filter((rec): rec is PayrollRecord => Boolean(rec))
+        if (reorderedSubset.length === recordIds.length) {
+          const subsetSet = new Set(recordIds)
+          let subsetCursor = 0
+          const nextRecords = previous.records.map((rec) =>
+            subsetSet.has(rec.id) ? reorderedSubset[subsetCursor++] : rec,
+          )
+          qc.setQueryData<PayrollPeriod>(queryKey, {
+            ...previous,
+            records: nextRecords,
+          })
+        }
+      }
+      return { previous, queryKey }
+    },
+    onSuccess: (updatedPeriod) => {
+      qc.setQueryData(['payroll-period', id], updatedPeriod)
+    },
+    onError: (e, _vars, context) => {
+      if (context?.previous) {
+        qc.setQueryData(context.queryKey, context.previous)
+      }
+      toast.error(getApiErrorMessage(e, t('payroll.detail.reorderError', { defaultValue: 'Não foi possível reordenar os funcionários da folha.' })))
+    },
+  })
+
+  const canReorderRecords =
+    hasPermission(user, 'process_payroll')
+    || hasPermission(user, 'approve_payroll')
+    || hasPermission(user, 'close_payroll')
 
   const deletePeriodMutation = useMutation({
     mutationFn: () => api.delete(`payroll/periods/${id}`),
@@ -803,8 +845,10 @@ export function PayrollPeriodDetailPage() {
             periodStatus={data.status}
             periodId={data.id}
             canEditRecords={!['approved', 'closed', 'paid', 'cancelled'].includes(data.status) && hasPermission(user, 'process_payroll')}
+            canReorderRecords={canReorderRecords}
             isRecalculating={recalculateMutation.isPending}
             isDeletingRecords={deleteRecordMutation.isPending || bulkDeleteRecordsMutation.isPending}
+            isReorderingRecords={reorderRecordsMutation.isPending}
             onRecalculate={async (payload) => {
               await recalculateMutation.mutateAsync(payload)
             }}
@@ -813,6 +857,9 @@ export function PayrollPeriodDetailPage() {
             }}
             onBulkDeleteRecords={async (recordIds) => {
               await bulkDeleteRecordsMutation.mutateAsync(recordIds)
+            }}
+            onReorderRecords={(recordIds) => {
+              reorderRecordsMutation.mutate(recordIds)
             }}
             onDownloadPeriod={downloadPeriodPayroll}
             onDownloadInssMap={downloadPeriodInssMap}
@@ -1137,11 +1184,14 @@ function SummaryTab({
   periodStatus,
   periodId,
   canEditRecords,
+  canReorderRecords,
   isRecalculating,
   isDeletingRecords,
+  isReorderingRecords,
   onRecalculate,
   onDeleteRecord,
   onBulkDeleteRecords,
+  onReorderRecords,
   onDownloadPeriod,
   onDownloadInssMap,
   onDownloadIrtMap,
@@ -1154,11 +1204,14 @@ function SummaryTab({
   periodStatus: string
   periodId: number
   canEditRecords: boolean
+  canReorderRecords: boolean
   isRecalculating: boolean
   isDeletingRecords: boolean
+  isReorderingRecords: boolean
   onRecalculate: (payload: Array<Record<string, unknown>>) => Promise<void>
   onDeleteRecord: (recordId: number) => Promise<void>
   onBulkDeleteRecords: (recordIds: number[]) => Promise<void>
+  onReorderRecords: (recordIds: number[]) => void
   onDownloadPeriod: (filename: string) => void
   onDownloadInssMap: (filename: string) => void
   onDownloadIrtMap: (filename: string) => void
@@ -1175,6 +1228,9 @@ function SummaryTab({
   const [departmentFilter, setDepartmentFilter] = useState('all')
   const [recordStatusFilter, setRecordStatusFilter] = useState('all')
   const [contractTypeFilter, setContractTypeFilter] = useState('all')
+  const [draggedRecordId, setDraggedRecordId] = useState<number | null>(null)
+  const [dragOverRecordId, setDragOverRecordId] = useState<number | null>(null)
+  const [dropPosition, setDropPosition] = useState<'before' | 'after'>('before')
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [bulkForm, setBulkForm] = useState<{
     work_days: string
@@ -1280,6 +1336,7 @@ function SummaryTab({
   const canEditAllowances = canEditRecords && hasFieldPermission(user, 'payroll', 'allowances', 'edit')
   const canEditDeductions = canEditRecords && hasFieldPermission(user, 'payroll', 'deductions', 'edit')
   const visibleColumnCount = 4
+    + (canReorderRecords ? 1 : 0)
     + (canViewBase ? 1 : 0)
     + (canViewGross ? 1 : 0)
     + (canViewInss ? 1 : 0)
@@ -1298,6 +1355,33 @@ function SummaryTab({
         </CardContent>
       </Card>
     )
+  }
+
+  const clearDragState = () => {
+    setDraggedRecordId(null)
+    setDragOverRecordId(null)
+  }
+
+  const handleRecordDrop = (targetRecordId: number) => {
+    if (draggedRecordId === null || draggedRecordId === targetRecordId) {
+      clearDragState()
+      return
+    }
+    const items = [...filteredRecords]
+    const fromIndex = items.findIndex((rec) => rec.id === draggedRecordId)
+    const toIndex = items.findIndex((rec) => rec.id === targetRecordId)
+    if (fromIndex === -1 || toIndex === -1) {
+      clearDragState()
+      return
+    }
+    const [moved] = items.splice(fromIndex, 1)
+    let insertIndex = fromIndex < toIndex ? toIndex - 1 : toIndex
+    if (dropPosition === 'after') {
+      insertIndex += 1
+    }
+    items.splice(insertIndex, 0, moved)
+    clearDragState()
+    onReorderRecords(items.map((rec) => rec.id))
   }
 
   const allExpanded = filteredRecords.length > 0 && filteredRecords.every((r) => expandedIds.has(r.id))
@@ -1717,6 +1801,9 @@ function SummaryTab({
           <table className="w-full">
             <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
               <tr>
+                {canReorderRecords && (
+                  <th className="w-8 pl-3 pr-0 py-3" aria-label={t('common.reorder', { defaultValue: 'Reordenar' })} />
+                )}
                 <th className="w-10 px-4 py-3">
                   <Checkbox
                     checked={allFilteredSelected ? true : someFilteredSelected ? 'indeterminate' : false}
@@ -1755,14 +1842,49 @@ function SummaryTab({
                 const draft = drafts[r.employee_id]
                 const isDirty = Boolean(draft)
                 const activeDraft = draft ?? buildDraftFromRecord(r)
+                const isDragged = draggedRecordId === r.id
+                const isDropTarget = dragOverRecordId === r.id && draggedRecordId !== r.id
 
                 return (
                   <Fragment key={r.id}>
                     <tr
+                      draggable={canReorderRecords && !isReorderingRecords}
+                      onDragStart={(ev) => {
+                        if (!canReorderRecords) return
+                        setDraggedRecordId(r.id)
+                        ev.dataTransfer.effectAllowed = 'move'
+                        ev.dataTransfer.setData('text/plain', String(r.id))
+                      }}
+                      onDragOver={(ev) => {
+                        if (!canReorderRecords || draggedRecordId === null || draggedRecordId === r.id) return
+                        ev.preventDefault()
+                        ev.dataTransfer.dropEffect = 'move'
+                        const rect = ev.currentTarget.getBoundingClientRect()
+                        const nextPos = ev.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+                        if (dragOverRecordId !== r.id || dropPosition !== nextPos) {
+                          setDragOverRecordId(r.id)
+                          setDropPosition(nextPos)
+                        }
+                      }}
+                      onDrop={(ev) => {
+                        if (!canReorderRecords) return
+                        ev.preventDefault()
+                        handleRecordDrop(r.id)
+                      }}
+                      onDragEnd={clearDragState}
                       onClick={() => toggleRow(r.id)}
                       aria-expanded={isExpanded}
-                      className={`cursor-pointer transition-colors hover:bg-muted/40 ${isExpanded ? 'bg-muted/30' : isSelected ? 'bg-primary/[0.04]' : ''}`}
+                      className={`cursor-pointer transition-colors hover:bg-muted/40 ${isExpanded ? 'bg-muted/30' : isSelected ? 'bg-primary/[0.04]' : ''} ${isDragged ? 'opacity-50' : ''} ${isDropTarget ? (dropPosition === 'before' ? 'border-t-2 border-t-primary' : 'border-b-2 border-b-primary') : ''}`}
                     >
+                      {canReorderRecords && (
+                        <td
+                          className="w-8 pl-3 pr-0 py-3 cursor-grab active:cursor-grabbing text-muted-foreground/60 hover:text-foreground"
+                          onClick={(e) => e.stopPropagation()}
+                          title={t('common.dragToReorder', { defaultValue: 'Arrastar para reordenar' })}
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </td>
+                      )}
                       <td className="w-10 px-4 py-3" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={isSelected}
@@ -2181,6 +2303,7 @@ function SummaryTab({
             {/* Footer totals */}
             <tfoot className="border-t-2 border-border bg-muted/40 text-sm font-semibold">
               <tr>
+                {canReorderRecords && <td className="w-8 pl-3 pr-0 py-3" />}
                 <td className="w-10 px-4 py-3" />
                 <td className="px-5 py-3 text-muted-foreground uppercase text-xs">{t('payroll.detail.totals')}</td>
                 {canViewBase && <td className="px-5 py-3 text-right font-mono">—</td>}

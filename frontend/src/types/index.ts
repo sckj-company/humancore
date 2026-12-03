@@ -88,6 +88,7 @@ export interface Tenant {
 export interface EmployeeSummary {
   id: number
   employee_code: string
+  sort_order?: number | null
   full_name: string
   email?: string
   phone?: string
@@ -930,6 +931,7 @@ export interface PayrollRecordItem {
 export interface PayrollRecord {
   id: number
   employee_id: number
+  sort_order?: number | null
   payroll_period_id: number
   base_salary: number
   gross_salary: number
