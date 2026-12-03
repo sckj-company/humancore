@@ -31,6 +31,11 @@ class PayrollPeriodPolicy
         return $user->can('create_payroll');
     }
 
+    public function duplicate(User $user, PayrollPeriod $period): bool
+    {
+        return $user->can('create_payroll') || $user->can('process_payroll');
+    }
+
     public function createHistorical(User $user): bool
     {
         return $user->can('create_payroll')

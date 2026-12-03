@@ -194,4 +194,90 @@ class EmployeeAndPayrollReorderTest extends TestCase
 
         $this->assertSame('EMP-0002', $response->json('data.employee_code'));
     }
+
+    public function test_payroll_period_can_be_duplicated_with_records_and_items_to_another_month(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $admin = User::factory()->create(['tenant_id' => $tenant->id, 'is_active' => true]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin, 'sanctum');
+
+        $empA = Employee::factory()->create(['tenant_id' => $tenant->id, 'first_name' => 'Ana']);
+        $empB = Employee::factory()->create(['tenant_id' => $tenant->id, 'first_name' => 'Bruno']);
+
+        $sourcePeriod = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'agosto/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-08-01',
+            'period_end' => '2026-08-31',
+            'status' => 'paid',
+            'approved_by' => $admin->id,
+            'approved_at' => now(),
+            'closed_at' => now(),
+        ]);
+
+        $recA = PayrollRecord::query()->create([
+            'tenant_id' => $tenant->id,
+            'payroll_period_id' => $sourcePeriod->id,
+            'employee_id' => $empA->id,
+            'sort_order' => 2,
+            'base_salary' => 200000,
+            'gross_salary' => 220000,
+            'total_earnings' => 220000,
+            'total_deductions' => 6600,
+            'total_taxes' => 15000,
+            'net_salary' => 198400,
+            'employer_cost' => 237600,
+            'status' => 'paid',
+        ]);
+
+        $recA->items()->create([
+            'tenant_id' => $tenant->id,
+            'category' => 'earning',
+            'code' => 'base_salary',
+            'name' => 'Salário Base',
+            'base_amount' => 200000,
+            'quantity' => 1,
+            'rate' => 1,
+            'amount' => 200000,
+        ]);
+
+        $recB = PayrollRecord::query()->create([
+            'tenant_id' => $tenant->id,
+            'payroll_period_id' => $sourcePeriod->id,
+            'employee_id' => $empB->id,
+            'sort_order' => 1,
+            'base_salary' => 150000,
+            'gross_salary' => 150000,
+            'total_earnings' => 150000,
+            'total_deductions' => 4500,
+            'total_taxes' => 8000,
+            'net_salary' => 137500,
+            'employer_cost' => 162000,
+            'status' => 'paid',
+        ]);
+
+        $res = $this->postJson("/api/v1/payroll/periods/{$sourcePeriod->id}/duplicate", [
+            'period_type' => 'monthly',
+            'period_start' => '2026-09-01',
+            'period_end' => '2026-09-30',
+            'year' => 2026,
+        ])->assertCreated();
+
+        $res->assertJsonPath('data.status', 'completed');
+        $res->assertJsonPath('data.period_start', '2026-09-01');
+        $res->assertJsonPath('data.period_end', '2026-09-30');
+        $res->assertJsonCount(2, 'data.records');
+        // Ordem preservada (empB sort_order 1 antes de empA sort_order 2)
+        $this->assertSame([$empB->id, $empA->id], array_column($res->json('data.records'), 'employee_id'));
+
+        $clonedRecA = collect($res->json('data.records'))->firstWhere('employee_id', $empA->id);
+        $this->assertSame(198400.0, (float) $clonedRecA['net_salary']);
+        $this->assertSame('calculated', $clonedRecA['status']);
+        $this->assertCount(1, $clonedRecA['items']);
+        $this->assertSame('base_salary', $clonedRecA['items'][0]['code']);
+    }
 }

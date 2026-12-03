@@ -7,7 +7,7 @@ import {
   TrendingUp, Wallet, Building2, AlertTriangle, AlertCircle, Info,
   Loader2, Clock, Calendar, FileText, BarChart3, XCircle, Send,
   Banknote, RotateCcw, History, X, ExternalLink, Settings2, Calculator, Plus, Trash2, Search,
-  Printer, RefreshCw, FileCheck2, FileUp, GripVertical,
+  Printer, RefreshCw, FileCheck2, FileUp, GripVertical, Copy,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -34,6 +34,7 @@ import { LoadingState, ErrorState } from '@/components/shared/page-header'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { ProcessPeriodDialog } from '@/features/payroll/process-period-dialog'
 import { PayrollPeriodReportDialog } from '@/features/payroll/payroll-period-report-dialog'
+import { DuplicatePeriodDialog } from '@/features/payroll/duplicate-period-dialog'
 import type {
   PayrollPeriod,
   PayrollPeriodEvent,
@@ -198,6 +199,7 @@ export function PayrollPeriodDetailPage() {
   const [warningsAck, setWarningsAck] = useState(false)
   const [processOpen, setProcessOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
+  const [duplicateOpen, setDuplicateOpen] = useState(false)
   const pdfPrompt = usePdfLanguagePrompt()
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -719,6 +721,16 @@ export function PayrollPeriodDetailPage() {
                   {t('payroll.detail.registerPayment')}
                 </Button>
               )}
+              {(hasPermission(user, 'create_payroll') || hasPermission(user, 'process_payroll')) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDuplicateOpen(true)}
+                >
+                  <Copy className="mr-1.5 h-3.5 w-3.5" />
+                  {t('payroll.duplicate.button', { defaultValue: 'Duplicar Folha' })}
+                </Button>
+              )}
               {(data.status === 'approved' || data.status === 'closed' || data.status === 'paid') && (
                 <Button
                   size="sm"
@@ -918,6 +930,12 @@ export function PayrollPeriodDetailPage() {
       />
 
       {/* ── Dialog: Aprovação ── */}
+      <DuplicatePeriodDialog
+        sourcePeriod={data}
+        open={duplicateOpen}
+        onOpenChange={setDuplicateOpen}
+      />
+
       <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
         <DialogContent>
           <DialogHeader>

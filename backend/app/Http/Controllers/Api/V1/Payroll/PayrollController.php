@@ -91,19 +91,12 @@ class PayrollController extends BaseController
         }
 
         if (empty($data['name'])) {
-            $start = Carbon::parse($data['period_start']);
-            $end = Carbon::parse($data['period_end']);
-
-            $data['name'] = match ($data['period_type']) {
-                'quarterly' => $this->formatQuarterlyName($start, $end, $referenceYear ? (int) $referenceYear : null),
-                'custom', 'biweekly', 'weekly' => sprintf(
-                    '%s – %s%s',
-                    $start->locale('pt_BR')->translatedFormat('d \d\e F \d\e Y'),
-                    $end->locale('pt_BR')->translatedFormat('d \d\e F \d\e Y'),
-                    $referenceYear && (int) $referenceYear !== $start->year ? " ({$referenceYear})" : '',
-                ),
-                default => $start->locale('pt_BR')->translatedFormat('F/Y'),
-            };
+            $data['name'] = $this->resolvePeriodName(
+                $data['period_type'],
+                $data['period_start'],
+                $data['period_end'],
+                $referenceYear ? (int) $referenceYear : null,
+            );
         }
 
         if ($isExternal) {
@@ -130,6 +123,142 @@ class PayrollController extends BaseController
         $period->load(['report.documents'])->loadCount('records');
 
         return $this->success(new PayrollPeriodResource($period), 'Período criado com sucesso.', 201);
+    }
+
+    public function duplicate(Request $request, PayrollPeriod $period): JsonResponse
+    {
+        $this->authorize('duplicate', $period);
+
+        $validated = $request->validate([
+            'name' => ['nullable', 'string', 'max:255'],
+            'period_type' => ['nullable', 'in:monthly,quarterly,custom,biweekly,weekly'],
+            'period_start' => ['required', 'date'],
+            'period_end' => ['required', 'date', 'after_or_equal:period_start'],
+            'payment_date' => ['nullable', 'date'],
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $periodType = (string) ($validated['period_type'] ?? $period->period_type ?? 'monthly');
+        $referenceYear = isset($validated['year']) ? (int) $validated['year'] : null;
+        $days = Carbon::parse($validated['period_start'])->diffInDays(Carbon::parse($validated['period_end'])) + 1;
+        $maxDays = match ($periodType) {
+            'weekly' => 7,
+            'biweekly' => 16,
+            'monthly' => 31,
+            'quarterly' => 92,
+            'custom' => 366,
+            default => 31,
+        };
+        if ($days > $maxDays) {
+            return $this->error(
+                "O intervalo selecionado ({$days} dias) excede o máximo permitido de {$maxDays} dias para este tipo de período.",
+                422,
+            );
+        }
+
+        $name = ! empty($validated['name'])
+            ? trim((string) $validated['name'])
+            : $this->resolvePeriodName($periodType, $validated['period_start'], $validated['period_end'], $referenceYear);
+
+        $newPeriod = DB::transaction(function () use ($request, $period, $validated, $periodType, $name): PayrollPeriod {
+            $sourceRecords = $period->records()
+                ->orderByRaw('CASE WHEN payroll_records.sort_order IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderBy('payroll_records.sort_order', 'asc')
+                ->orderBy('payroll_records.id', 'asc')
+                ->with('items')
+                ->get();
+
+            $hasRecords = $sourceRecords->isNotEmpty();
+
+            $created = PayrollPeriod::query()->create([
+                'tenant_id' => $period->tenant_id,
+                'name' => $name,
+                'period_type' => $periodType,
+                'period_start' => $validated['period_start'],
+                'period_end' => $validated['period_end'],
+                'payment_date' => $validated['payment_date'] ?? null,
+                'status' => $hasRecords ? 'completed' : 'open',
+                'processed_by' => $hasRecords ? $request->user()->id : null,
+                'processed_at' => $hasRecords ? now() : null,
+                'notes' => array_key_exists('notes', $validated) ? $validated['notes'] : $period->notes,
+            ]);
+
+            foreach ($sourceRecords as $sourceRecord) {
+                $clonedRecord = $sourceRecord->replicate([
+                    'payroll_period_id',
+                    'status',
+                    'is_outdated',
+                    'outdated_reason',
+                    'approved_by',
+                    'approved_at',
+                    'paid_at',
+                ]);
+                $clonedRecord->payroll_period_id = $created->id;
+                $clonedRecord->status = 'calculated';
+                $clonedRecord->is_outdated = false;
+                $clonedRecord->outdated_reason = null;
+                $clonedRecord->approved_by = null;
+                $clonedRecord->approved_at = null;
+                $clonedRecord->paid_at = null;
+                $clonedRecord->save();
+
+                foreach ($sourceRecord->items as $sourceItem) {
+                    $clonedItem = $sourceItem->replicate([
+                        'payroll_record_id',
+                        'deduction_installment_id',
+                    ]);
+                    $clonedItem->payroll_record_id = $clonedRecord->id;
+                    $clonedItem->deduction_installment_id = null;
+                    $clonedItem->save();
+                }
+            }
+
+            $created->recordEvent(
+                'processed',
+                $request->user()->id,
+                "Folha salarial duplicada a partir de \"{$period->displayName()}\".",
+                [
+                    'source_period_id' => $period->id,
+                    'records_copied' => $sourceRecords->count(),
+                ],
+            );
+
+            return $created;
+        });
+
+        $newPeriod->load([
+            'records' => function ($query): void {
+                $query->orderByRaw('CASE WHEN payroll_records.sort_order IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('payroll_records.sort_order', 'asc')
+                    ->orderBy('payroll_records.id', 'asc')
+                    ->with(['employee.department', 'contract', 'items']);
+            },
+            'events.actor:id,name',
+            'processedBy:id,name',
+            'approvedBy:id,name',
+            'report.documents.uploadedBy:id,name',
+            'report.updatedBy:id,name',
+        ])->loadCount('records');
+
+        return $this->success(new PayrollPeriodResource($newPeriod), 'Folha salarial duplicada com sucesso.', 201);
+    }
+
+    private function resolvePeriodName(string $periodType, string $periodStart, string $periodEnd, ?int $referenceYear = null): string
+    {
+        $start = Carbon::parse($periodStart);
+        $end = Carbon::parse($periodEnd);
+
+        return match ($periodType) {
+            'quarterly' => $this->formatQuarterlyName($start, $end, $referenceYear),
+            'custom', 'biweekly', 'weekly' => sprintf(
+                '%s – %s%s',
+                $start->locale('pt_BR')->translatedFormat('d \d\e F \d\e Y'),
+                $end->locale('pt_BR')->translatedFormat('d \d\e F \d\e Y'),
+                $referenceYear && $referenceYear !== $start->year ? " ({$referenceYear})" : '',
+            ),
+            default => $start->locale('pt_BR')->translatedFormat('F/Y'),
+        };
     }
 
     private function formatQuarterlyName(Carbon $start, Carbon $end, ?int $referenceYear = null): string

@@ -272,6 +272,7 @@ Route::prefix('v1')->group(function () {
             Route::middleware('plan.feature:payroll')->group(function () {
                 Route::get('payroll/periods', [PayrollController::class, 'index']);
                 Route::post('payroll/periods', [PayrollController::class, 'store']);
+                Route::post('payroll/periods/{period}/duplicate', [PayrollController::class, 'duplicate']);
                 Route::get('payroll/periods/{period}', [PayrollController::class, 'show']);
                 Route::delete('payroll/periods/{period}', [PayrollController::class, 'destroy']);
                 Route::post('payroll/periods/{period}/process', [PayrollController::class, 'process']);

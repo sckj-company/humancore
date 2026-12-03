@@ -22,6 +22,7 @@ import {
   FileCheck2,
   FileUp,
   Trash2,
+  Copy,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -47,6 +48,7 @@ import { CalendarDateField } from '@/components/ui/calendar-date-field'
 import { formatDayMonthLong } from '@/lib/format'
 import { ProcessPeriodDialog } from '@/features/payroll/process-period-dialog'
 import { PayrollPeriodReportDialog } from '@/features/payroll/payroll-period-report-dialog'
+import { DuplicatePeriodDialog } from '@/features/payroll/duplicate-period-dialog'
 import type { PayrollPeriod, Paginated } from '@/types'
 
 const statusStyle: Record<string, string> = {
@@ -121,6 +123,7 @@ export function PayrollPeriodsPage() {
   const [reopenId, setReopenId] = useState<number | null>(null)
   const [processId, setProcessId] = useState<number | null>(null)
   const [reportPeriod, setReportPeriod] = useState<PayrollPeriod | null>(null)
+  const [duplicatePeriod, setDuplicatePeriod] = useState<PayrollPeriod | null>(null)
   const canManageReports =
     hasPermission(user, 'process_payroll') ||
     hasPermission(user, 'approve_payroll') ||
@@ -574,6 +577,16 @@ export function PayrollPeriodsPage() {
                               <Eye className="h-4 w-4" />
                             </Link>
                           </Button>
+                          {(canCreatePeriod || hasPermission(user, 'process_payroll')) && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              title={t('payroll.duplicate.action', { defaultValue: 'Copiar / Duplicar folha para outro mês' })}
+                              onClick={() => setDuplicatePeriod(p)}
+                            >
+                              <Copy className="h-4 w-4" />
+                            </Button>
+                          )}
                           {!['approved', 'closed', 'paid'].includes(p.status) &&
                             (hasPermission(user, 'delete_payroll') ||
                               hasPermission(user, 'process_payroll') ||
@@ -614,6 +627,12 @@ export function PayrollPeriodsPage() {
         open={processId != null}
         onOpenChange={(open) => { if (!open) setProcessId(null) }}
         onFinished={() => invalidate()}
+      />
+
+      <DuplicatePeriodDialog
+        sourcePeriod={duplicatePeriod}
+        open={duplicatePeriod != null}
+        onOpenChange={(open) => { if (!open) setDuplicatePeriod(null) }}
       />
 
       <ReopenPeriodDialog
