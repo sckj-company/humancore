@@ -1,0 +1,652 @@
+<?php
+
+namespace App\Services\Payroll;
+
+use App\Models\PayrollPeriod;
+use App\Models\PayrollRecord;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Symfony\Component\Process\Process;
+
+class PayrollInssComparisonService
+{
+    /**
+     * Estados considerados "calculado para frente".
+     *
+     * @var array<int, string>
+     */
+    public const ELIGIBLE_STATUSES = [
+        'completed',
+        'pending_validation',
+        'pending_approval',
+        'approved',
+        'paid',
+        'closed',
+    ];
+
+    /**
+     * @param  array<int, int>|null  $allowedDeptIds
+     * @return array<string, mixed>
+     */
+    public function buildOverview(
+        ?int $periodId = null,
+        ?array $allowedDeptIds = null,
+        ?int $month = null,
+        ?int $year = null,
+    ): array {
+        $availablePeriods = PayrollPeriod::query()
+            ->whereIn('status', self::ELIGIBLE_STATUSES)
+            ->orderByDesc('period_start')
+            ->orderByDesc('id')
+            ->limit(24)
+            ->get(['id', 'name', 'period_type', 'period_start', 'period_end', 'status']);
+
+        $period = null;
+        if ($periodId !== null) {
+            $period = PayrollPeriod::query()
+                ->whereIn('status', self::ELIGIBLE_STATUSES)
+                ->find($periodId);
+        } elseif ($month !== null || $year !== null) {
+            $targetYear = $year ?? (int) now()->year;
+            $periodQuery = PayrollPeriod::query()
+                ->whereIn('status', self::ELIGIBLE_STATUSES);
+
+            if ($month !== null && $month >= 1 && $month <= 12) {
+                $start = sprintf('%04d-%02d-01', $targetYear, $month);
+                $end = date('Y-m-t', strtotime($start));
+                $periodQuery->whereDate('period_start', '<=', $end)
+                    ->whereDate('period_end', '>=', $start);
+            } else {
+                $periodQuery->whereDate('period_start', '>=', "{$targetYear}-01-01")
+                    ->whereDate('period_start', '<=', "{$targetYear}-12-31");
+            }
+
+            $period = (clone $periodQuery)
+                ->whereHas('records')
+                ->orderByDesc('period_start')
+                ->orderByDesc('id')
+                ->first()
+                ?? $periodQuery->orderByDesc('period_start')->orderByDesc('id')->first();
+        } else {
+            $period = PayrollPeriod::query()
+                ->whereIn('status', self::ELIGIBLE_STATUSES)
+                ->whereHas('records')
+                ->orderByDesc('period_start')
+                ->orderByDesc('id')
+                ->first()
+                ?? $availablePeriods->first();
+        }
+
+        if ($period === null) {
+            return [
+                'period' => null,
+                'available_periods' => $availablePeriods->map(fn (PayrollPeriod $p) => [
+                    'id' => $p->id,
+                    'name' => $p->displayName(),
+                    'period_start' => $p->period_start?->format('Y-m-d'),
+                    'period_end' => $p->period_end?->format('Y-m-d'),
+                    'status' => $p->status,
+                ])->values()->all(),
+                'rows' => [],
+                'totals' => $this->emptyTotals(),
+            ];
+        }
+
+        $records = $period->records()
+            ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
+            ->orderByRaw('CASE WHEN payroll_records.sort_order IS NULL THEN 1 ELSE 0 END ASC')
+            ->orderBy('payroll_records.sort_order', 'asc')
+            ->orderBy('payroll_records.id', 'asc')
+            ->with(['employee.department', 'items'])
+            ->get();
+
+        $rows = $this->mapRecordsToInssRows($records);
+        $totals = $this->calculateSystemTotals($rows);
+
+        return [
+            'period' => [
+                'id' => $period->id,
+                'name' => $period->displayName(),
+                'period_type' => $period->period_type,
+                'period_start' => $period->period_start?->format('Y-m-d'),
+                'period_end' => $period->period_end?->format('Y-m-d'),
+                'status' => $period->status,
+            ],
+            'available_periods' => $availablePeriods->map(fn (PayrollPeriod $p) => [
+                'id' => $p->id,
+                'name' => $p->displayName(),
+                'period_start' => $p->period_start?->format('Y-m-d'),
+                'period_end' => $p->period_end?->format('Y-m-d'),
+                'status' => $p->status,
+            ])->values()->all(),
+            'rows' => $rows->values()->all(),
+            'totals' => $totals,
+        ];
+    }
+
+    /**
+     * @param  array<int, int>|null  $allowedDeptIds
+     * @return array<string, mixed>
+     */
+    public function compareWithPdf(UploadedFile $pdfFile, ?int $periodId = null, ?array $allowedDeptIds = null): array
+    {
+        $text = $this->extractPdfText($pdfFile);
+        $parsed = $this->parseInssVirtualPdf($text);
+
+        return $this->compareParsedPdfWithSystem($parsed, $periodId, $allowedDeptIds);
+    }
+
+    /**
+     * @param  array<string, mixed>  $parsed
+     * @param  array<int, int>|null  $allowedDeptIds
+     * @return array<string, mixed>
+     */
+    public function compareParsedPdfWithSystem(array $parsed, ?int $periodId = null, ?array $allowedDeptIds = null): array
+    {
+        $overview = $this->buildOverview($periodId, $allowedDeptIds);
+        if ($overview['period'] === null) {
+            throw new RuntimeException('Não existe nenhuma folha salarial no estado calculado (ou posterior) para comparar.');
+        }
+
+        $systemRows = collect($overview['rows']);
+        $pdfRows = collect($parsed['rows'] ?? []);
+
+        if ($pdfRows->isEmpty()) {
+            throw new RuntimeException('Não foi possível identificar linhas de funcionários no PDF enviado. Certifique-se de que é o PDF exportado do portal INSS Virtual (texto selecionável).');
+        }
+
+        $systemByNiss = [];
+        $systemByName = [];
+        foreach ($systemRows as $idx => $row) {
+            $nissKey = $this->normalizeNiss($row['social_security_id'] ?? null);
+            if ($nissKey !== '') {
+                $systemByNiss[$nissKey][] = $idx;
+            }
+            $nameKey = $this->normalizeName($row['full_name'] ?? '');
+            if ($nameKey !== '') {
+                $systemByName[$nameKey][] = $idx;
+            }
+        }
+
+        $usedSystemIndices = [];
+        $comparisonRows = [];
+        $matchedAligned = 0;
+        $matchedWithDiff = 0;
+        $onlyInPdf = 0;
+        $onlyInSystem = 0;
+
+        foreach ($pdfRows as $pdfRow) {
+            $pdfNissKey = $this->normalizeNiss($pdfRow['social_security_id'] ?? null);
+            $pdfNameKey = $this->normalizeName($pdfRow['name'] ?? '');
+
+            $matchedIdx = null;
+            if ($pdfNissKey !== '' && isset($systemByNiss[$pdfNissKey])) {
+                foreach ($systemByNiss[$pdfNissKey] as $candidateIdx) {
+                    if (! isset($usedSystemIndices[$candidateIdx])) {
+                        $matchedIdx = $candidateIdx;
+                        break;
+                    }
+                }
+            }
+
+            if ($matchedIdx === null && $pdfNameKey !== '' && isset($systemByName[$pdfNameKey])) {
+                foreach ($systemByName[$pdfNameKey] as $candidateIdx) {
+                    if (! isset($usedSystemIndices[$candidateIdx])) {
+                        $matchedIdx = $candidateIdx;
+                        break;
+                    }
+                }
+            }
+
+            if ($matchedIdx === null) {
+                $onlyInPdf++;
+                $comparisonRows[] = [
+                    'status' => 'only_in_pdf',
+                    'employee_name' => $pdfRow['name'],
+                    'social_security_id' => $pdfRow['social_security_id'],
+                    'system' => null,
+                    'pdf' => $pdfRow,
+                    'differences' => [[
+                        'field' => 'presence',
+                        'label' => 'Funcionário ausente no sistema',
+                        'system_value' => null,
+                        'pdf_value' => $pdfRow['total'],
+                        'difference' => null,
+                        'message' => 'Consta no PDF do INSS mas não está incluído nesta folha salarial.',
+                    ]],
+                ];
+
+                continue;
+            }
+
+            $usedSystemIndices[$matchedIdx] = true;
+            $sysRow = $systemRows->get($matchedIdx);
+            $differences = $this->diffRow($sysRow, $pdfRow);
+
+            if ($differences === []) {
+                $matchedAligned++;
+                $status = 'aligned';
+            } else {
+                $matchedWithDiff++;
+                $status = 'mismatch';
+            }
+
+            $comparisonRows[] = [
+                'status' => $status,
+                'employee_name' => $sysRow['full_name'],
+                'social_security_id' => $sysRow['social_security_id'] ?: $pdfRow['social_security_id'],
+                'system' => $sysRow,
+                'pdf' => $pdfRow,
+                'differences' => $differences,
+            ];
+        }
+
+        foreach ($systemRows as $idx => $sysRow) {
+            if (isset($usedSystemIndices[$idx])) {
+                continue;
+            }
+            $onlyInSystem++;
+            $comparisonRows[] = [
+                'status' => 'only_in_system',
+                'employee_name' => $sysRow['full_name'],
+                'social_security_id' => $sysRow['social_security_id'],
+                'system' => $sysRow,
+                'pdf' => null,
+                'differences' => [[
+                    'field' => 'presence',
+                    'label' => 'Funcionário ausente no PDF do INSS',
+                    'system_value' => $sysRow['inss_base'],
+                    'pdf_value' => null,
+                    'difference' => null,
+                    'message' => 'Consta na folha do sistema mas não aparece no PDF do INSS enviado.',
+                ]],
+            ];
+        }
+
+        $pdfTotals = $this->buildPdfTotals($pdfRows, $parsed['footer_totals'] ?? []);
+        $totalsDifferences = $this->diffTotals($overview['totals'], $pdfTotals);
+
+        $totalIssues = $matchedWithDiff + $onlyInPdf + $onlyInSystem + count($totalsDifferences);
+
+        return [
+            'aligned' => $totalIssues === 0,
+            'period' => $overview['period'],
+            'summary' => [
+                'matched_aligned' => $matchedAligned,
+                'matched_with_differences' => $matchedWithDiff,
+                'only_in_pdf' => $onlyInPdf,
+                'only_in_system' => $onlyInSystem,
+                'total_issues' => $totalIssues,
+            ],
+            'pdf_meta' => [
+                'month_label' => $parsed['month_label'] ?? null,
+                'total_rows' => $pdfRows->count(),
+                'totals' => $pdfTotals,
+            ],
+            'system_totals' => $overview['totals'],
+            'totals_differences' => $totalsDifferences,
+            'rows' => $comparisonRows,
+        ];
+    }
+
+    /**
+     * Extrai texto com layout preservado usando pdftotext (poppler-utils).
+     */
+    protected function extractPdfText(UploadedFile $pdfFile): string
+    {
+        $realPath = $pdfFile->getRealPath();
+        if (! $realPath || ! is_file($realPath)) {
+            throw new RuntimeException('Ficheiro PDF inválido ou inacessível.');
+        }
+
+        $process = new Process(['pdftotext', '-layout', $realPath, '-']);
+        $process->setTimeout(15);
+        $process->run();
+
+        if (! $process->isSuccessful()) {
+            throw new RuntimeException('Não foi possível ler o PDF enviado: '.trim($process->getErrorOutput()));
+        }
+
+        return $process->getOutput();
+    }
+
+    /**
+     * Faz o parsing do texto extraído da folha de remunerações do portal INSS Virtual.
+     *
+     * @return array{month_label: ?string, rows: array<int, array<string, mixed>>, footer_totals: array<string, float>}
+     */
+    public function parseInssVirtualPdf(string $text): array
+    {
+        $lines = preg_split("/\r\n|\n|\r/", $text) ?: [];
+
+        $monthLabel = null;
+        if (preg_match('/FOLHA\s+DE\s+REMUNERA[ÇC][ÕO]ES\s+DO\s+M[ÊE]S\s+DE\s+([^\r\n]+)/iu', $text, $m)) {
+            $monthLabel = trim($m[1]);
+        }
+
+        $rows = [];
+        $footerTotals = [];
+
+        $rowRegex = '/^(.*?)\s+(\d{6,15})\s+(\d+(?:[.,]\d+)?)\s*%\s+(\d+(?:[.,]\d+)?)\s*%\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s*$/u';
+
+        $count = count($lines);
+        for ($i = 0; $i < $count; $i++) {
+            $line = trim($lines[$i]);
+            if ($line === '') {
+                continue;
+            }
+
+            if (preg_match('/^Total\s+Remunera[çc][õo]es\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/iu', $line, $tm)) {
+                $footerTotals['total_base_salary'] = $this->parsePtNumber($tm[1]);
+                $footerTotals['total_additional_remunerations'] = $this->parsePtNumber($tm[2]);
+                $footerTotals['total_inss_base'] = $this->parsePtNumber($tm[3]);
+
+                continue;
+            }
+
+            if (preg_match('/^Total\s+Parcela\s+Segurado(?:\s+\d+(?:[.,]\d+)?%)?\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/iu', $line, $sm)) {
+                $footerTotals['total_employee_inss'] = $this->parsePtNumber($sm[3]);
+
+                continue;
+            }
+
+            if (preg_match('/^Total\s+Parcela\s+Contribuinte(?:\s+\d+(?:[.,]\d+)?%)?\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/iu', $line, $cm)) {
+                $footerTotals['total_employer_inss'] = $this->parsePtNumber($cm[3]);
+
+                continue;
+            }
+
+            if (preg_match('/^Total\s+Contribui[çc][õo]es\s+([\d.]+,\d{2})/iu', $line, $totm)) {
+                $footerTotals['total_inss'] = $this->parsePtNumber($totm[1]);
+
+                continue;
+            }
+
+            if (preg_match($rowRegex, $line, $rm)) {
+                $name = trim(preg_replace('/\s+/', ' ', $rm[1]) ?? '');
+
+                // Verifica se a linha seguinte é continuação do nome (ex: "MODESTO MUATXINGUENJI\nXAMULENGO")
+                if ($i + 1 < $count) {
+                    $nextLine = trim($lines[$i + 1]);
+                    if ($this->isNameContinuationLine($nextLine)) {
+                        $name = trim($name.' '.$nextLine);
+                        $i++;
+                    }
+                }
+
+                $employeeRate = $this->parsePtNumber($rm[3]);
+                $employerRate = $this->parsePtNumber($rm[4]);
+                $baseSalary = $this->parsePtNumber($rm[5]);
+                $additional = $this->parsePtNumber($rm[6]);
+                $total = $this->parsePtNumber($rm[7]);
+
+                $rows[] = [
+                    'name' => $name,
+                    'social_security_id' => trim($rm[2]),
+                    'employee_rate' => $employeeRate,
+                    'employer_rate' => $employerRate,
+                    'base_salary' => $baseSalary,
+                    'additional_remunerations' => $additional,
+                    'total' => $total,
+                    'employee_inss' => round($total * ($employeeRate / 100), 2),
+                    'employer_inss' => round($total * ($employerRate / 100), 2),
+                ];
+            }
+        }
+
+        return [
+            'month_label' => $monthLabel,
+            'rows' => $rows,
+            'footer_totals' => $footerTotals,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, PayrollRecord>  $records
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function mapRecordsToInssRows(Collection $records): Collection
+    {
+        return $records->map(function (PayrollRecord $record): array {
+            $items = $record->items;
+            $inssItem = $items->firstWhere('code', 'inss');
+            $employerInssItem = $items->firstWhere('code', 'employer_inss');
+            $breakdown = collect($record->details['breakdown'] ?? []);
+
+            $employeeInss = $inssItem
+                ? abs((float) $inssItem->amount)
+                : abs((float) ($breakdown->firstWhere('code', 'inss')['amount'] ?? 0));
+            $employerInss = $employerInssItem
+                ? abs((float) $employerInssItem->amount)
+                : (float) ($record->employer_inss ?? 0);
+
+            $gross = (float) ($record->gross_salary ?? 0);
+            $inssBase = (float) ($record->inss_base > 0 ? $record->inss_base : $gross);
+            $employerInssBase = (float) ($record->employer_inss_base > 0 ? $record->employer_inss_base : $inssBase);
+            $rawBase = (float) ($record->base_salary ?? 0);
+
+            // Garante que base_salary + additional_remunerations == inss_base
+            $displayBase = min($rawBase, $inssBase);
+            $additionalRemunerations = max(0.0, round($inssBase - $displayBase, 2));
+
+            $employeeRate = $inssItem && (float) $inssItem->rate > 0
+                ? (float) $inssItem->rate
+                : ($inssBase > 0 && $employeeInss > 0 ? round(($employeeInss / $inssBase) * 100, 2) : 3.0);
+            $employerRate = $employerInssItem && (float) $employerInssItem->rate > 0
+                ? (float) $employerInssItem->rate
+                : ($employerInssBase > 0 && $employerInss > 0 ? round(($employerInss / $employerInssBase) * 100, 2) : 8.0);
+
+            $emp = $record->employee;
+
+            return [
+                'record_id' => $record->id,
+                'employee_id' => $record->employee_id,
+                'employee_code' => $emp?->employee_code ?? '—',
+                'full_name' => $emp?->full_name ?? "#{$record->employee_id}",
+                'social_security_id' => $emp?->social_security_id ?? '',
+                'department' => $emp?->department?->name ?? '—',
+                'employee_rate' => round($employeeRate, 2),
+                'employer_rate' => round($employerRate, 2),
+                'base_salary' => round($displayBase, 2),
+                'additional_remunerations' => round($additionalRemunerations, 2),
+                'inss_base' => round($inssBase, 2),
+                'employee_inss' => round($employeeInss, 2),
+                'employer_inss' => round($employerInss, 2),
+                'total_inss' => round($employeeInss + $employerInss, 2),
+            ];
+        });
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return array<string, float>
+     */
+    private function calculateSystemTotals(Collection $rows): array
+    {
+        return [
+            'total_base_salary' => round((float) $rows->sum('base_salary'), 2),
+            'total_additional_remunerations' => round((float) $rows->sum('additional_remunerations'), 2),
+            'total_inss_base' => round((float) $rows->sum('inss_base'), 2),
+            'total_employee_inss' => round((float) $rows->sum('employee_inss'), 2),
+            'total_employer_inss' => round((float) $rows->sum('employer_inss'), 2),
+            'total_inss' => round((float) $rows->sum('total_inss'), 2),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $pdfRows
+     * @param  array<string, float>  $footerTotals
+     * @return array<string, float>
+     */
+    private function buildPdfTotals(Collection $pdfRows, array $footerTotals): array
+    {
+        $base = $footerTotals['total_base_salary'] ?? round((float) $pdfRows->sum('base_salary'), 2);
+        $additional = $footerTotals['total_additional_remunerations'] ?? round((float) $pdfRows->sum('additional_remunerations'), 2);
+        $inssBase = $footerTotals['total_inss_base'] ?? round((float) $pdfRows->sum('total'), 2);
+        $empInss = $footerTotals['total_employee_inss'] ?? round((float) $pdfRows->sum('employee_inss'), 2);
+        $employerInss = $footerTotals['total_employer_inss'] ?? round((float) $pdfRows->sum('employer_inss'), 2);
+        $totalInss = $footerTotals['total_inss'] ?? round($empInss + $employerInss, 2);
+
+        return [
+            'total_base_salary' => round((float) $base, 2),
+            'total_additional_remunerations' => round((float) $additional, 2),
+            'total_inss_base' => round((float) $inssBase, 2),
+            'total_employee_inss' => round((float) $empInss, 2),
+            'total_employer_inss' => round((float) $employerInss, 2),
+            'total_inss' => round((float) $totalInss, 2),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $sysRow
+     * @param  array<string, mixed>  $pdfRow
+     * @return array<int, array<string, mixed>>
+     */
+    private function diffRow(array $sysRow, array $pdfRow): array
+    {
+        $diffs = [];
+
+        $sysNiss = $this->normalizeNiss($sysRow['social_security_id'] ?? null);
+        $pdfNiss = $this->normalizeNiss($pdfRow['social_security_id'] ?? null);
+        if ($sysNiss === '') {
+            $diffs[] = [
+                'field' => 'social_security_id',
+                'label' => 'NISS em falta no sistema',
+                'system_value' => null,
+                'pdf_value' => $pdfRow['social_security_id'],
+                'difference' => null,
+                'message' => "Funcionário sem Nº de Inscrição no INSS cadastrado no sistema (PDF: {$pdfRow['social_security_id']}).",
+            ];
+        } elseif ($pdfNiss !== '' && $sysNiss !== $pdfNiss) {
+            $diffs[] = [
+                'field' => 'social_security_id',
+                'label' => 'NISS divergente',
+                'system_value' => $sysRow['social_security_id'],
+                'pdf_value' => $pdfRow['social_security_id'],
+                'difference' => null,
+                'message' => "Nº INSS diferente: sistema ({$sysRow['social_security_id']}) vs PDF ({$pdfRow['social_security_id']}).",
+            ];
+        }
+
+        $numericChecks = [
+            ['field' => 'employee_rate', 'pdfKey' => 'employee_rate', 'label' => 'Taxa Segurado (%)'],
+            ['field' => 'employer_rate', 'pdfKey' => 'employer_rate', 'label' => 'Taxa Contribuinte (%)'],
+            ['field' => 'base_salary', 'pdfKey' => 'base_salary', 'label' => 'Salário Base'],
+            ['field' => 'additional_remunerations', 'pdfKey' => 'additional_remunerations', 'label' => 'Remunerações Adicionais'],
+            ['field' => 'inss_base', 'pdfKey' => 'total', 'label' => 'Total Remunerações (Base INSS)'],
+        ];
+
+        foreach ($numericChecks as $check) {
+            $sysVal = round((float) ($sysRow[$check['field']] ?? 0), 2);
+            $pdfVal = round((float) ($pdfRow[$check['pdfKey']] ?? 0), 2);
+            $delta = round($sysVal - $pdfVal, 2);
+
+            if (abs($delta) > 0.01) {
+                $diffs[] = [
+                    'field' => $check['field'],
+                    'label' => $check['label'],
+                    'system_value' => $sysVal,
+                    'pdf_value' => $pdfVal,
+                    'difference' => $delta,
+                    'message' => sprintf(
+                        '%s divergente: sistema (%s) vs PDF (%s).',
+                        $check['label'],
+                        number_format($sysVal, 2, ',', '.'),
+                        number_format($pdfVal, 2, ',', '.'),
+                    ),
+                ];
+            }
+        }
+
+        return $diffs;
+    }
+
+    /**
+     * @param  array<string, float>  $sysTotals
+     * @param  array<string, float>  $pdfTotals
+     * @return array<int, array<string, mixed>>
+     */
+    private function diffTotals(array $sysTotals, array $pdfTotals): array
+    {
+        $checks = [
+            'total_base_salary' => 'Total Salário Base',
+            'total_additional_remunerations' => 'Total Remunerações Adicionais',
+            'total_inss_base' => 'Total Remunerações (Base INSS)',
+            'total_employee_inss' => 'Total Parcela Segurado (3%)',
+            'total_employer_inss' => 'Total Parcela Contribuinte (8%)',
+            'total_inss' => 'Total Contribuições INSS',
+        ];
+
+        $diffs = [];
+        foreach ($checks as $key => $label) {
+            $sysVal = round((float) ($sysTotals[$key] ?? 0), 2);
+            $pdfVal = round((float) ($pdfTotals[$key] ?? 0), 2);
+            $delta = round($sysVal - $pdfVal, 2);
+            if (abs($delta) > 0.05) {
+                $diffs[] = [
+                    'field' => $key,
+                    'label' => $label,
+                    'system_value' => $sysVal,
+                    'pdf_value' => $pdfVal,
+                    'difference' => $delta,
+                ];
+            }
+        }
+
+        return $diffs;
+    }
+
+    private function isNameContinuationLine(string $line): bool
+    {
+        if ($line === '' || preg_match('/\d/', $line)) {
+            return false;
+        }
+        if (preg_match('/^(Total|Mostrando|EXPORTAR|Guia|©|Janeiro|Fevereiro|Março|Abril|Maio|Junho|Julho|Agosto|Setembro|Outubro|Novembro|Dezembro)/iu', $line)) {
+            return false;
+        }
+
+        return (bool) preg_match('/^[\p{Lu}\s.\'-]{2,60}$/u', $line);
+    }
+
+    private function parsePtNumber(string $raw): float
+    {
+        $clean = str_replace(['.', ' '], '', trim($raw));
+        $clean = str_replace(',', '.', $clean);
+
+        return round((float) $clean, 2);
+    }
+
+    private function normalizeNiss(?string $niss): string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $niss) ?? '';
+        if ($digits === '') {
+            return '';
+        }
+
+        return ltrim($digits, '0') ?: '0';
+    }
+
+    private function normalizeName(string $name): string
+    {
+        $ascii = Str::ascii(mb_strtoupper(trim($name)));
+
+        return trim((string) preg_replace('/\s+/', ' ', $ascii));
+    }
+
+    /**
+     * @return array<string, float>
+     */
+    private function emptyTotals(): array
+    {
+        return [
+            'total_base_salary' => 0.0,
+            'total_additional_remunerations' => 0.0,
+            'total_inss_base' => 0.0,
+            'total_employee_inss' => 0.0,
+            'total_employer_inss' => 0.0,
+            'total_inss' => 0.0,
+        ];
+    }
+}

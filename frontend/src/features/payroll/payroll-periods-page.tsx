@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Plus,
   Play,
@@ -23,6 +23,8 @@ import {
   FileUp,
   Trash2,
   Copy,
+  ShieldCheck,
+  Wallet,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -43,12 +45,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { CalendarDateField } from '@/components/ui/calendar-date-field'
 import { formatDayMonthLong } from '@/lib/format'
 import { ProcessPeriodDialog } from '@/features/payroll/process-period-dialog'
 import { PayrollPeriodReportDialog } from '@/features/payroll/payroll-period-report-dialog'
 import { DuplicatePeriodDialog } from '@/features/payroll/duplicate-period-dialog'
+import { PayrollInssTab } from '@/features/payroll/payroll-inss-tab'
 import type { PayrollPeriod, Paginated } from '@/types'
 
 const statusStyle: Record<string, string> = {
@@ -115,6 +119,8 @@ function getLocalizedQuarterLabel(q: (typeof QUARTER_OPTIONS)[number], language:
 
 export function PayrollPeriodsPage() {
   const { t, i18n } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('tab') === 'inss' ? 'inss' : 'periods'
   const queryClient = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const currencyFormatter = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 })
@@ -289,6 +295,24 @@ export function PayrollPeriodsPage() {
           }
         }}
       />
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(nextTab) => setSearchParams(nextTab === 'inss' ? { tab: 'inss' } : {}, { replace: true })}
+        className="w-full"
+      >
+        <TabsList>
+          <TabsTrigger value="periods" className="gap-1.5">
+            <Wallet className="h-3.5 w-3.5" />
+            {t('payroll.tabs.payroll', { defaultValue: 'Folha de Salário' })}
+          </TabsTrigger>
+          <TabsTrigger value="inss" className="gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            {t('payroll.tabs.inss', { defaultValue: 'INSS' })}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="periods" className="mt-4 space-y-6">
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -621,6 +645,12 @@ export function PayrollPeriodsPage() {
           </CardContent>
         </Card>
       )}
+        </TabsContent>
+
+        <TabsContent value="inss" className="mt-4">
+          <PayrollInssTab />
+        </TabsContent>
+      </Tabs>
 
       <ProcessPeriodDialog
         periodId={processId ?? 0}

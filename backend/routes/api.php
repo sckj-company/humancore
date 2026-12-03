@@ -271,6 +271,8 @@ Route::prefix('v1')->group(function () {
             // Payroll
             Route::middleware('plan.feature:payroll')->group(function () {
                 Route::get('payroll/periods', [PayrollController::class, 'index']);
+                Route::get('payroll/inss-overview', [PayrollController::class, 'inssOverview']);
+                Route::post('payroll/inss-compare', [PayrollController::class, 'inssCompare']);
                 Route::post('payroll/periods', [PayrollController::class, 'store']);
                 Route::post('payroll/periods/{period}/duplicate', [PayrollController::class, 'duplicate']);
                 Route::get('payroll/periods/{period}', [PayrollController::class, 'show']);

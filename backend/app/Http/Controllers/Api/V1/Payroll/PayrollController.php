@@ -14,6 +14,7 @@ use App\Models\PayrollPeriodEvent;
 use App\Models\PayrollRecord;
 use App\Models\PayrollRecordItem;
 use App\Services\Payroll\PayrollEngineService;
+use App\Services\Payroll\PayrollInssComparisonService;
 use App\Services\Payroll\PayrollValidationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -1301,5 +1302,38 @@ class PayrollController extends BaseController
             ->get();
 
         return $this->success(PayrollRecordResource::collection($records));
+    }
+
+    public function inssOverview(Request $request, PayrollInssComparisonService $service): JsonResponse
+    {
+        $this->authorize('viewAny', PayrollPeriod::class);
+
+        $periodId = $request->filled('period_id') ? $request->integer('period_id') : null;
+        $month = $request->filled('month') ? $request->integer('month') : null;
+        $year = $request->filled('year') ? $request->integer('year') : null;
+        $allowedDeptIds = $request->user()?->allowedDepartmentIds();
+
+        return $this->success($service->buildOverview($periodId, $allowedDeptIds, $month, $year));
+    }
+
+    public function inssCompare(Request $request, PayrollInssComparisonService $service): JsonResponse
+    {
+        $this->authorize('viewAny', PayrollPeriod::class);
+
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'mimes:pdf', 'max:10240'],
+            'period_id' => ['nullable', 'integer'],
+        ]);
+
+        $periodId = isset($validated['period_id']) ? (int) $validated['period_id'] : null;
+        $allowedDeptIds = $request->user()?->allowedDepartmentIds();
+
+        try {
+            $report = $service->compareWithPdf($request->file('file'), $periodId, $allowedDeptIds);
+        } catch (\RuntimeException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success($report, 'Comparação com o PDF do INSS concluída.');
     }
 }
