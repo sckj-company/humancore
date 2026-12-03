@@ -110,8 +110,10 @@ class EmployeeController extends BaseController
                 'document_types',
             ])->toArray();
 
-            if (! isset($employeeData['employee_code'])) {
-                $employeeData['employee_code'] = $this->generateEmployeeCode();
+            if (empty($employeeData['employee_code'])) {
+                $employeeData['employee_code'] = $this->generateEmployeeCode(
+                    isset($employeeData['tenant_id']) ? (int) $employeeData['tenant_id'] : null
+                );
             }
 
             if ($request->hasFile('photo')) {
@@ -572,11 +574,28 @@ class EmployeeController extends BaseController
         return $this->success(['employee_ids' => $orderedIds], 'Ordem dos funcionários atualizada com sucesso.');
     }
 
-    protected function generateEmployeeCode(): string
+    protected function generateEmployeeCode(?int $tenantId = null): string
     {
-        $lastCode = Employee::query()->max('employee_code');
-        $nextNumber = $lastCode ? ((int) str_replace('EMP-', '', $lastCode) + 1) : 1;
+        $baseQuery = Employee::withTrashed()
+            ->when($tenantId !== null, fn ($q) => $q->forTenant($tenantId));
 
-        return 'EMP-'.str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
+        $maxNumber = (clone $baseQuery)
+            ->where('employee_code', 'like', 'EMP-%')
+            ->pluck('employee_code')
+            ->reduce(function (int $carry, mixed $code): int {
+                if (preg_match('/^EMP-(\d+)$/i', (string) $code, $matches)) {
+                    return max($carry, (int) $matches[1]);
+                }
+
+                return $carry;
+            }, 0);
+
+        $nextNumber = $maxNumber + 1;
+        do {
+            $candidate = 'EMP-'.str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
+            $nextNumber++;
+        } while ((clone $baseQuery)->where('employee_code', $candidate)->exists());
+
+        return $candidate;
     }
 }

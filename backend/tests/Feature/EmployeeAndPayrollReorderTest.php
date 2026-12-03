@@ -164,4 +164,34 @@ class EmployeeAndPayrollReorderTest extends TestCase
             'record_ids' => [$rec->id],
         ])->assertForbidden();
     }
+
+    public function test_creating_employee_without_code_skips_trashed_and_non_standard_codes(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $admin = User::factory()->create(['tenant_id' => $tenant->id, 'is_active' => true]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin, 'sanctum');
+
+        $trashed = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'employee_code' => 'EMP-0001',
+        ]);
+        $trashed->delete();
+
+        Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'employee_code' => 'FUNC-99',
+        ]);
+
+        $response = $this->postJson('/api/v1/employees', [
+            'first_name' => 'Novo',
+            'last_name' => 'Funcionário',
+            'phone' => '+244923000123',
+            'status' => 'active',
+        ])->assertCreated();
+
+        $this->assertSame('EMP-0002', $response->json('data.employee_code'));
+    }
 }
