@@ -2,8 +2,11 @@
 
 namespace App\Services\Payroll;
 
+use App\Models\PayrollInssComparison;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollRecord;
+use App\Models\User;
+use App\Services\CloudinaryService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -91,6 +94,7 @@ class PayrollInssComparisonService
                 ])->values()->all(),
                 'rows' => [],
                 'totals' => $this->emptyTotals(),
+                'saved_comparison' => null,
             ];
         }
 
@@ -104,6 +108,10 @@ class PayrollInssComparisonService
 
         $rows = $this->mapRecordsToInssRows($records);
         $totals = $this->calculateSystemTotals($rows);
+        $savedComparison = PayrollInssComparison::query()
+            ->where('tenant_id', $period->tenant_id)
+            ->where('payroll_period_id', $period->id)
+            ->first();
 
         return [
             'period' => [
@@ -123,7 +131,107 @@ class PayrollInssComparisonService
             ])->values()->all(),
             'rows' => $rows->values()->all(),
             'totals' => $totals,
+            'saved_comparison' => $savedComparison ? $this->formatSavedComparison($savedComparison) : null,
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function formatSavedComparison(PayrollInssComparison $saved): array
+    {
+        $payload = is_array($saved->report_payload) ? $saved->report_payload : [];
+
+        return array_merge($payload, [
+            'id' => $saved->id,
+            'pdf_url' => $saved->pdf_url,
+            'pdf_filename' => $saved->pdf_filename,
+            'pdf_total_inss' => (float) $saved->pdf_total_inss,
+            'system_total_inss' => (float) $saved->system_total_inss,
+            'aligned' => (bool) $saved->aligned,
+            'total_issues' => (int) $saved->total_issues,
+            'compared_at' => $saved->compared_at?->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $report
+     */
+    public function persistComparison(
+        array $report,
+        UploadedFile $pdfFile,
+        CloudinaryService $cloudinary,
+        ?User $actor = null,
+    ): PayrollInssComparison {
+        $periodId = (int) ($report['period']['id'] ?? 0);
+        $period = PayrollPeriod::query()->findOrFail($periodId);
+        $tenantId = (int) $period->tenant_id;
+
+        $refDate = $period->period_start ?? $period->period_end ?? now();
+        $year = (int) $refDate->format('Y');
+        $month = (int) $refDate->format('m');
+
+        $existing = PayrollInssComparison::query()
+            ->where('tenant_id', $tenantId)
+            ->where('payroll_period_id', $periodId)
+            ->first();
+
+        $upload = $cloudinary->upload(
+            $pdfFile,
+            "humancore/inss-comparisons/{$tenantId}/{$year}-".str_pad((string) $month, 2, '0', STR_PAD_LEFT),
+            'auto',
+        );
+
+        if ($existing && ! empty($existing->pdf_public_id)) {
+            try {
+                $cloudinary->delete($existing->pdf_public_id, 'raw');
+            } catch (\Throwable) {
+                // Non-fatal cleanup failure
+            }
+        }
+
+        $pdfTotalInss = (float) ($report['pdf_meta']['totals']['total_inss'] ?? 0);
+        $systemTotalInss = (float) ($report['system_totals']['total_inss'] ?? 0);
+
+        return PayrollInssComparison::query()->updateOrCreate(
+            [
+                'tenant_id' => $tenantId,
+                'payroll_period_id' => $periodId,
+            ],
+            [
+                'year' => $year,
+                'month' => $month,
+                'pdf_url' => $upload['url'],
+                'pdf_public_id' => $upload['public_id'] ?: null,
+                'pdf_filename' => $pdfFile->getClientOriginalName(),
+                'pdf_total_inss' => round($pdfTotalInss, 2),
+                'system_total_inss' => round($systemTotalInss, 2),
+                'aligned' => (bool) ($report['aligned'] ?? false),
+                'total_issues' => (int) ($report['summary']['total_issues'] ?? 0),
+                'totals_differences' => $report['totals_differences'] ?? [],
+                'report_payload' => $report,
+                'compared_by' => $actor?->id,
+                'compared_at' => now(),
+            ],
+        );
+    }
+
+    public function findSavedComparison(?int $periodId = null, ?int $month = null, ?int $year = null): ?PayrollInssComparison
+    {
+        if ($periodId !== null) {
+            return PayrollInssComparison::query()
+                ->where('payroll_period_id', $periodId)
+                ->first();
+        }
+
+        $overview = $this->buildOverview(null, null, $month, $year);
+        if (! empty($overview['period']['id'])) {
+            return PayrollInssComparison::query()
+                ->where('payroll_period_id', (int) $overview['period']['id'])
+                ->first();
+        }
+
+        return null;
     }
 
     /**

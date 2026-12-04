@@ -273,6 +273,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('payroll/periods', [PayrollController::class, 'index']);
                 Route::get('payroll/inss-overview', [PayrollController::class, 'inssOverview']);
                 Route::post('payroll/inss-compare', [PayrollController::class, 'inssCompare']);
+                Route::get('payroll/inss-compare.pdf', [PayrollController::class, 'inssComparisonPdf']);
                 Route::post('payroll/periods', [PayrollController::class, 'store']);
                 Route::post('payroll/periods/{period}/duplicate', [PayrollController::class, 'duplicate']);
                 Route::get('payroll/periods/{period}', [PayrollController::class, 'show']);
@@ -364,6 +365,8 @@ Route::prefix('v1')->group(function () {
                 Route::get('attendance', [AttendanceController::class, 'index']);
                 Route::put('attendance/{record}', [AttendanceController::class, 'update']);
                 Route::post('attendance/{record}/justify', [AttendanceController::class, 'justify']);
+                Route::get('attendance/{record}/late-declaration.pdf', [AttendanceController::class, 'downloadLateDeclarationPdf']);
+                Route::post('attendance/{record}/late-declaration', [AttendanceController::class, 'uploadLateDeclaration']);
             });
 
             // Presenças — QR Code

@@ -5,9 +5,11 @@ import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   FileCheck2,
   FileUp,
   Loader2,
+  Printer,
   Search,
   ShieldCheck,
   Upload,
@@ -63,6 +65,7 @@ interface InssOverviewResponse {
   available_periods: InssPeriodOption[]
   rows: InssSystemRow[]
   totals: InssTotals
+  saved_comparison?: InssComparisonReport | null
 }
 
 interface InssPdfRow {
@@ -104,8 +107,12 @@ interface InssTotalsDifference {
 }
 
 interface InssComparisonReport {
+  id?: number
   aligned: boolean
   period: InssPeriodOption
+  pdf_url?: string | null
+  pdf_filename?: string | null
+  compared_at?: string | null
   summary: {
     matched_aligned: number
     matched_with_differences: number
@@ -170,6 +177,7 @@ export function PayrollInssTab() {
   const [comparison, setComparison] = useState<InssComparisonReport | null>(null)
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null)
   const [onlyIssues, setOnlyIssues] = useState(false)
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
 
   const parsedYear = /^\d{4}$/.test(yearInput.trim()) ? Number(yearInput.trim()) : null
   const queryParams: Record<string, string | number> = {}
@@ -203,6 +211,18 @@ export function PayrollInssTab() {
     setHasInitializedFilter(true)
   }, [data, hasInitializedFilter])
 
+  useEffect(() => {
+    if (!data) return
+    if (data.saved_comparison) {
+      setComparison(data.saved_comparison)
+      setUploadedFileName(data.saved_comparison.pdf_filename ?? null)
+      setOnlyIssues(!data.saved_comparison.aligned)
+    } else {
+      setComparison(null)
+      setUploadedFileName(null)
+    }
+  }, [data])
+
   const compareMutation = useMutation({
     mutationFn: (file: File) => {
       const formData = new FormData()
@@ -214,7 +234,9 @@ export function PayrollInssTab() {
     },
     onSuccess: (report) => {
       setComparison(report)
+      setUploadedFileName(report.pdf_filename ?? uploadedFileName)
       setOnlyIssues(!report.aligned)
+      void refetch()
       if (report.aligned) {
         toast.success(t('payroll.inssTab.alignedToast', { defaultValue: 'Folha do INSS 100% alinhada com o sistema!' }))
       } else {
@@ -244,6 +266,22 @@ export function PayrollInssTab() {
     }
     setUploadedFileName(file.name)
     compareMutation.mutate(file)
+  }
+
+  const handleDownloadComparisonPdf = async () => {
+    if (!comparison?.period?.id) return
+    setDownloadingPdf(true)
+    try {
+      await api.downloadFile(
+        'payroll/inss-compare.pdf',
+        `comparacao-inss-${selectedMonth ?? 'mes'}-${yearInput || 'ano'}.pdf`,
+        { period_id: comparison.period.id },
+      )
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Erro ao gerar PDF de comparação do INSS.'))
+    } finally {
+      setDownloadingPdf(false)
+    }
   }
 
   if (isLoading && !hasInitializedFilter) return <LoadingState />
@@ -378,18 +416,41 @@ export function PayrollInssTab() {
             </Button>
 
             {comparison && (
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                title={t('payroll.inssTab.clearComparison', { defaultValue: 'Limpar comparação' })}
-                onClick={() => {
-                  setComparison(null)
-                  setUploadedFileName(null)
-                }}
-              >
-                <X className="h-4 w-4" />
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleDownloadComparisonPdf()}
+                  disabled={downloadingPdf}
+                >
+                  {downloadingPdf ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Printer className="mr-2 h-4 w-4" />
+                  )}
+                  {t('payroll.inssTab.printComparisonPdf', { defaultValue: 'Imprimir PDF Comparação' })}
+                </Button>
+                {comparison.pdf_url && (
+                  <Button type="button" variant="outline" asChild>
+                    <a href={comparison.pdf_url} target="_blank" rel="noopener noreferrer">
+                      <Download className="mr-2 h-4 w-4" />
+                      {t('payroll.inssTab.viewInssPdf', { defaultValue: 'PDF INSS' })}
+                    </a>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  title={t('payroll.inssTab.clearComparison', { defaultValue: 'Limpar comparação' })}
+                  onClick={() => {
+                    setComparison(null)
+                    setUploadedFileName(null)
+                  }}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </>
             )}
           </div>
         </CardContent>

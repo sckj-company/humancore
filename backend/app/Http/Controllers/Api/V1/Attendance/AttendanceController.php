@@ -11,10 +11,13 @@ use App\Models\Shift;
 use App\Models\Setting;
 use App\Services\Attendance\OvertimePayCalculator;
 use App\Services\Attendance\WorkedHoursCalculator;
+use App\Services\CloudinaryService;
+use App\Support\PdfDocument;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class AttendanceController extends BaseController
 {
@@ -346,6 +349,86 @@ class AttendanceController extends BaseController
             ->where('group', $group)
             ->where('key', $k)
             ->first()?->value;
+    }
+
+    public function downloadLateDeclarationPdf(Request $request, AttendanceRecord $record): SymfonyResponse
+    {
+        $user = $request->user();
+        if (! $user || (int) $user->employee?->id !== (int) $record->employee_id) {
+            $this->authorize('view', $record);
+        }
+
+        if (! in_array($record->status, ['late', 'absent'], true) && (int) $record->late_minutes <= 0) {
+            return $this->error('Este registo de presença não possui atraso ou ausência registada.', 422);
+        }
+
+        $record->load(['employee.department', 'employee.activeContract.position', 'shift', 'tenant']);
+
+        $pdf = PdfDocument::make(
+            view: 'pdf.attendance-late-declaration',
+            data: [
+                'record' => $record,
+                'employee' => $record->employee,
+                'shift' => $record->shift,
+                'tenant' => $record->tenant ?? current_tenant(),
+                'operatorName' => $user?->name ?: 'Sistema',
+            ],
+            paper: 'a4',
+            orientation: 'portrait',
+            lang: $request->input('lang'),
+        );
+
+        $empCode = $record->employee?->employee_code ?: $record->employee_id;
+        $dateStr = $record->date?->format('Y-m-d') ?: 'data';
+        $prefix = $record->status === 'absent' ? 'comprovativo-ausencia' : 'comprovativo-atraso';
+        $filename = "{$prefix}-{$empCode}-{$dateStr}.pdf";
+
+        if ($request->input('disposition') === 'inline') {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
+    }
+
+    public function uploadLateDeclaration(Request $request, AttendanceRecord $record, CloudinaryService $cloudinary): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (int) $user->employee?->id !== (int) $record->employee_id) {
+            $this->authorize('update', $record);
+        }
+
+        if (! in_array($record->status, ['late', 'absent'], true) && (int) $record->late_minutes <= 0) {
+            return $this->error('Este registo de presença não possui atraso ou ausência registada.', 422);
+        }
+
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+
+        $file = $validated['file'];
+        $tenantId = (int) ($record->tenant_id ?: tenant_id());
+        $upload = $cloudinary->upload($file, "humancore/attendance-late-docs/{$tenantId}", 'auto');
+
+        if (! empty($record->late_document_public_id)) {
+            try {
+                $cloudinary->delete($record->late_document_public_id);
+            } catch (\Throwable) {
+                // Non-fatal cleanup
+            }
+        }
+
+        $record->update([
+            'late_document_path' => $upload['url'],
+            'late_document_public_id' => $upload['public_id'] ?: null,
+            'late_document_name' => $file->getClientOriginalName(),
+            'late_document_uploaded_at' => now(),
+            'late_document_uploaded_by' => $user?->id,
+        ]);
+
+        return $this->success(
+            new AttendanceResource($record->fresh(['employee', 'shift'])),
+            'Documento de atraso assinado carregado com sucesso.',
+        );
     }
 
     private function tenantTimezone(): string

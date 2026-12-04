@@ -34,6 +34,9 @@ class AttendanceResource extends JsonResource
                 ? (float) $this->shift->work_hours
                 : 8.0) : null,
             'notes' => $canDeduction ? $this->notes : null,
+            'late_document_path' => $this->late_document_path,
+            'late_document_name' => $this->late_document_name,
+            'late_document_uploaded_at' => $this->late_document_uploaded_at?->toIso8601String(),
             'employee' => $this->whenLoaded('employee', fn () => [
                 'id' => $this->employee->id,
                 'full_name' => $this->employee->full_name,

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Clock, LogIn, LogOut, Filter, Loader2, Pencil } from 'lucide-react'
+import { AlertCircle, Clock, ExternalLink, FileText, Filter, Loader2, LogIn, LogOut, Pencil, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatMinutesToHours } from '@/lib/format'
@@ -40,6 +40,9 @@ interface AttendanceDTO {
   overtime_amount?: number | null
   normal_hours?: number
   notes: string | null
+  late_document_path?: string | null
+  late_document_name?: string | null
+  late_document_uploaded_at?: string | null
   deduct_from_salary?: boolean
   shift_id?: number | null
   shift?: { id: number; name: string; start_time: string; end_time: string; work_hours?: number } | null
@@ -58,6 +61,98 @@ interface EmployeeSchedule {
   effective_to: string | null
   is_active: boolean
   shift: { id: number; name: string; start_time: string; end_time: string } | null
+}
+
+function LateDocumentActions({
+  record,
+  onUploaded,
+}: {
+  record: AttendanceDTO
+  onUploaded: () => void
+}) {
+  const fileRef = useRef<HTMLInputElement | null>(null)
+  const [downloading, setDownloading] = useState(false)
+  const [uploading, setUploading] = useState(false)
+
+  if (record.status !== 'late' && record.status !== 'absent' && !(record.late_minutes > 0)) {
+    return <span className="text-xs text-muted-foreground">—</span>
+  }
+
+  const handleDownloadPdf = async () => {
+    setDownloading(true)
+    try {
+      await api.downloadFile(
+        `attendance/${record.id}/late-declaration.pdf`,
+        `comprovativo-atraso-${record.date}.pdf`,
+      )
+    } catch (e) {
+      toast.error(getApiErrorMessage(e, 'Erro ao gerar documento PDF de atraso.'))
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  const handleUpload = async (file: File | undefined) => {
+    if (!file) return
+    setUploading(true)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      await api.upload(`attendance/${record.id}/late-declaration`, formData)
+      toast.success('Documento assinado carregado com sucesso.')
+      onUploaded()
+    } catch (e) {
+      toast.error(getApiErrorMessage(e, 'Erro ao carregar documento assinado.'))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".pdf,image/*"
+        className="hidden"
+        onChange={(e) => {
+          void handleUpload(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 px-2 text-xs"
+        disabled={downloading}
+        onClick={() => void handleDownloadPdf()}
+        title="Gerar PDF para assinar"
+      >
+        {downloading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <FileText className="mr-1 h-3 w-3" />}
+        PDF
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 px-2 text-xs"
+        disabled={uploading}
+        onClick={() => fileRef.current?.click()}
+        title="Carregar documento assinado"
+      >
+        {uploading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Upload className="mr-1 h-3 w-3" />}
+        Assinado
+      </Button>
+      {record.late_document_path && (
+        <Button type="button" size="icon-sm" variant="ghost" asChild title={record.late_document_name ?? 'Ver documento assinado'}>
+          <a href={record.late_document_path} target="_blank" rel="noopener noreferrer">
+            <ExternalLink className="h-3.5 w-3.5 text-emerald-600" />
+          </a>
+        </Button>
+      )}
+    </div>
+  )
 }
 
 export function AttendancePage() {
@@ -211,6 +306,7 @@ function EmployeeAttendanceView() {
                     <th className="px-6 py-3 font-medium text-right">{t('attendance.overtimeAmount')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('employeeDetail.text.lateArrivals')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.status')}</th>
+                    <th className="px-6 py-3 font-medium text-right">Comprovativo</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -237,6 +333,12 @@ function EmployeeAttendanceView() {
                         <Badge className={statusStyle[r.status] ?? ''} variant="secondary">
                           {r.status}
                         </Badge>
+                      </td>
+                      <td className="px-6 py-3 text-right">
+                        <LateDocumentActions
+                          record={r}
+                          onUploaded={() => void queryClient.invalidateQueries({ queryKey: ['attendance-my-history'] })}
+                        />
                       </td>
                     </tr>
                   ))}
@@ -347,6 +449,7 @@ function AdminAttendanceView() {
                     <th className="px-6 py-3 font-medium text-right">{t('attendance.overtimeAmount')}</th>
                     <th className="px-6 py-3 font-medium text-right">Atraso</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.status')}</th>
+                    <th className="px-6 py-3 font-medium text-right">Comprovativo Atraso</th>
                     <th className="px-6 py-3 font-medium text-right">Ajustar</th>
                   </tr>
                 </thead>
@@ -380,6 +483,12 @@ function AdminAttendanceView() {
                         <Badge className={statusStyle[r.status] ?? ''} variant="secondary">
                           {r.status}
                         </Badge>
+                      </td>
+                      <td className="px-6 py-3 text-right">
+                        <LateDocumentActions
+                          record={r}
+                          onUploaded={() => void queryClient.invalidateQueries({ queryKey: ['attendance'] })}
+                        />
                       </td>
                       <td className="px-6 py-3 text-right">
                         <Button size="icon-sm" variant="ghost" aria-label={t('common.edit')} onClick={() => {

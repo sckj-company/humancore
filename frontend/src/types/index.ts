@@ -732,11 +732,28 @@ export interface CompanyPayrollPeriodOverviewRow {
 
 export type CompanyMonthlyReportStatus = 'andamento' | 'cancelado' | 'ok'
 
+export type CompanyMonthlyApprovalStatus = 'pendente' | 'autorizado' | 'nao'
+
 export interface CompanyMonthlyReportEntry {
   status: CompanyMonthlyReportStatus
+  approval_status?: CompanyMonthlyApprovalStatus
+  computed_approval_status?: CompanyMonthlyApprovalStatus
+  approval_status_manual?: boolean
   observation: string
   situation: string
   updated_at?: string | null
+}
+
+export interface CompanyInssComparisonSummary {
+  pdf_total_inss: number
+  system_total_inss: number
+  is_equal: boolean
+  difference: number
+  aligned: boolean
+  total_issues: number
+  pdf_url?: string | null
+  pdf_filename?: string | null
+  compared_at?: string | null
 }
 
 export interface CompanyPayrollOverviewItem {
@@ -789,6 +806,7 @@ export interface CompanyPayrollOverviewItem {
   }
   periods: CompanyPayrollPeriodOverviewRow[]
   monthly_report?: CompanyMonthlyReportEntry
+  inss_comparison?: CompanyInssComparisonSummary | null
 }
 
 export interface CompanyPayrollOverviewResponse {

@@ -3,6 +3,7 @@
 namespace App\Services\Payroll;
 
 use App\Models\CompanyMonthlyReport;
+use App\Models\PayrollInssComparison;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollPeriodReport;
 use App\Models\PayrollRecord;
@@ -815,6 +816,17 @@ class CompanyPayrollDossierService
                 ->get()
                 ->keyBy('tenant_id')
             : collect();
+        $inssComparisonsByTenant = ($range['periodicity'] === 'monthly' && ! empty($tenantIds) && ! empty($range['month']))
+            ? PayrollInssComparison::query()
+                ->whereIn('tenant_id', $tenantIds)
+                ->where('year', (int) $range['year'])
+                ->where('month', (int) $range['month'])
+                ->orderByDesc('compared_at')
+                ->orderByDesc('id')
+                ->get()
+                ->unique('tenant_id')
+                ->keyBy('tenant_id')
+            : collect();
         $companies = [];
         $periodRows = [];
         $monthlyTimeline = [];
@@ -1010,6 +1022,28 @@ class CompanyPayrollDossierService
             $readyForDossier = $hasApproved && ($inssProofAttachedPeriods > 0);
             /** @var CompanyMonthlyReport|null $monthlyReport */
             $monthlyReport = $monthlyReportsByTenant->get($tenant->id);
+            /** @var PayrollInssComparison|null $inssComparison */
+            $inssComparison = $inssComparisonsByTenant->get($tenant->id);
+
+            $allDocsSent = $hasApproved
+                && $inssGuideSentPeriods === $pCount
+                && $inssProofSentPeriods === $pCount
+                && $payslipsSentPeriods === $pCount
+                && $payrollSheetSentPeriods === $pCount;
+            $anyDocsSent = $inssGuideSentPeriods > 0
+                || $inssProofSentPeriods > 0
+                || $inssProofAttachedPeriods > 0
+                || $inssPaidPeriods > 0
+                || $payslipsSentPeriods > 0
+                || $payrollSheetSentPeriods > 0
+                || $docsTotal > 0;
+
+            $computedApprovalStatus = $allDocsSent
+                ? CompanyMonthlyReport::APPROVAL_AUTHORIZED
+                : ($anyDocsSent ? CompanyMonthlyReport::APPROVAL_PENDING : CompanyMonthlyReport::APPROVAL_NO);
+            $effectiveApprovalStatus = ($monthlyReport && $monthlyReport->approval_status_manual && $monthlyReport->approval_status)
+                ? $monthlyReport->approval_status
+                : $computedApprovalStatus;
 
             if ($hasApproved) {
                 $grand['companies_with_approved_payroll']++;
@@ -1083,10 +1117,24 @@ class CompanyPayrollDossierService
                 'service_type' => $tenant->service_type,
                 'monthly_report' => [
                     'status' => $monthlyReport?->status ?? CompanyMonthlyReport::STATUS_IN_PROGRESS,
+                    'approval_status' => $effectiveApprovalStatus,
+                    'computed_approval_status' => $computedApprovalStatus,
+                    'approval_status_manual' => (bool) ($monthlyReport?->approval_status_manual ?? false),
                     'observation' => $monthlyReport?->observation ?? '',
                     'situation' => $monthlyReport?->situation ?? '',
                     'updated_at' => $monthlyReport?->updated_at?->toIso8601String(),
                 ],
+                'inss_comparison' => $inssComparison ? [
+                    'pdf_total_inss' => (float) $inssComparison->pdf_total_inss,
+                    'system_total_inss' => (float) $inssComparison->system_total_inss,
+                    'is_equal' => abs((float) $inssComparison->pdf_total_inss - round($cInss, 2)) < 0.01,
+                    'difference' => round(round($cInss, 2) - (float) $inssComparison->pdf_total_inss, 2),
+                    'aligned' => (bool) $inssComparison->aligned,
+                    'total_issues' => (int) $inssComparison->total_issues,
+                    'pdf_url' => $inssComparison->pdf_url,
+                    'pdf_filename' => $inssComparison->pdf_filename,
+                    'compared_at' => $inssComparison->compared_at?->toIso8601String(),
+                ] : null,
             ];
         }
 
@@ -1162,22 +1210,30 @@ class CompanyPayrollDossierService
                     abort(403, 'Sem acesso a uma das empresas selecionadas.');
                 }
 
+                $payload = [
+                    'status' => (string) $entry['status'],
+                    'observation' => isset($entry['observation']) && trim((string) $entry['observation']) !== ''
+                        ? trim((string) $entry['observation'])
+                        : null,
+                    'situation' => isset($entry['situation']) && trim((string) $entry['situation']) !== ''
+                        ? trim((string) $entry['situation'])
+                        : null,
+                    'updated_by' => $actor->id,
+                ];
+                if (array_key_exists('approval_status', $entry) && $entry['approval_status'] !== null) {
+                    $payload['approval_status'] = (string) $entry['approval_status'];
+                }
+                if (array_key_exists('approval_status_manual', $entry)) {
+                    $payload['approval_status_manual'] = (bool) $entry['approval_status_manual'];
+                }
+
                 $record = CompanyMonthlyReport::query()->updateOrCreate(
                     [
                         'tenant_id' => $tenantId,
                         'year' => $year,
                         'month' => $month,
                     ],
-                    [
-                        'status' => (string) $entry['status'],
-                        'observation' => isset($entry['observation']) && trim((string) $entry['observation']) !== ''
-                            ? trim((string) $entry['observation'])
-                            : null,
-                        'situation' => isset($entry['situation']) && trim((string) $entry['situation']) !== ''
-                            ? trim((string) $entry['situation'])
-                            : null,
-                        'updated_by' => $actor->id,
-                    ],
+                    $payload,
                 );
                 $saved->put($tenantId, $record);
             }
@@ -1200,17 +1256,9 @@ class CompanyPayrollDossierService
         User $actor,
     ): DomPdfDocument {
         $range = $this->resolvePeriodRange('monthly', $year, $month);
-        $tenantIds = $tenants->pluck('id')->all();
+        $overview = $this->buildOverview($tenants, $range);
+        $overviewByTenant = collect($overview['companies'] ?? [])->keyBy('tenant_id');
         $reportDate = now()->format('d/m/Y');
-
-        $savedByTenant = empty($tenantIds)
-            ? collect()
-            : CompanyMonthlyReport::query()
-                ->whereIn('tenant_id', $tenantIds)
-                ->where('year', $year)
-                ->where('month', $month)
-                ->get()
-                ->keyBy('tenant_id');
 
         $counts = [
             'total' => $tenants->count(),
@@ -1219,14 +1267,39 @@ class CompanyPayrollDossierService
             'cancelado' => 0,
         ];
 
-        $rows = $tenants->map(function (Tenant $tenant) use ($savedByTenant, &$counts, $reportDate): array {
-            /** @var CompanyMonthlyReport|null $entry */
-            $entry = $savedByTenant->get($tenant->id);
-            $status = $entry?->status ?? CompanyMonthlyReport::STATUS_IN_PROGRESS;
+        $inssSummary = [
+            'total_system_inss' => 0.0,
+            'total_pdf_inss' => 0.0,
+            'companies_with_pdf' => 0,
+            'equal_count' => 0,
+            'diff_count' => 0,
+        ];
+
+        $rows = $tenants->map(function (Tenant $tenant) use ($overviewByTenant, &$counts, &$inssSummary, $reportDate): array {
+            $companyData = $overviewByTenant->get($tenant->id);
+            $monthly = $companyData['monthly_report'] ?? [];
+            $status = $monthly['status'] ?? CompanyMonthlyReport::STATUS_IN_PROGRESS;
             if (isset($counts[$status])) {
                 $counts[$status]++;
             } else {
                 $counts['andamento']++;
+            }
+
+            $systemInss = (float) ($companyData['total_inss'] ?? 0);
+            $inssComp = $companyData['inss_comparison'] ?? null;
+            $pdfInss = $inssComp !== null ? (float) $inssComp['pdf_total_inss'] : null;
+            $isEqual = $inssComp !== null ? (bool) $inssComp['is_equal'] : null;
+            $diff = $inssComp !== null ? (float) $inssComp['difference'] : null;
+
+            $inssSummary['total_system_inss'] = round($inssSummary['total_system_inss'] + $systemInss, 2);
+            if ($pdfInss !== null) {
+                $inssSummary['total_pdf_inss'] = round($inssSummary['total_pdf_inss'] + $pdfInss, 2);
+                $inssSummary['companies_with_pdf']++;
+                if ($isEqual) {
+                    $inssSummary['equal_count']++;
+                } else {
+                    $inssSummary['diff_count']++;
+                }
             }
 
             return [
@@ -1236,8 +1309,13 @@ class CompanyPayrollDossierService
                 'company_status' => $tenant->status,
                 'service_provided' => Tenant::SERVICE_TYPES[$tenant->service_type] ?? 'Serviço de Recursos humanos - Mensal',
                 'status' => $status,
-                'observation' => $entry?->observation ?? '',
-                'situation' => $entry?->situation ?? '',
+                'approval_status' => $monthly['approval_status'] ?? CompanyMonthlyReport::APPROVAL_NO,
+                'observation' => $monthly['observation'] ?? '',
+                'situation' => $monthly['situation'] ?? '',
+                'system_total_inss' => $systemInss,
+                'pdf_total_inss' => $pdfInss,
+                'inss_is_equal' => $isEqual,
+                'inss_difference' => $diff,
                 'report_date' => $reportDate,
             ];
         })->values()->all();
@@ -1248,6 +1326,7 @@ class CompanyPayrollDossierService
                 'range' => $range,
                 'rows' => $rows,
                 'counts' => $counts,
+                'inssSummary' => $inssSummary,
                 'reportDate' => $reportDate,
                 'scopeLabel' => $scopeLabel,
                 'operatorName' => $actor->name ?: 'Sistema',

@@ -13,15 +13,18 @@ use App\Models\PayrollPeriod;
 use App\Models\PayrollPeriodEvent;
 use App\Models\PayrollRecord;
 use App\Models\PayrollRecordItem;
+use App\Services\CloudinaryService;
 use App\Services\Payroll\PayrollEngineService;
 use App\Services\Payroll\PayrollInssComparisonService;
 use App\Services\Payroll\PayrollValidationService;
+use App\Support\PdfDocument;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class PayrollController extends BaseController
 {
@@ -1316,7 +1319,7 @@ class PayrollController extends BaseController
         return $this->success($service->buildOverview($periodId, $allowedDeptIds, $month, $year));
     }
 
-    public function inssCompare(Request $request, PayrollInssComparisonService $service): JsonResponse
+    public function inssCompare(Request $request, PayrollInssComparisonService $service, CloudinaryService $cloudinary): JsonResponse
     {
         $this->authorize('viewAny', PayrollPeriod::class);
 
@@ -1330,10 +1333,48 @@ class PayrollController extends BaseController
 
         try {
             $report = $service->compareWithPdf($request->file('file'), $periodId, $allowedDeptIds);
+            $saved = $service->persistComparison($report, $request->file('file'), $cloudinary, $request->user());
         } catch (\RuntimeException $e) {
             return $this->error($e->getMessage(), 422);
         }
 
-        return $this->success($report, 'Comparação com o PDF do INSS concluída.');
+        return $this->success($service->formatSavedComparison($saved), 'Comparação com o PDF do INSS concluída.');
+    }
+
+    public function inssComparisonPdf(Request $request, PayrollInssComparisonService $service): SymfonyResponse
+    {
+        $this->authorize('viewAny', PayrollPeriod::class);
+
+        $periodId = $request->filled('period_id') ? $request->integer('period_id') : null;
+        $month = $request->filled('month') ? $request->integer('month') : null;
+        $year = $request->filled('year') ? $request->integer('year') : null;
+
+        $saved = $service->findSavedComparison($periodId, $month, $year);
+        if (! $saved) {
+            return $this->error('Nenhuma comparação de INSS guardada para este período. Carregue primeiro o PDF do INSS.', 422);
+        }
+
+        $report = $service->formatSavedComparison($saved);
+        $tenant = $saved->tenant ?? current_tenant();
+
+        $pdf = PdfDocument::make(
+            view: 'pdf.inss-comparison',
+            data: [
+                'tenant' => $tenant,
+                'comparison' => $saved,
+                'report' => $report,
+                'operatorName' => $request->user()?->name ?: 'Sistema',
+            ],
+            paper: 'a4',
+            orientation: 'landscape',
+            lang: $request->input('lang'),
+        );
+
+        $filename = sprintf('comparacao-inss-%04d-%02d.pdf', $saved->year, $saved->month);
+        if ($request->input('disposition') === 'inline') {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
     }
 }

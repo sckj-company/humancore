@@ -23,7 +23,7 @@ class IdentityDocumentOcrService
 
     private const MAX_COMPLETION_TOKENS = 256;
 
-    private const OCR_PROMPT = 'Read every page of the identity document. Extract only clearly visible values; never infer or guess. Return only JSON with keys first_name, last_name, id_document_number, birth_date, id_document_expiry, gender, nationality. Use ISO dates YYYY-MM-DD, gender male or female, and null for missing or unreadable values. Split the full name into first_name and last_name.';
+    private const OCR_PROMPT = 'Extract visible fields from this Angolan BI (Bilhete de Identidade) or ID document. Never guess; use null if unreadable. Return compact JSON only with keys: first_name, last_name, id_document_number, birth_date, id_document_expiry, gender, nationality. Split Nome Completo into first_name (first name) and last_name (surnames). Format dates YYYY-MM-DD, gender as male or female, nationality in Portuguese (e.g. Angolana).';
 
     public function extract(UploadedFile $image): array
     {
@@ -234,6 +234,13 @@ class IdentityDocumentOcrService
             if (is_string($value) && trim($value) !== '') {
                 $fields[$field] = trim($value);
             }
+        }
+
+        if (isset($fields['id_document_number'])) {
+            $fields['id_document_number'] = strtoupper((string) preg_replace('/\s+/', '', $fields['id_document_number']));
+        }
+        if (isset($fields['nationality']) && in_array(mb_strtolower($fields['nationality']), ['angola', 'ago', 'angolan'], true)) {
+            $fields['nationality'] = 'Angolana';
         }
 
         if (! isset($fields['first_name']) && is_string($data['full_name'] ?? null)) {

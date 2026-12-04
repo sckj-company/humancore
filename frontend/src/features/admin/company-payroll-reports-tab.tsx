@@ -35,6 +35,7 @@ import { Label } from '@/components/ui/label'
 import type {
   CompanyDossierInspectResponse,
   CompanyDossierSection,
+  CompanyMonthlyApprovalStatus,
   CompanyMonthlyReportStatus,
   CompanyPayrollOverviewItem,
   CompanyPayrollOverviewResponse,
@@ -531,8 +532,16 @@ const MONTHLY_STATUS_SELECT_CLASSES: Record<CompanyMonthlyReportStatus, string> 
   cancelado: 'border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-medium',
 }
 
+const APPROVAL_STATUS_SELECT_CLASSES: Record<CompanyMonthlyApprovalStatus, string> = {
+  autorizado: 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium',
+  pendente: 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium',
+  nao: 'border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-medium',
+}
+
 interface MonthlyEntryDraft {
   status: CompanyMonthlyReportStatus
+  approval_status: CompanyMonthlyApprovalStatus
+  approval_status_manual: boolean
   observation: string
   situation: string
 }
@@ -764,6 +773,8 @@ export function CompanyPayrollReportsTab({
 
   const getServerMonthlyEntry = (c: CompanyPayrollOverviewItem): MonthlyEntryDraft => ({
     status: c.monthly_report?.status ?? 'andamento',
+    approval_status: c.monthly_report?.approval_status ?? 'nao',
+    approval_status_manual: Boolean(c.monthly_report?.approval_status_manual),
     observation: c.monthly_report?.observation ?? '',
     situation: c.monthly_report?.situation ?? '',
   })
@@ -777,6 +788,7 @@ export function CompanyPayrollReportsTab({
     const server = getServerMonthlyEntry(c)
     return (
       draft.status !== server.status ||
+      draft.approval_status !== server.approval_status ||
       draft.observation !== server.observation ||
       draft.situation !== server.situation
     )
@@ -789,13 +801,10 @@ export function CompanyPayrollReportsTab({
     for (const c of allCompanies) {
       const draft = periodDrafts[c.tenant_id]
       if (!draft) continue
-      const server: MonthlyEntryDraft = {
-        status: c.monthly_report?.status ?? 'andamento',
-        observation: c.monthly_report?.observation ?? '',
-        situation: c.monthly_report?.situation ?? '',
-      }
+      const server = getServerMonthlyEntry(c)
       if (
         draft.status !== server.status ||
+        draft.approval_status !== server.approval_status ||
         draft.observation !== server.observation ||
         draft.situation !== server.situation
       ) {
@@ -824,7 +833,7 @@ export function CompanyPayrollReportsTab({
     }
   }, [scopedCompanies, monthlyDrafts, periodKey])
 
-  const applySavedEntriesToCache = (savedList: Array<{ tenant_id: number; status: CompanyMonthlyReportStatus; observation: string; situation: string; updated_at?: string | null }>) => {
+  const applySavedEntriesToCache = (savedList: Array<{ tenant_id: number; status: CompanyMonthlyReportStatus; approval_status?: CompanyMonthlyApprovalStatus | null; approval_status_manual?: boolean; observation: string; situation: string; updated_at?: string | null }>) => {
     const byTenant = new Map(savedList.map((item) => [item.tenant_id, item]))
     qc.setQueryData<CompanyPayrollOverviewResponse>(
       ['superadmin', 'payroll-reports-overview', overviewParams],
@@ -839,6 +848,9 @@ export function CompanyPayrollReportsTab({
                   ...c,
                   monthly_report: {
                     status: saved.status,
+                    approval_status: saved.approval_status ?? c.monthly_report?.approval_status ?? 'nao',
+                    computed_approval_status: c.monthly_report?.computed_approval_status,
+                    approval_status_manual: saved.approval_status_manual ?? c.monthly_report?.approval_status_manual ?? false,
                     observation: saved.observation ?? '',
                     situation: saved.situation ?? '',
                     updated_at: saved.updated_at ?? null,
@@ -866,7 +878,7 @@ export function CompanyPayrollReportsTab({
     if (entries.length === 0) return true
     setSavingMonthly(true)
     try {
-      const saved = await api.put<Array<{ tenant_id: number; status: CompanyMonthlyReportStatus; observation: string; situation: string; updated_at?: string | null }>>(
+      const saved = await api.put<Array<{ tenant_id: number; status: CompanyMonthlyReportStatus; approval_status?: CompanyMonthlyApprovalStatus | null; approval_status_manual?: boolean; observation: string; situation: string; updated_at?: string | null }>>(
         'superadmin/payroll-reports/monthly-companies',
         { year: effectiveYear, month: effectiveMonth, entries },
       )
@@ -1508,6 +1520,8 @@ export function CompanyPayrollReportsTab({
                         <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
                         <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })}</th>
                         <th className="w-40 px-3 py-2.5 font-medium">{t('companyReports.colState', { defaultValue: 'Estado' })}</th>
+                        <th className="w-40 px-3 py-2.5 font-medium">{t('companyReports.colApprovalStatus', { defaultValue: 'Situação de aprovação' })}</th>
+                        <th className="min-w-[190px] px-3 py-2.5 font-medium">{t('companyReports.colInssTotals', { defaultValue: 'INSS (Sistema vs PDF)' })}</th>
                         <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colObservation', { defaultValue: 'Observação' })}</th>
                         <th className="min-w-[200px] px-3 py-2.5 font-medium">{t('companyReports.colSituation', { defaultValue: 'Situação' })}</th>
                       </>
@@ -1632,6 +1646,65 @@ export function CompanyPayrollReportsTab({
                                   {t('companyReports.monthlyStates.ok', { defaultValue: 'Ok' })}
                                 </option>
                               </select>
+                            </td>
+                            <td className="px-3 py-2.5 align-top">
+                              <select
+                                aria-label={`${t('companyReports.colApprovalStatus', { defaultValue: 'Situação de aprovação' })} — ${c.name}`}
+                                className={`h-8 w-full rounded-md border px-2 text-xs ${APPROVAL_STATUS_SELECT_CLASSES[monthlyEntry.approval_status]}`}
+                                value={monthlyEntry.approval_status}
+                                onChange={(e) => {
+                                  const nextApproval = e.target.value as CompanyMonthlyApprovalStatus
+                                  const updated = updateMonthlyDraft(c, {
+                                    approval_status: nextApproval,
+                                    approval_status_manual: true,
+                                  })
+                                  void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...updated }])
+                                }}
+                              >
+                                <option value="pendente">
+                                  {t('companyReports.approvalStates.pendente', { defaultValue: 'Pendente' })}
+                                </option>
+                                <option value="autorizado">
+                                  {t('companyReports.approvalStates.autorizado', { defaultValue: 'Autorizado' })}
+                                </option>
+                                <option value="nao">
+                                  {t('companyReports.approvalStates.nao', { defaultValue: 'Não' })}
+                                </option>
+                              </select>
+                            </td>
+                            <td className="px-3 py-2.5 align-top">
+                              <div className="space-y-1 text-[11px]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-muted-foreground">Sistema:</span>
+                                  <span className="font-mono font-medium">{numFmt.format(c.total_inss)}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-muted-foreground">PDF INSS:</span>
+                                  <span className="font-mono font-medium">
+                                    {c.inss_comparison ? numFmt.format(c.inss_comparison.pdf_total_inss) : '—'}
+                                  </span>
+                                </div>
+                                <div>
+                                  {c.inss_comparison ? (
+                                    <Badge
+                                      variant="outline"
+                                      className={
+                                        c.inss_comparison.is_equal
+                                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px]'
+                                          : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px]'
+                                      }
+                                    >
+                                      {c.inss_comparison.is_equal
+                                        ? t('companyReports.inssEqual', { defaultValue: 'Igual' })
+                                        : t('companyReports.inssDifferent', { defaultValue: 'Diferente' })}
+                                    </Badge>
+                                  ) : (
+                                    <span className="text-[10px] text-muted-foreground">
+                                      {t('companyReports.inssNoPdf', { defaultValue: 'Sem PDF INSS' })}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             </td>
                             <td className="px-3 py-2.5 align-top">
                               <textarea

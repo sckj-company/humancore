@@ -22,11 +22,23 @@ class CompanyMonthlyReport extends Model
         self::STATUS_OK,
     ];
 
+    public const APPROVAL_PENDING = 'pendente';
+    public const APPROVAL_AUTHORIZED = 'autorizado';
+    public const APPROVAL_NO = 'nao';
+
+    public const APPROVAL_STATUSES = [
+        self::APPROVAL_PENDING,
+        self::APPROVAL_AUTHORIZED,
+        self::APPROVAL_NO,
+    ];
+
     protected $fillable = [
         'tenant_id',
         'year',
         'month',
         'status',
+        'approval_status',
+        'approval_status_manual',
         'observation',
         'situation',
         'updated_by',
@@ -38,6 +50,7 @@ class CompanyMonthlyReport extends Model
             'tenant_id' => 'integer',
             'year' => 'integer',
             'month' => 'integer',
+            'approval_status_manual' => 'boolean',
         ];
     }
 

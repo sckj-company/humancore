@@ -3163,6 +3163,8 @@
       "latenessHourlyDescription": "Valor aplicado por hora de atraso registada.",
       "latenessThresholdAmount": "Desconto por limite de atraso",
       "latenessThresholdAmountDescription": "Valor fixo descontado sempre que os minutos de atraso acumulados atingirem o limite configurado.",
+      "latenessToleranceMinutes": "Tolerância cumulativa de atraso (minutos)",
+      "latenessToleranceMinutesDescription": "Total cumulativo de minutos de tolerância (predefinido: 0 = desativado; ex.: 15) antes de aplicar o desconto e reiniciar a tolerância. Usado quando o Limite por desconto (minutos) está em 0.",
       "freeLateness": "Atrasos livres por semana",
       "freeLatenessDescription": "Número de atrasos permitidos sem desconto em cada semana.",
       "weeklyAccumulation": "Limite por desconto (minutos)",

@@ -3163,6 +3163,8 @@
       "latenessHourlyDescription": "Amount applied for each recorded hour of lateness.",
       "latenessThresholdAmount": "Deduction per lateness threshold",
       "latenessThresholdAmountDescription": "Fixed amount deducted each time accumulated late minutes reach the configured threshold.",
+      "latenessToleranceMinutes": "Cumulative lateness tolerance (minutes)",
+      "latenessToleranceMinutesDescription": "Cumulative tolerance minutes (default: 0 = disabled; e.g. 15) before applying the configured deduction and resetting the tolerance. Used when Minutes per lateness threshold is 0.",
       "freeLateness": "Free late arrivals per week",
       "freeLatenessDescription": "Number of late arrivals allowed each week without a deduction.",
       "weeklyAccumulation": "Minutes per lateness threshold",

@@ -37,6 +37,7 @@ class LatenessRule extends AbstractPayrollRule
     {
         $freeOccurrencesPerWeek = (int) $context->setting('payroll.discounts.lateness_free_occurrences_per_week', 0);
         $weeklyAccumulationMinutes = (int) $context->setting('payroll.discounts.lateness_weekly_accumulation_minutes', 0);
+        $cumulativeToleranceMinutes = (int) $context->setting('payroll.discounts.lateness_tolerance_minutes', 0);
         $amountPerThreshold = (float) $context->setting('payroll.discounts.lateness_accumulation_amount', 0);
 
         if (isset($context->manualAdjustments['late_minutes']) && $context->manualAdjustments['late_minutes'] !== null) {
@@ -147,6 +148,35 @@ class LatenessRule extends AbstractPayrollRule
                 }
 
                 $accumulatedMinutes = $totalAccumulatedMinutes % $weeklyAccumulationMinutes;
+            } elseif ($amountPerThreshold > 0 && $cumulativeToleranceMinutes > 0) {
+                $totalAccumulatedMinutes = $accumulatedMinutes + (int) $minutes;
+
+                if ($totalAccumulatedMinutes > $cumulativeToleranceMinutes) {
+                    $amount = round($amountPerThreshold, 2);
+                    $eventSequences[$date] = ($eventSequences[$date] ?? 0) + 1;
+                    $events[] = $this->event(
+                        'discount',
+                        $date,
+                        $weekStart,
+                        $totalAccumulatedMinutes,
+                        $amount,
+                        [
+                            'tolerance_minutes' => $cumulativeToleranceMinutes,
+                            'exceeded_minutes' => $totalAccumulatedMinutes - $cumulativeToleranceMinutes,
+                            'tolerance_reset' => true,
+                            'sequence' => $eventSequences[$date],
+                        ],
+                    );
+
+                    if ($date >= $periodStart->toDateString() && $date <= $periodEnd->toDateString()) {
+                        $discount += $amount;
+                    }
+
+                    // Reset cumulative tolerance back to 15 minutes (0 accumulated) for upcoming days
+                    $accumulatedMinutes = 0;
+                } else {
+                    $accumulatedMinutes = $totalAccumulatedMinutes;
+                }
             } else {
                 $hourlyRate = (float) $context->setting('payroll.discounts.lateness_hourly_amount', 0);
                 $amount = round(((int) $minutes / 60) * $hourlyRate, 2);

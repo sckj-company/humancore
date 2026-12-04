@@ -39,6 +39,11 @@ class AttendanceRecord extends Model
         'ip_address',
         'device_info',
         'notes',
+        'late_document_path',
+        'late_document_public_id',
+        'late_document_name',
+        'late_document_uploaded_at',
+        'late_document_uploaded_by',
     ];
 
     protected function casts(): array
@@ -51,6 +56,7 @@ class AttendanceRecord extends Model
             'clock_out' => 'datetime',
             'break_start' => 'datetime',
             'break_end' => 'datetime',
+            'late_document_uploaded_at' => 'datetime',
         ];
     }
 

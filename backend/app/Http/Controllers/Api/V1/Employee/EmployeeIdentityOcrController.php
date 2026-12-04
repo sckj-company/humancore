@@ -19,7 +19,7 @@ class EmployeeIdentityOcrController extends BaseController
         $this->authorize('create', Employee::class);
 
         $validated = $request->validate([
-            'image' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'image' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:12288'],
         ]);
 
         if (blank(config('services.groq.key'))) {

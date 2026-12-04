@@ -142,7 +142,8 @@ class PayrollEngineService
                     return max(0, (float) $val);
                 })(),
                 'absence' => max(0, (float) $context->setting('payroll.discounts.absence_daily_amount', 0)),
-                'lateness' => (int) $context->setting('payroll.discounts.lateness_weekly_accumulation_minutes', 0) === 0
+                'lateness' => ((int) $context->setting('payroll.discounts.lateness_weekly_accumulation_minutes', 0) === 0
+                    && (float) $context->setting('payroll.discounts.lateness_accumulation_amount', 0) <= 0)
                     ? (function () use ($context, $effectiveBaseSalary): ?float {
                         $configured = max(0, (float) $context->setting('payroll.discounts.lateness_hourly_amount', 0));
                         if ($configured > 0) {
