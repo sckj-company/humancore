@@ -109,6 +109,9 @@ interface InssTotalsDifference {
 interface InssComparisonReport {
   id?: number
   aligned: boolean
+  persisted?: boolean
+  month_mismatch?: boolean
+  month_mismatch_warning?: string | null
   period: InssPeriodOption
   pdf_url?: string | null
   pdf_filename?: string | null
@@ -230,12 +233,25 @@ export function PayrollInssTab() {
       if (data?.period?.id) {
         formData.append('period_id', String(data.period.id))
       }
+      if (selectedMonth !== null) {
+        formData.append('month', String(Number(selectedMonth)))
+      }
+      if (parsedYear !== null) {
+        formData.append('year', String(parsedYear))
+      }
       return api.upload<InssComparisonReport>('payroll/inss-compare', formData)
     },
     onSuccess: (report) => {
       setComparison(report)
       setUploadedFileName(report.pdf_filename ?? uploadedFileName)
       setOnlyIssues(!report.aligned)
+      if (report.month_mismatch) {
+        toast.warning(
+          report.month_mismatch_warning
+            ?? 'O mês do PDF do INSS é diferente do mês selecionado. A comparação não foi guardada.',
+        )
+        return
+      }
       void refetch()
       if (report.aligned) {
         toast.success(t('payroll.inssTab.alignedToast', { defaultValue: 'Folha do INSS 100% alinhada com o sistema!' }))
@@ -417,19 +433,21 @@ export function PayrollInssTab() {
 
             {comparison && (
               <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void handleDownloadComparisonPdf()}
-                  disabled={downloadingPdf}
-                >
-                  {downloadingPdf ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <Printer className="mr-2 h-4 w-4" />
-                  )}
-                  {t('payroll.inssTab.printComparisonPdf', { defaultValue: 'Imprimir PDF Comparação' })}
-                </Button>
+                {!comparison.month_mismatch && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleDownloadComparisonPdf()}
+                    disabled={downloadingPdf}
+                  >
+                    {downloadingPdf ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Printer className="mr-2 h-4 w-4" />
+                    )}
+                    {t('payroll.inssTab.printComparisonPdf', { defaultValue: 'Imprimir PDF Comparação' })}
+                  </Button>
+                )}
                 {comparison.pdf_url && (
                   <Button type="button" variant="outline" asChild>
                     <a href={comparison.pdf_url} target="_blank" rel="noopener noreferrer">
@@ -485,6 +503,18 @@ export function PayrollInssTab() {
 
       {/* Comparison Result Banner & Table */}
       {comparison && (
+        <>
+        {comparison.month_mismatch && comparison.month_mismatch_warning && (
+          <Card className="border-amber-500/50 bg-amber-500/10">
+            <CardContent className="flex items-start gap-3 py-4 text-sm text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div>
+                <p className="font-semibold">Mês do PDF diferente do mês selecionado</p>
+                <p className="mt-0.5 text-xs">{comparison.month_mismatch_warning}</p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
         <Card className={comparison.aligned ? 'border-emerald-500/40' : 'border-red-500/40'}>
           <CardHeader className="pb-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -657,6 +687,7 @@ export function PayrollInssTab() {
             </div>
           </CardContent>
         </Card>
+        </>
       )}
 
       {/* System INSS Table */}

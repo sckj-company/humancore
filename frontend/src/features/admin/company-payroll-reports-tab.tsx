@@ -1520,8 +1520,6 @@ export function CompanyPayrollReportsTab({
                         <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
                         <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })}</th>
                         <th className="w-40 px-3 py-2.5 font-medium">{t('companyReports.colState', { defaultValue: 'Estado' })}</th>
-                        <th className="w-40 px-3 py-2.5 font-medium">{t('companyReports.colApprovalStatus', { defaultValue: 'Situação de aprovação' })}</th>
-                        <th className="min-w-[190px] px-3 py-2.5 font-medium">{t('companyReports.colInssTotals', { defaultValue: 'INSS (Sistema vs PDF)' })}</th>
                         <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colObservation', { defaultValue: 'Observação' })}</th>
                         <th className="min-w-[200px] px-3 py-2.5 font-medium">{t('companyReports.colSituation', { defaultValue: 'Situação' })}</th>
                       </>
@@ -1535,6 +1533,8 @@ export function CompanyPayrollReportsTab({
                         <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.payslips', { defaultValue: 'Recibos' })}</th>
                         <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.sheet', { defaultValue: 'Folha' })}</th>
                         <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.summary', { defaultValue: 'Resumo' })}</th>
+                        <th className="w-36 px-3 py-2.5 font-medium">{t('companyReports.colApprovalStatus', { defaultValue: 'Situação de Aprovação' })}</th>
+                        <th className="min-w-[175px] px-3 py-2.5 font-medium">{t('companyReports.colInssTotals', { defaultValue: 'INSS (Sistema vs PDF)' })}</th>
                         <th className="px-3 py-2.5 text-right font-medium">{t('payroll.periodsPage.netTotal', { defaultValue: 'Líquido' })}</th>
                         <th className="px-3 py-2.5 text-right font-medium">{t('common.actions', { defaultValue: 'Ações' })}</th>
                       </>
@@ -1545,7 +1545,7 @@ export function CompanyPayrollReportsTab({
                   {visibleCompanies.map((c: CompanyPayrollOverviewItem, idx: number) => {
                     const isSelected = selectedIdSet.has(c.tenant_id)
                     const companyStatus = getCompanyStatus(c)
-                    const monthlyEntry = isMonthlyMode ? getMonthlyEntry(c) : null
+                    const monthlyEntry = getMonthlyEntry(c)
                     const companyCell = (
                       <td className="px-3 py-2.5 align-top">
                         <div className="flex items-center gap-2">
@@ -1648,65 +1648,6 @@ export function CompanyPayrollReportsTab({
                               </select>
                             </td>
                             <td className="px-3 py-2.5 align-top">
-                              <select
-                                aria-label={`${t('companyReports.colApprovalStatus', { defaultValue: 'Situação de aprovação' })} — ${c.name}`}
-                                className={`h-8 w-full rounded-md border px-2 text-xs ${APPROVAL_STATUS_SELECT_CLASSES[monthlyEntry.approval_status]}`}
-                                value={monthlyEntry.approval_status}
-                                onChange={(e) => {
-                                  const nextApproval = e.target.value as CompanyMonthlyApprovalStatus
-                                  const updated = updateMonthlyDraft(c, {
-                                    approval_status: nextApproval,
-                                    approval_status_manual: true,
-                                  })
-                                  void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...updated }])
-                                }}
-                              >
-                                <option value="pendente">
-                                  {t('companyReports.approvalStates.pendente', { defaultValue: 'Pendente' })}
-                                </option>
-                                <option value="autorizado">
-                                  {t('companyReports.approvalStates.autorizado', { defaultValue: 'Autorizado' })}
-                                </option>
-                                <option value="nao">
-                                  {t('companyReports.approvalStates.nao', { defaultValue: 'Não' })}
-                                </option>
-                              </select>
-                            </td>
-                            <td className="px-3 py-2.5 align-top">
-                              <div className="space-y-1 text-[11px]">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-muted-foreground">Sistema:</span>
-                                  <span className="font-mono font-medium">{numFmt.format(c.total_inss)}</span>
-                                </div>
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-muted-foreground">PDF INSS:</span>
-                                  <span className="font-mono font-medium">
-                                    {c.inss_comparison ? numFmt.format(c.inss_comparison.pdf_total_inss) : '—'}
-                                  </span>
-                                </div>
-                                <div>
-                                  {c.inss_comparison ? (
-                                    <Badge
-                                      variant="outline"
-                                      className={
-                                        c.inss_comparison.is_equal
-                                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px]'
-                                          : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px]'
-                                      }
-                                    >
-                                      {c.inss_comparison.is_equal
-                                        ? t('companyReports.inssEqual', { defaultValue: 'Igual' })
-                                        : t('companyReports.inssDifferent', { defaultValue: 'Diferente' })}
-                                    </Badge>
-                                  ) : (
-                                    <span className="text-[10px] text-muted-foreground">
-                                      {t('companyReports.inssNoPdf', { defaultValue: 'Sem PDF INSS' })}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="px-3 py-2.5 align-top">
                               <textarea
                                 rows={2}
                                 aria-label={`${t('companyReports.colObservation', { defaultValue: 'Observação' })} — ${c.name}`}
@@ -1798,6 +1739,65 @@ export function CompanyPayrollReportsTab({
                                 </td>
                               </>
                             )}
+                            <td className="px-3 py-2.5 align-top">
+                              <select
+                                aria-label={`${t('companyReports.colApprovalStatus', { defaultValue: 'Situação de Aprovação' })} — ${c.name}`}
+                                className={`h-8 w-full min-w-[125px] rounded-md border px-2 text-xs ${APPROVAL_STATUS_SELECT_CLASSES[monthlyEntry.approval_status]}`}
+                                value={monthlyEntry.approval_status}
+                                onChange={(e) => {
+                                  const nextApproval = e.target.value as CompanyMonthlyApprovalStatus
+                                  const updated = updateMonthlyDraft(c, {
+                                    approval_status: nextApproval,
+                                    approval_status_manual: true,
+                                  })
+                                  void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...updated }])
+                                }}
+                              >
+                                <option value="pendente">
+                                  {t('companyReports.approvalStates.pendente', { defaultValue: 'Pendente' })}
+                                </option>
+                                <option value="autorizado">
+                                  {t('companyReports.approvalStates.autorizado', { defaultValue: 'Autorizado' })}
+                                </option>
+                                <option value="nao">
+                                  {t('companyReports.approvalStates.nao', { defaultValue: 'Não' })}
+                                </option>
+                              </select>
+                            </td>
+                            <td className="px-3 py-2.5 align-top">
+                              <div className="space-y-0.5 text-[11px]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-muted-foreground">Sistema:</span>
+                                  <span className="font-mono font-medium">{numFmt.format(c.total_inss)}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-muted-foreground">PDF INSS:</span>
+                                  <span className="font-mono font-medium">
+                                    {c.inss_comparison ? numFmt.format(c.inss_comparison.pdf_total_inss) : '—'}
+                                  </span>
+                                </div>
+                                <div>
+                                  {c.inss_comparison ? (
+                                    <Badge
+                                      variant="outline"
+                                      className={
+                                        c.inss_comparison.is_equal
+                                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px]'
+                                          : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px]'
+                                      }
+                                    >
+                                      {c.inss_comparison.is_equal
+                                        ? t('companyReports.inssEqual', { defaultValue: 'Igual' })
+                                        : t('companyReports.inssDifferent', { defaultValue: 'Diferente' })}
+                                    </Badge>
+                                  ) : (
+                                    <span className="text-[10px] text-muted-foreground">
+                                      {t('companyReports.inssNoPdf', { defaultValue: 'Sem PDF INSS' })}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
                             <td className="px-3 py-2.5 text-right font-mono font-medium">
                               {numFmt.format(c.total_net)} {c.currency}
                             </td>

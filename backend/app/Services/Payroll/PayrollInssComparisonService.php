@@ -235,6 +235,104 @@ class PayrollInssComparisonService
     }
 
     /**
+     * Verifica se o mês/ano extraído do PDF do INSS difere do período selecionado.
+     *
+     * @param  array<string, mixed>  $report
+     * @return array<string, mixed>
+     */
+    public function evaluateMonthMismatch(array $report, ?int $selectedMonth = null, ?int $selectedYear = null): array
+    {
+        $targetMonth = $selectedMonth;
+        $targetYear = $selectedYear;
+
+        if (($targetMonth === null || $targetYear === null) && ! empty($report['period']['period_start'])) {
+            $parts = explode('-', (string) $report['period']['period_start']);
+            if (count($parts) >= 2) {
+                $targetYear ??= (int) $parts[0];
+                $targetMonth ??= (int) $parts[1];
+            }
+        }
+
+        $pdfLabel = $report['pdf_meta']['month_label'] ?? null;
+        $parsed = $this->parseMonthYearFromLabel(is_string($pdfLabel) ? $pdfLabel : null);
+
+        $mismatch = false;
+        if ($parsed !== null && $targetMonth !== null) {
+            if ($parsed['month'] !== $targetMonth) {
+                $mismatch = true;
+            } elseif ($parsed['year'] !== null && $targetYear !== null && $parsed['year'] !== $targetYear) {
+                $mismatch = true;
+            }
+        }
+
+        $warning = null;
+        if ($mismatch) {
+            $targetFormatted = $targetMonth !== null && $targetYear !== null
+                ? sprintf('%02d/%04d', $targetMonth, $targetYear)
+                : (string) ($report['period']['name'] ?? 'selecionado');
+            $warning = "O PDF do INSS refere-se a \"{$pdfLabel}\", que é diferente do mês selecionado ({$targetFormatted}). A comparação é exibida apenas para consulta e não foi guardada nem enviada para o Cloudinary.";
+        }
+
+        $report['month_mismatch'] = $mismatch;
+        $report['month_mismatch_warning'] = $warning;
+
+        return $report;
+    }
+
+    /**
+     * @return array{month: int, year: ?int}|null
+     */
+    public function parseMonthYearFromLabel(?string $label): ?array
+    {
+        if (! is_string($label) || trim($label) === '') {
+            return null;
+        }
+
+        $normalized = mb_strtolower(trim($label));
+        $normalized = strtr($normalized, [
+            'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a',
+            'é' => 'e', 'ê' => 'e',
+            'í' => 'i',
+            'ó' => 'o', 'ô' => 'o', 'õ' => 'o',
+            'ú' => 'u',
+            'ç' => 'c',
+        ]);
+
+        $months = [
+            'janeiro' => 1, 'fevereiro' => 2, 'marco' => 3, 'abril' => 4,
+            'maio' => 5, 'junho' => 6, 'julho' => 7, 'agosto' => 8,
+            'setembro' => 9, 'outubro' => 10, 'novembro' => 11, 'dezembro' => 12,
+        ];
+
+        $year = null;
+        if (preg_match('/\b(20\d{2})\b/', $normalized, $ym)) {
+            $year = (int) $ym[1];
+        }
+
+        foreach ($months as $name => $num) {
+            if (str_contains($normalized, $name)) {
+                return ['month' => $num, 'year' => $year];
+            }
+        }
+
+        if (preg_match('/\b(\d{1,2})[\/\-](20\d{2})\b/', $normalized, $m)) {
+            $month = (int) $m[1];
+            if ($month >= 1 && $month <= 12) {
+                return ['month' => $month, 'year' => (int) $m[2]];
+            }
+        }
+
+        if (preg_match('/\b(20\d{2})[\/\-](\d{1,2})\b/', $normalized, $m)) {
+            $month = (int) $m[2];
+            if ($month >= 1 && $month <= 12) {
+                return ['month' => $month, 'year' => (int) $m[1]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @param  array<int, int>|null  $allowedDeptIds
      * @return array<string, mixed>
      */

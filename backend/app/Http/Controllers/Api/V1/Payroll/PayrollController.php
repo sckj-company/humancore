@@ -1326,19 +1326,39 @@ class PayrollController extends BaseController
         $validated = $request->validate([
             'file' => ['required', 'file', 'mimes:pdf', 'max:10240'],
             'period_id' => ['nullable', 'integer'],
+            'month' => ['nullable', 'integer', 'min:1', 'max:12'],
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
         ]);
 
         $periodId = isset($validated['period_id']) ? (int) $validated['period_id'] : null;
+        $selectedMonth = isset($validated['month']) ? (int) $validated['month'] : null;
+        $selectedYear = isset($validated['year']) ? (int) $validated['year'] : null;
         $allowedDeptIds = $request->user()?->allowedDepartmentIds();
 
         try {
             $report = $service->compareWithPdf($request->file('file'), $periodId, $allowedDeptIds);
+            $report = $service->evaluateMonthMismatch($report, $selectedMonth, $selectedYear);
+
+            if (! empty($report['month_mismatch'])) {
+                return $this->success(
+                    array_merge($report, ['persisted' => false]),
+                    (string) ($report['month_mismatch_warning'] ?? 'O mês do PDF do INSS não corresponde ao mês selecionado.'),
+                );
+            }
+
             $saved = $service->persistComparison($report, $request->file('file'), $cloudinary, $request->user());
         } catch (\RuntimeException $e) {
             return $this->error($e->getMessage(), 422);
         }
 
-        return $this->success($service->formatSavedComparison($saved), 'Comparação com o PDF do INSS concluída.');
+        return $this->success(
+            array_merge($service->formatSavedComparison($saved), [
+                'persisted' => true,
+                'month_mismatch' => false,
+                'month_mismatch_warning' => null,
+            ]),
+            'Comparação com o PDF do INSS concluída.',
+        );
     }
 
     public function inssComparisonPdf(Request $request, PayrollInssComparisonService $service): SymfonyResponse

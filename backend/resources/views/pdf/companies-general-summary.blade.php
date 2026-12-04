@@ -134,11 +134,18 @@
                 <th class="center" style="width: 10%;">{!! $bi('INSS Pago', '社保已缴') !!}</th>
                 <th class="center" style="width: 11%;">{!! $bi('PDF Recibos', '工资单') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('Folha Sal.', '工资表') !!}</th>
-                <th class="center" style="width: 12%;">{!! $bi('Sit. Resumo', '汇总状态') !!}</th>
-                <th class="center" style="width: 7%;">{!! $bi('Docs', '文件') !!}</th>
+                <th class="center" style="width: 11%;">{!! $bi('Sit. Resumo', '汇总状态') !!}</th>
+                <th class="center" style="width: 11%;">{!! $bi('Situação de Aprovação', '审批状态') !!}</th>
+                <th class="center" style="width: 6%;">{!! $bi('Docs', '文件') !!}</th>
             </tr>
             @foreach($companies as $idx => $c)
                 @php($comp = $c['compliance'])
+                @php($apStatus = $c['monthly_report']['approval_status'] ?? 'nao')
+                @php([$apLabel, $apClass] = match ($apStatus) {
+                    'autorizado' => ['AUTORIZADO', 'b-ok'],
+                    'pendente' => ['PENDENTE', 'b-na'],
+                    default => ['NÃO', 'b-no'],
+                })
                 <tr>
                     <td class="center">{{ $idx + 1 }}</td>
                     <td>
@@ -146,7 +153,9 @@
                         @if($c['tax_id'])<div style="font-size:6.3px;color:#64748b;">NIF: {{ $c['tax_id'] }}</div>@endif
                     </td>
                     @if(! $c['has_approved_payroll'])
-                        <td class="center" colspan="7"><span class="badge b-na">{!! $bi('Sem folha aprovada no período', '所选期间无已批工资表') !!}</span></td>
+                        <td class="center" colspan="6"><span class="badge b-na">{!! $bi('Sem folha aprovada no período', '所选期间无已批工资表') !!}</span></td>
+                        <td class="center"><span class="badge {{ $apClass }}">{{ $apLabel }}</span></td>
+                        <td class="center">{{ $c['documents_count'] }}</td>
                     @else
                         <td class="center">
                             @if(! empty($comp['inss_guide_not_needed']))
@@ -184,6 +193,7 @@
                             @endif
                         </td>
                         <td class="center"><span class="badge {{ $comp['is_summary_complete'] ? 'b-ok' : 'b-no' }}">{{ $comp['is_summary_complete'] ? 'CONCLUÍDO' : 'PENDENTE' }}</span></td>
+                        <td class="center"><span class="badge {{ $apClass }}">{{ $apLabel }}</span></td>
                         <td class="center">{{ $c['documents_count'] }}</td>
                     @endif
                 </tr>
@@ -201,12 +211,22 @@
                 <th class="num" style="width: 10.5%;">{!! $bi('Salário Bruto', '应发工资') !!}</th>
                 <th class="num" style="width: 9%;">{!! $bi('INSS Trab.', '员工社保') !!}</th>
                 <th class="num" style="width: 9%;">{!! $bi('INSS Emp.', '企业社保') !!}</th>
-                <th class="num" style="width: 10%;">{!! $bi('Total INSS', '社保合计') !!}</th>
-                <th class="num" style="width: 9.5%;">{!! $bi('IRT Retido', '个税') !!}</th>
-                <th class="num" style="width: 10%;">{!! $bi('Salário Líquido', '实发工资') !!}</th>
-                <th class="num" style="width: 10%;">{!! $bi('Custo Emp.', '用工总成本') !!}</th>
+                <th class="num" style="width: 9%;">{!! $bi('INSS Sist.', '系统社保') !!}</th>
+                <th class="num" style="width: 9%;">{!! $bi('INSS PDF', 'PDF社保') !!}</th>
+                <th class="center" style="width: 7%;">{!! $bi('INSS Comp.', '社保对比') !!}</th>
+                <th class="num" style="width: 8.5%;">{!! $bi('IRT Retido', '个税') !!}</th>
+                <th class="num" style="width: 9%;">{!! $bi('Salário Líquido', '实发工资') !!}</th>
+                <th class="num" style="width: 9%;">{!! $bi('Custo Emp.', '用工总成本') !!}</th>
             </tr>
+            @php($totalPdfInss = 0.0)
+            @php($hasAnyPdfInss = false)
             @foreach($companies as $idx => $c)
+                @php($inssComp = $c['inss_comparison'] ?? null)
+                @php($pdfInssVal = $inssComp !== null ? (float) $inssComp['pdf_total_inss'] : null)
+                @if($pdfInssVal !== null)
+                    @php($totalPdfInss += $pdfInssVal)
+                    @php($hasAnyPdfInss = true)
+                @endif
                 <tr>
                     <td class="center">{{ $idx + 1 }}</td>
                     <td><strong>{{ $c['name'] }}</strong> <span style="color:#64748b;">({{ $c['currency'] }})</span></td>
@@ -215,6 +235,16 @@
                     <td class="num">{{ $fmt($c['total_inss_employee']) }}</td>
                     <td class="num">{{ $fmt($c['total_inss_employer']) }}</td>
                     <td class="num">{{ $fmt($c['total_inss']) }}</td>
+                    <td class="num">{{ $pdfInssVal !== null ? $fmt($pdfInssVal) : '—' }}</td>
+                    <td class="center">
+                        @if($inssComp === null)
+                            <span class="badge b-na">—</span>
+                        @elseif($inssComp['is_equal'])
+                            <span class="badge b-ok">{!! $bi('Igual', '一致') !!}</span>
+                        @else
+                            <span class="badge b-no">{!! $bi('Diferente', '差异') !!}</span>
+                        @endif
+                    </td>
                     <td class="num">{{ $fmt($c['total_irt']) }}</td>
                     <td class="num"><strong>{{ $fmt($c['total_net']) }}</strong></td>
                     <td class="num">{{ $fmt($c['total_employer_cost']) }}</td>
@@ -227,6 +257,15 @@
                 <td class="num">{{ $fmt($totals['total_inss_employee']) }}</td>
                 <td class="num">{{ $fmt($totals['total_inss_employer']) }}</td>
                 <td class="num">{{ $fmt($totals['total_inss']) }}</td>
+                <td class="num">{{ $hasAnyPdfInss ? $fmt($totalPdfInss) : '—' }}</td>
+                <td class="center">
+                    @if($hasAnyPdfInss)
+                        @php($allEq = abs((float) $totals['total_inss'] - $totalPdfInss) < 0.01)
+                        <span class="badge {{ $allEq ? 'b-ok' : 'b-no' }}">{{ $allEq ? 'Igual' : 'Diferente' }}</span>
+                    @else
+                        —
+                    @endif
+                </td>
                 <td class="num">{{ $fmt($totals['total_irt']) }}</td>
                 <td class="num">{{ $fmt($totals['total_net']) }}</td>
                 <td class="num">{{ $fmt($totals['total_employer_cost']) }}</td>

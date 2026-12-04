@@ -445,4 +445,94 @@ class InssMonthlyAndLateDocTest extends TestCase
         $record = app(\App\Services\Payroll\PayrollEngineService::class)->calculateForEmployee($period, $employee);
         $this->assertSame(-1500.0, (float) $record->items()->where('code', 'lateness')->value('amount'));
     }
+
+    public function test_inss_comparison_does_not_persist_or_upload_when_month_differs(): void
+    {
+        [$tenant, $user] = $this->createSuperAdminWithTenant();
+
+        $employee = Employee::create([
+            'tenant_id' => $tenant->id,
+            'employee_code' => 'EMP-005',
+            'first_name' => 'Pedro',
+            'last_name' => 'Alves',
+            'social_security_id' => '987654321',
+            'status' => 'active',
+        ]);
+
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Folha Dezembro 2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'status' => 'approved',
+        ]);
+
+        $mockCloudinary = $this->createMock(CloudinaryService::class);
+        $mockCloudinary->expects($this->never())->method('upload');
+        $this->app->instance(CloudinaryService::class, $mockCloudinary);
+
+        $mockService = $this->getMockBuilder(PayrollInssComparisonService::class)
+            ->onlyMethods(['compareWithPdf'])
+            ->getMock();
+        $mockService->expects($this->once())
+            ->method('compareWithPdf')
+            ->willReturn([
+                'aligned' => false,
+                'period' => [
+                    'id' => $period->id,
+                    'name' => $period->name,
+                    'period_type' => 'monthly',
+                    'period_start' => '2026-12-01',
+                    'period_end' => '2026-12-31',
+                    'status' => 'approved',
+                ],
+                'summary' => [
+                    'matched_aligned' => 0,
+                    'matched_with_differences' => 0,
+                    'only_in_pdf' => 1,
+                    'only_in_system' => 0,
+                    'total_issues' => 1,
+                ],
+                'pdf_meta' => [
+                    'month_label' => 'NOVEMBRO DE 2026',
+                    'total_rows' => 1,
+                    'totals' => [
+                        'total_base_salary' => 100000,
+                        'total_additional_remunerations' => 0,
+                        'total_inss_base' => 100000,
+                        'total_employee_inss' => 3000,
+                        'total_employer_inss' => 8000,
+                        'total_inss' => 11000,
+                    ],
+                ],
+                'system_totals' => [
+                    'total_base_salary' => 0,
+                    'total_additional_remunerations' => 0,
+                    'total_inss_base' => 0,
+                    'total_employee_inss' => 0,
+                    'total_employer_inss' => 0,
+                    'total_inss' => 0,
+                ],
+                'totals_differences' => [],
+                'rows' => [],
+            ]);
+        $this->app->instance(PayrollInssComparisonService::class, $mockService);
+
+        $pdfFile = UploadedFile::fake()->create('inss-novembro.pdf', 100, 'application/pdf');
+
+        $res = $this->actingAs($user)
+            ->post('/api/v1/payroll/inss-compare', [
+                'file' => $pdfFile,
+                'period_id' => $period->id,
+                'month' => 12,
+                'year' => 2026,
+            ]);
+
+        $res->assertStatus(200)
+            ->assertJsonPath('data.month_mismatch', true)
+            ->assertJsonPath('data.persisted', false);
+
+        $this->assertDatabaseCount('payroll_inss_comparisons', 0);
+    }
 }

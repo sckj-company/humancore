@@ -119,28 +119,20 @@
         </tr>
     </table>
 
-    <div class="section-title">{!! $bi('LISTAGEM MENSAL DE EMPRESAS — DATA, EMPRESA, SERVIÇO PRESTADO, ESTADO, SITUAÇÃO DE APROVAÇÃO, INSS E OBSERVAÇÕES', '企业月度明细 — 日期、公司、提供服务、状态、审批状态、社保对比与备注') !!}</div>
+    <div class="section-title">{!! $bi('LISTAGEM MENSAL DE EMPRESAS — DATA, EMPRESA, SERVIÇO PRESTADO, ESTADO, OBSERVAÇÃO E SITUAÇÃO', '企业月度明细 — 日期、公司、提供服务、状态、备注与情况') !!}</div>
     <table class="data-table">
         <tbody>
             <tr>
-                <th class="center" style="width: 3%;">{!! $bi('Nº', '序号') !!}</th>
-                <th class="center" style="width: 7%;">{!! $bi('Data', '日期') !!}</th>
-                <th style="width: 15%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
-                <th style="width: 12%;">{!! $bi('Serviço Prestado', '提供服务') !!}</th>
-                <th class="center" style="width: 8%;">{!! $bi('Estado', '状态') !!}</th>
-                <th class="center" style="width: 9%;">{!! $bi('Situação de Aprovação', '审批状态') !!}</th>
-                <th class="right" style="width: 9%;">{!! $bi('INSS Sistema', '系统社保') !!}</th>
-                <th class="right" style="width: 9%;">{!! $bi('INSS PDF', 'PDF社保') !!}</th>
-                <th class="center" style="width: 7%;">{!! $bi('INSS Comp.', '社保对比') !!}</th>
-                <th style="width: 11%;">{!! $bi('Observação', '备注') !!}</th>
-                <th style="width: 10%;">{!! $bi('Situação', '情况') !!}</th>
+                <th class="center" style="width: 5%;">{!! $bi('Nº', '序号') !!}</th>
+                <th class="center" style="width: 9%;">{!! $bi('Data', '日期') !!}</th>
+                <th style="width: 19%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
+                <th style="width: 17%;">{!! $bi('Serviço Prestado', '提供服务') !!}</th>
+                <th class="center" style="width: 11%;">{!! $bi('Estado', '状态') !!}</th>
+                <th style="width: 20%;">{!! $bi('Observação', '备注') !!}</th>
+                <th style="width: 19%;">{!! $bi('Situação', '情况') !!}</th>
             </tr>
             @forelse($rows as $idx => $row)
                 @php([$stPt, $stZh, $stClass] = $statusLabel($row['status']))
-                @php([$apPt, $apZh, $apClass] = $approvalLabel($row['approval_status'] ?? 'nao'))
-                @php($sysInss = (float) ($row['system_total_inss'] ?? 0))
-                @php($pdfInss = $row['pdf_total_inss'] ?? null)
-                @php($inssEqual = $row['inss_is_equal'] ?? null)
                 <tr>
                     <td class="center">{{ $idx + 1 }}</td>
                     <td class="center" style="white-space: nowrap;">{{ $row['report_date'] ?? ($reportDate ?? now()->format('d/m/Y')) }}</td>
@@ -153,20 +145,6 @@
                     <td>{!! $bi($row['service_provided'] ?? 'Serviço de Recursos Humanos - Mensal', '人力资源服务 - 月度') !!}</td>
                     <td class="center">
                         <span class="badge {{ $stClass }}">{{ $stPt }}@if($isBilingual) / {{ $stZh }}@endif</span>
-                    </td>
-                    <td class="center">
-                        <span class="badge {{ $apClass }}">{{ $apPt }}@if($isBilingual) / {{ $apZh }}@endif</span>
-                    </td>
-                    <td class="right" style="white-space: nowrap;">{{ $fmtMoney($sysInss) }}</td>
-                    <td class="right" style="white-space: nowrap;">{{ $pdfInss !== null ? $fmtMoney((float) $pdfInss) : '—' }}</td>
-                    <td class="center">
-                        @if($pdfInss === null)
-                            <span class="empty-text">—</span>
-                        @elseif($inssEqual)
-                            <span class="badge b-ok">{!! $bi('Igual', '一致') !!}</span>
-                        @else
-                            <span class="badge b-cancel">{!! $bi('Diferente', '差异') !!}</span>
-                        @endif
                     </td>
                     <td>
                         @if(trim((string) ($row['observation'] ?? '')) !== '')
@@ -185,25 +163,9 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="11" class="center empty-text">{!! $bi('Nenhuma empresa incluída.', '暂无企业数据。') !!}</td>
+                    <td colspan="7" class="center empty-text">{!! $bi('Nenhuma empresa incluída.', '暂无企业数据。') !!}</td>
                 </tr>
             @endforelse
-            @if(!empty($inssSummary))
-                <tr style="background:#eff6ff;font-weight:bold;">
-                    <td colspan="6" class="right">{!! $bi('TOTAIS INSS', '社保总计') !!}:</td>
-                    <td class="right" style="white-space: nowrap;">{{ $fmtMoney((float) ($inssSummary['total_system_inss'] ?? 0)) }}</td>
-                    <td class="right" style="white-space: nowrap;">{{ ($inssSummary['companies_with_pdf'] ?? 0) > 0 ? $fmtMoney((float) ($inssSummary['total_pdf_inss'] ?? 0)) : '—' }}</td>
-                    <td class="center">
-                        @if(($inssSummary['companies_with_pdf'] ?? 0) > 0)
-                            @php($allEq = abs((float) ($inssSummary['total_system_inss'] ?? 0) - (float) ($inssSummary['total_pdf_inss'] ?? 0)) < 0.01)
-                            <span class="badge {{ $allEq ? 'b-ok' : 'b-cancel' }}">{{ $allEq ? 'Igual' : 'Diferente' }}</span>
-                        @else
-                            —
-                        @endif
-                    </td>
-                    <td colspan="2"></td>
-                </tr>
-            @endif
         </tbody>
     </table>
 
