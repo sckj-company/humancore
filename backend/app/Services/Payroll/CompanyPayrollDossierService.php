@@ -798,10 +798,15 @@ class CompanyPayrollDossierService
                 ->whereDate('period_end', '>=', $range['start_date'])
                 ->with([
                     'tenant',
-                    'records.employee.department',
-                    'records.contract.position',
-                    'records.items.deduction',
-                    'report.documents',
+                    'records' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'records.employee' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'records.employee.department' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'records.contract' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'records.contract.position' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'records.items' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'records.items.deduction' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'report' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'report.documents' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
                 ])
                 ->orderBy('period_start')
                 ->orderBy('id')
@@ -817,7 +822,7 @@ class CompanyPayrollDossierService
                 ->keyBy('tenant_id')
             : collect();
         $inssComparisonsByTenant = ($range['periodicity'] === 'monthly' && ! empty($tenantIds) && ! empty($range['month']))
-            ? PayrollInssComparison::query()
+            ? PayrollInssComparison::withoutGlobalScope(TenantScope::class)
                 ->whereIn('tenant_id', $tenantIds)
                 ->where('year', (int) $range['year'])
                 ->where('month', (int) $range['month'])

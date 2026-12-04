@@ -535,4 +535,98 @@ class InssMonthlyAndLateDocTest extends TestCase
 
         $this->assertDatabaseCount('payroll_inss_comparisons', 0);
     }
+
+    public function test_company_overview_returns_real_data_for_all_companies_regardless_of_active_tenant(): void
+    {
+        [$tenantA, $user] = $this->createSuperAdminWithTenant();
+
+        $tenantB = Tenant::create([
+            'name' => 'Empresa B',
+            'slug' => 'empresa-b',
+            'status' => 'active',
+        ]);
+
+        $employeeA = Employee::create([
+            'tenant_id' => $tenantA->id,
+            'employee_code' => 'EMP-A1',
+            'first_name' => 'João',
+            'last_name' => 'A',
+            'status' => 'active',
+        ]);
+
+        $periodA = PayrollPeriod::create([
+            'tenant_id' => $tenantA->id,
+            'name' => 'Folha Dezembro 2026 A',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'status' => 'approved',
+        ]);
+
+        $recA = PayrollRecord::create([
+            'tenant_id' => $tenantA->id,
+            'payroll_period_id' => $periodA->id,
+            'employee_id' => $employeeA->id,
+            'base_salary' => 100000,
+            'gross_salary' => 100000,
+            'inss_base' => 100000,
+            'employer_inss_base' => 100000,
+            'inss_employee' => 3000,
+            'employer_inss' => 8000,
+            'irt' => 0,
+            'total_deductions' => 3000,
+            'net_salary' => 97000,
+            'total_employer_cost' => 108000,
+        ]);
+
+        \App\Models\PayrollRecordItem::create([
+            'tenant_id' => $tenantA->id,
+            'payroll_record_id' => $recA->id,
+            'type' => 'deduction',
+            'category' => 'tax',
+            'code' => 'inss',
+            'name' => 'INSS (3%)',
+            'base_amount' => 100000,
+            'rate' => 3.0,
+            'amount' => -3000,
+        ]);
+
+        PayrollPeriodReport::create([
+            'tenant_id' => $tenantA->id,
+            'payroll_period_id' => $periodA->id,
+            'inss_guide_sent' => true,
+            'inss_payment_proof_sent' => true,
+            'payslips_summary_sent' => true,
+            'payroll_sheet_sent' => true,
+        ]);
+
+        PayrollInssComparison::create([
+            'tenant_id' => $tenantA->id,
+            'payroll_period_id' => $periodA->id,
+            'year' => 2026,
+            'month' => 12,
+            'pdf_total_inss' => 11000,
+            'system_total_inss' => 11000,
+            'aligned' => true,
+            'total_issues' => 0,
+        ]);
+
+        // Switch active tenant context to Tenant B
+        $user->update(['tenant_id' => $tenantB->id]);
+
+        $res = $this->actingAs($user)
+            ->withHeader('X-Tenant-Id', (string) $tenantB->id)
+            ->getJson('/api/v1/superadmin/payroll-reports/overview?periodicity=monthly&year=2026&month=12');
+
+        $res->assertStatus(200);
+        $companies = collect($res->json('data.companies'));
+        $rowA = $companies->firstWhere('tenant_id', $tenantA->id);
+
+        $this->assertNotNull($rowA);
+        $this->assertTrue($rowA['compliance']['inss_guide_sent']);
+        $this->assertSame('autorizado', $rowA['monthly_report']['approval_status']);
+        $this->assertEquals(11000.0, $rowA['total_inss']);
+        $this->assertEquals(11000.0, $rowA['inss_comparison']['pdf_total_inss']);
+        $this->assertTrue($rowA['inss_comparison']['is_equal']);
+    }
 }
