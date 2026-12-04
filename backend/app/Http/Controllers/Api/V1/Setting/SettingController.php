@@ -63,9 +63,10 @@ class SettingController extends BaseController
         $saved = [];
 
         foreach ($values as $key => $value) {
+            $safeValue = $value ?? '';
             $setting = Setting::updateOrCreate(
                 ['tenant_id' => $tid, 'group' => $groupId, 'key' => (string) $key],
-                ['value' => $value],
+                ['value' => $safeValue],
             );
             $saved[$key] = $setting->value;
         }

@@ -779,7 +779,10 @@ function coerce(setting: SettingItem, value: ScalarValue | string | undefined): 
     if (typeof setting.value === 'boolean') return Boolean(setting.value)
     return ''
   }
-  if (typeof setting.value === 'number') return Number(value)
+  if (typeof setting.value === 'number') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : 0
+  }
   if (typeof setting.value === 'boolean') return Boolean(value)
   if (JSON_KEYS.has(setting.key)) {
     try {
