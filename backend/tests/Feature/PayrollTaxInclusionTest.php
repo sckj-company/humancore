@@ -245,4 +245,50 @@ class PayrollTaxInclusionTest extends TestCase
         $this->assertTrue($rowValid['apply_inss']);
         $this->assertTrue($rowValid['apply_irt']);
     }
+
+    public function test_inss_uses_gross_contributory_remuneration_and_excludes_family_allowance_by_default(): void
+    {
+        [$tenant, $user] = $this->setupTenantAdmin();
+        $emp = $this->createEmployeeWithSalary($tenant, 'EMP-7', 'Bruto', 100000);
+
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Dezembro 2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'status' => 'open',
+        ]);
+
+        // Processar primeiro para criar o registo e depois recalcular com subsídios, abono de família, horas extras e rendimento manual
+        $this->actingAs($user)
+            ->postJson("/api/v1/payroll/periods/{$period->id}/process", [
+                'employee_ids' => [$emp->id],
+            ])
+            ->assertStatus(200);
+
+        $this->actingAs($user)
+            ->postJson("/api/v1/payroll/periods/{$period->id}/recalculate", [
+                'records' => [[
+                    'employee_id' => $emp->id,
+                    'overtime_hours' => 10, // (100000 / 220) * 1.5 * 10 = 6818.18
+                    'components' => [
+                        'meal_allowance' => 20000,
+                        'family_allowance' => 5000, // isento de INSS por defeito
+                    ],
+                    'extra_items' => [
+                        ['name' => 'Prémio Mensal', 'type' => 'earning', 'amount' => 10000],
+                    ],
+                ]],
+            ])
+            ->assertStatus(200);
+
+        $rec = PayrollRecord::where('payroll_period_id', $period->id)->where('employee_id', $emp->id)->firstOrFail();
+
+        $expectedInssBase = round(100000 + 20000 + 10000 + (float) $rec->overtime_amount, 2);
+        $this->assertEquals($expectedInssBase, (float) $rec->inss_base);
+        $this->assertEquals($expectedInssBase, (float) $rec->employer_inss_base);
+        $this->assertEquals(round($expectedInssBase * 0.03, 2), (float) $rec->total_deductions);
+        $this->assertEquals(round($expectedInssBase * 0.08, 2), (float) $rec->employer_inss);
+    }
 }

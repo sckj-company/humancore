@@ -31,6 +31,8 @@ class PayrollEngineService
 {
     public const LEGAL_LOCKED_CODES = ['inss', 'irt', 'employer_inss'];
 
+    public const DEFAULT_INSS_EXEMPT_CODES = ['family_allowance'];
+
     /**
      * @var PayrollRuleInterface[]
      */
@@ -191,6 +193,12 @@ class PayrollEngineService
 
             if ($ruleCode === 'inss') {
                 $context->inssAmount = abs($amount);
+            } elseif (in_array($ruleCode, ['overtime', 'meal_subsidy'], true) && $amount > 0) {
+                $context->inssBase += $amount;
+                $context->employerInssBase += $amount;
+                if ($ruleCode === 'overtime') {
+                    $context->irtBase += $amount;
+                }
             }
         }
 
@@ -1213,8 +1221,10 @@ class PayrollEngineService
             }
 
             $regulation = $component->regulations->first();
-            $employeeInssApplicable = (bool) ($regulation?->employee_inss_applicable ?? false);
-            $employerInssApplicable = (bool) ($regulation?->employer_inss_applicable ?? false);
+            $defaultInssApplicable = in_array($component->type, ['earning', 'benefit'], true)
+                && ! in_array($component->code, self::DEFAULT_INSS_EXEMPT_CODES, true);
+            $employeeInssApplicable = (bool) ($regulation?->employee_inss_applicable ?? $defaultInssApplicable);
+            $employerInssApplicable = (bool) ($regulation?->employer_inss_applicable ?? $defaultInssApplicable);
             $irtApplicable = (bool) ($regulation?->irt_applicable ?? $component->is_taxable);
 
             if ($amount > 0 && $employeeInssApplicable) {
@@ -1303,8 +1313,9 @@ class PayrollEngineService
                 ->first();
 
             $regulation = $component?->regulations->first();
-            $employeeInssApplicable = (bool) ($regulation?->employee_inss_applicable ?? false);
-            $employerInssApplicable = (bool) ($regulation?->employer_inss_applicable ?? false);
+            $defaultInssApplicable = ! in_array($definition['code'], self::DEFAULT_INSS_EXEMPT_CODES, true);
+            $employeeInssApplicable = (bool) ($regulation?->employee_inss_applicable ?? $defaultInssApplicable);
+            $employerInssApplicable = (bool) ($regulation?->employer_inss_applicable ?? $defaultInssApplicable);
             $irtApplicable = (bool) ($regulation?->irt_applicable ?? ($component?->is_taxable ?? false));
 
             if ($employeeInssApplicable) {
@@ -1354,6 +1365,8 @@ class PayrollEngineService
                 'quantity' => null,
                 'rate' => null,
             ];
+            $inssBase += $extraAmount;
+            $employerInssBase += $extraAmount;
             $irtBase += $extraAmount;
             $componentAmounts['gross_salary'] += $extraAmount;
         }

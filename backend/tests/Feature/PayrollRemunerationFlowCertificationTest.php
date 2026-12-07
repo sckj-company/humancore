@@ -200,26 +200,26 @@ class PayrollRemunerationFlowCertificationTest extends TestCase
         $this->assertEquals(25000.0, (float) $breakdown['bonus']['amount']);
         $this->assertEquals(10000.0, (float) $breakdown['overtime']['amount']);            // 4h * 2500
 
-        // Bases tributáveis & impostos: Base (300k) + Bónus regulado (25k) = 325k
-        $this->assertEquals(325000.0, (float) $record->inss_base);
-        $this->assertEquals(-9750.0, (float) $breakdown['inss']['amount']);                // 3% de 325k
-        $this->assertEquals(26000.0, (float) $record->employer_inss);                      // 8% de 325k
-        $this->assertEquals(315250.0, (float) $record->irt_taxable_base);                  // 325k - 9750
-        $this->assertEquals(-19677.5, (float) $breakdown['irt']['amount']);                // 7000 + (315250-200000)*11%
+        // Bases tributáveis & impostos: Base + Subsídios/Bónus/Horas Extras (exclui apenas Abono de Família 10k) = 482.500
+        $this->assertEquals(482500.0, (float) $record->inss_base);
+        $this->assertEquals(-14475.0, (float) $breakdown['inss']['amount']);               // 3% de 482.500
+        $this->assertEquals(38600.0, (float) $record->employer_inss);                      // 8% de 482.500
+        $this->assertEquals(320525.0, (float) $record->irt_taxable_base);                  // 335k - 14.475
+        $this->assertEquals(-20257.75, (float) $breakdown['irt']['amount']);               // 7000 + (320525-200000)*11%
 
         // Totais consolidados
         $this->assertEquals(492500.0, (float) $record->gross_salary);
-        $this->assertEquals(34750.0, (float) $record->total_deductions);                   // 9750 + 20000 + 5000
-        $this->assertEquals(19677.5, (float) $record->total_taxes);
-        $this->assertEquals(438072.5, (float) $record->net_salary);
-        $this->assertEquals(518500.0, (float) $record->employer_cost);                     // 492500 + 26000
+        $this->assertEquals(39475.0, (float) $record->total_deductions);                   // 14475 + 20000 + 5000
+        $this->assertEquals(20257.75, (float) $record->total_taxes);
+        $this->assertEquals(432767.25, (float) $record->net_salary);
+        $this->assertEquals(531100.0, (float) $record->employer_cost);                     // 492500 + 38600
 
         // Aba Resumo da Folha inclui o total de IRT via registos e totais brutos/líquidos
         $this->getJson("/api/v1/payroll/periods/{$period->id}")
             ->assertOk()
             ->assertJsonPath('data.total_gross', 492500)
-            ->assertJsonPath('data.total_net', 438072.5)
-            ->assertJsonPath('data.records.0.total_taxes', 19677.5);
+            ->assertJsonPath('data.total_net', 432767.25)
+            ->assertJsonPath('data.records.0.total_taxes', 20257.75);
     }
 
     public function test_certificacao_2_padroes_globais_fallback_sobrescrita_parcial_faltas_atrasos_e_desconto_percentual(): void
@@ -319,13 +319,13 @@ class PayrollRemunerationFlowCertificationTest extends TestCase
         $this->assertEquals(-10000.0, (float) $breakdown['absence']['amount']);            // 1 * 10000
         $this->assertEquals(-3000.0, (float) $breakdown['lateness']['amount']);            // 2h * 1500
 
-        // Bruto = 250k + 20k + 16k + 6k + 18k + 4k = 314.000,00; Desconto 5% = 15.700,00
+        // Bruto = 314.000,00; INSS base = 314k - 6k (abono família) = 308.000,00; Desconto 5% = 15.700,00
         $this->assertEquals(314000.0, (float) $record->gross_salary);
-        $this->assertEquals(-7500.0, (float) $breakdown['inss']['amount']);                // 3% de 250k
-        $this->assertEquals(-11675.0, (float) $breakdown['irt']['amount']);                // 7000 + (242500-200000)*11%
-        $this->assertEquals(36200.0, (float) $record->total_deductions);                   // 10k + 3k + 7.5k + 15.7k
-        $this->assertEquals(11675.0, (float) $record->total_taxes);
-        $this->assertEquals(266125.0, (float) $record->net_salary);                        // 314000 - 36200 - 11675
+        $this->assertEquals(-9240.0, (float) $breakdown['inss']['amount']);                // 3% de 308k
+        $this->assertEquals(-11923.6, (float) $breakdown['irt']['amount']);                // 7000 + (244760-200000)*11%
+        $this->assertEquals(37940.0, (float) $record->total_deductions);                   // 10k + 3k + 9.24k + 15.7k
+        $this->assertEquals(11923.6, (float) $record->total_taxes);
+        $this->assertEquals(264136.4, (float) $record->net_salary);                        // 314000 - 37940 - 11923.6
     }
 
     public function test_certificacao_3_recalculo_apos_alteracao_remuneracao_e_liquidacao_de_parcelas_em_multiplos_meses(): void
@@ -374,9 +374,9 @@ class PayrollRemunerationFlowCertificationTest extends TestCase
             ->firstOrFail();
 
         $this->assertEquals(210000.0, (float) $initialRecord->gross_salary);
-        $this->assertEquals(24000.0, (float) $initialRecord->total_deductions); // 6k INSS + 18k (30%)
-        $this->assertEquals(6580.0, (float) $initialRecord->total_taxes);       // (194000 - 100000) * 7%
-        $this->assertEquals(179420.0, (float) $initialRecord->net_salary);
+        $this->assertEquals(24300.0, (float) $initialRecord->total_deductions); // 6.3k INSS (3% de 210k) + 18k (30%)
+        $this->assertEquals(6559.0, (float) $initialRecord->total_taxes);       // (193700 - 100000) * 7%
+        $this->assertEquals(179141.0, (float) $initialRecord->net_salary);
 
         // Passo B: RH edita Remuneração do funcionário (bónus -> 30k + abono família -> 8k) e recalcula Novembro
         $this->putJson("/api/v1/employees/{$employee->id}/payroll-settings", [
@@ -394,7 +394,7 @@ class PayrollRemunerationFlowCertificationTest extends TestCase
 
         $recalculatedRecord = $initialRecord->fresh();
         $this->assertEquals(238000.0, (float) $recalculatedRecord->gross_salary); // 200k + 30k + 8k
-        $this->assertEquals(207420.0, (float) $recalculatedRecord->net_salary);   // 238k - 24k - 6.58k
+        $this->assertEquals(206583.0, (float) $recalculatedRecord->net_salary);   // 238k - 24.9k - 6.517k
 
         // Passo C: Submeter, aprovar e pagar Novembro -> parcela de Novembro liquidada (18k pago, resta 42k)
         $this->postJson("/api/v1/payroll/periods/{$novPeriod->id}/submit")->assertOk();
@@ -427,8 +427,8 @@ class PayrollRemunerationFlowCertificationTest extends TestCase
             ->firstOrFail();
 
         $this->assertEquals(238000.0, (float) $decRecord->gross_salary);
-        $this->assertEquals(48000.0, (float) $decRecord->total_deductions); // 6k INSS + 42k (70%)
-        $this->assertEquals(183420.0, (float) $decRecord->net_salary);      // 238k - 48k - 6.58k
+        $this->assertEquals(48900.0, (float) $decRecord->total_deductions); // 6.9k INSS + 42k (70%)
+        $this->assertEquals(182583.0, (float) $decRecord->net_salary);      // 238k - 48.9k - 6.517k
 
         $this->postJson("/api/v1/payroll/periods/{$decPeriod->id}/submit")->assertOk();
         $this->postJson("/api/v1/payroll/periods/{$decPeriod->id}/approve")->assertOk();
