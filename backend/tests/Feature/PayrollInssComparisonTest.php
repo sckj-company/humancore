@@ -12,6 +12,8 @@ use App\Services\Tenant\TenantManager;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\SettingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class PayrollInssComparisonTest extends TestCase
@@ -307,5 +309,141 @@ TXT;
         $this->assertNotNull($mariaBaseDiff);
         $this->assertSame('Salário Base (Zero no PDF INSS)', $mariaBaseDiff['label']);
         $this->assertStringContainsString('0,00 no PDF do INSS', $mariaBaseDiff['message']);
+    }
+
+    public function test_inss_pdf_comparison_uses_groq_ai_extraction_and_merges_multipage_results(): void
+    {
+        config([
+            'services.groq.key' => 'test-groq-key',
+            'services.groq.base_url' => 'https://api.groq.com/openai/v1',
+            'services.groq.model' => 'qwen/qwen3.8-27b',
+        ]);
+
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $emp1 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Modesto Muatxinguenji',
+            'last_name' => 'Xamulengo dos Santos',
+            'social_security_id' => '007402875',
+        ]);
+        $emp2 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Helena Domingos',
+            'last_name' => 'Baptista Ferreira',
+            'social_security_id' => '008812345',
+        ]);
+
+        $period = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Dezembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'status' => 'completed',
+        ]);
+
+        PayrollRecord::query()->create([
+            'tenant_id' => $tenant->id,
+            'payroll_period_id' => $period->id,
+            'employee_id' => $emp1->id,
+            'base_salary' => 100000,
+            'gross_salary' => 120000,
+            'inss_base' => 120000,
+            'employer_inss_base' => 120000,
+            'total_earnings' => 120000,
+            'total_deductions' => 3600,
+            'employer_inss' => 9600,
+            'total_taxes' => 0,
+            'net_salary' => 116400,
+            'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3600]]],
+            'status' => 'calculated',
+        ]);
+
+        PayrollRecord::query()->create([
+            'tenant_id' => $tenant->id,
+            'payroll_period_id' => $period->id,
+            'employee_id' => $emp2->id,
+            'base_salary' => 80000,
+            'gross_salary' => 80000,
+            'inss_base' => 80000,
+            'employer_inss_base' => 80000,
+            'total_earnings' => 80000,
+            'total_deductions' => 2400,
+            'employer_inss' => 6400,
+            'total_taxes' => 0,
+            'net_salary' => 77600,
+            'details' => ['breakdown' => [['code' => 'inss', 'amount' => -2400]]],
+            'status' => 'calculated',
+        ]);
+
+        Http::fake([
+            'https://api.groq.com/openai/v1/chat/completions' => Http::sequence()
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'content' => json_encode([
+                                'month_label' => 'DEZEMBRO DE 2026',
+                                'rows' => [[
+                                    'name' => 'MODESTO MUATXINGUENJI XAMULENGO DOS SANTOS',
+                                    'social_security_id' => '007402875',
+                                    'employee_rate' => 3,
+                                    'employer_rate' => 8,
+                                    'base_salary' => 100000,
+                                    'additional_remunerations' => 20000,
+                                    'total' => 120000,
+                                ]],
+                                'footer_totals' => null,
+                            ]),
+                        ],
+                    ]],
+                ], 200)
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'content' => json_encode([
+                                'month_label' => 'DEZEMBRO DE 2026',
+                                'rows' => [[
+                                    'name' => 'HELENA DOMINGOS BAPTISTA FERREIRA',
+                                    'social_security_id' => '008812345',
+                                    'employee_rate' => 3,
+                                    'employer_rate' => 8,
+                                    'base_salary' => 80000,
+                                    'additional_remunerations' => 0,
+                                    'total' => 80000,
+                                ]],
+                                'footer_totals' => [
+                                    'total_base_salary' => 180000,
+                                    'total_additional_remunerations' => 20000,
+                                    'total_inss_base' => 200000,
+                                    'total_employee_inss' => 6000,
+                                    'total_employer_inss' => 16000,
+                                    'total_inss' => 22000,
+                                ],
+                            ]),
+                        ],
+                    ]],
+                ], 200),
+        ]);
+
+        $multiPageText = "PÁGINA 1\nMODESTO MUATXINGUENJI\nXAMULENGO DOS SANTOS 007402875\f"
+            ."PÁGINA 2\nHELENA DOMINGOS\nBAPTISTA FERREIRA 008812345\f"
+            ."PÁGINA 3\nTotal Remunerações 180.000,00 20.000,00 200.000,00";
+
+        $fakePdf = UploadedFile::fake()->create('inss-multipage.pdf', 100, 'application/pdf');
+        $service = app(PayrollInssComparisonService::class);
+        $parsed = $service->parseInssPdfWithAi($fakePdf, $multiPageText);
+
+        Http::assertSentCount(2);
+        $this->assertSame('DEZEMBRO DE 2026', $parsed['month_label']);
+        $this->assertCount(2, $parsed['rows']);
+        $this->assertSame('MODESTO MUATXINGUENJI XAMULENGO DOS SANTOS', $parsed['rows'][0]['name']);
+        $this->assertSame('HELENA DOMINGOS BAPTISTA FERREIRA', $parsed['rows'][1]['name']);
+
+        $report = $service->compareParsedPdfWithSystem($parsed, $period->id);
+        $this->assertTrue($report['aligned']);
+        $this->assertSame(2, $report['summary']['matched_aligned']);
+        $this->assertSame(0, $report['summary']['total_issues']);
     }
 }

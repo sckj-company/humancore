@@ -304,6 +304,7 @@ Route::prefix('v1')->group(function () {
                 Route::delete('payroll/periods/{period}/report/documents/{document}', [PayrollPeriodReportController::class, 'destroyDocument']);
                 Route::get('employees/{employee}/payroll-settings', [EmployeePayrollSettingsController::class, 'show']);
                 Route::put('employees/{employee}/payroll-settings', [EmployeePayrollSettingsController::class, 'update']);
+                Route::get('employees/{employee}/payroll-history', [EmployeePayrollSettingsController::class, 'history']);
 
                 Route::middleware('plan.feature:salary_regulations')->group(function () {
                     Route::get('payroll/salary-components', [SalaryComponentRegulationController::class, 'components']);

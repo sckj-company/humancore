@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -7,6 +7,8 @@ import {
   Archive,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   Download,
   FileSpreadsheet,
@@ -14,6 +16,7 @@ import {
   Loader2,
   Save,
   Search,
+  Wallet,
   XCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -63,13 +66,13 @@ const DOSSIER_SECTION_OPTIONS: Array<{
   labelKey: string
   defaultLabel: string
 }> = [
-  { id: 'payroll_sheet', labelKey: 'companyReports.sections.payroll_sheet', defaultLabel: 'Folha de Salário' },
-  { id: 'payslips', labelKey: 'companyReports.sections.payslips', defaultLabel: 'Recibos (espelhados de cada funcionário)' },
-  { id: 'inss_map', labelKey: 'companyReports.sections.inss_map', defaultLabel: 'Mapa de INSS' },
-  { id: 'irt_map', labelKey: 'companyReports.sections.irt_map', defaultLabel: 'Mapa de IRT' },
-  { id: 'inss_payment_proof', labelKey: 'companyReports.sections.inss_payment_proof', defaultLabel: 'Comprovativo de Pagamento de INSS' },
-  { id: 'attendance', labelKey: 'companyReports.sections.attendance', defaultLabel: 'Assiduidade' },
-]
+    { id: 'payroll_sheet', labelKey: 'companyReports.sections.payroll_sheet', defaultLabel: 'Folha de Salário' },
+    { id: 'payslips', labelKey: 'companyReports.sections.payslips', defaultLabel: 'Recibos (espelhados de cada funcionário)' },
+    { id: 'inss_map', labelKey: 'companyReports.sections.inss_map', defaultLabel: 'Mapa de INSS' },
+    { id: 'irt_map', labelKey: 'companyReports.sections.irt_map', defaultLabel: 'Mapa de IRT' },
+    { id: 'inss_payment_proof', labelKey: 'companyReports.sections.inss_payment_proof', defaultLabel: 'Comprovativo de Pagamento de INSS' },
+    { id: 'attendance', labelKey: 'companyReports.sections.attendance', defaultLabel: 'Assiduidade' },
+  ]
 
 const COMPANY_SERVICE_OPTIONS = [
   { value: 'inss_monthly', label: 'Ajuda a resolver INSS - Mensal' },
@@ -397,11 +400,10 @@ function CompanyDossierModalBody({
         </div>
       ) : inspect ? (
         <div
-          className={`space-y-2 rounded-md border p-3 text-xs ${
-            inspect.can_print
-              ? 'border-emerald-500/40 bg-emerald-500/10'
-              : 'border-destructive/40 bg-destructive/10'
-          }`}
+          className={`space-y-2 rounded-md border p-3 text-xs ${inspect.can_print
+            ? 'border-emerald-500/40 bg-emerald-500/10'
+            : 'border-destructive/40 bg-destructive/10'
+            }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 font-semibold">
@@ -463,9 +465,8 @@ function CompanyDossierModalBody({
             return (
               <label
                 key={opt.id}
-                className={`flex cursor-pointer items-center gap-2 rounded border px-2.5 py-2 text-xs transition-colors ${
-                  checked ? 'border-primary/50 bg-primary/10 font-medium' : 'border-border/60 hover:bg-muted/40'
-                }`}
+                className={`flex cursor-pointer items-center gap-2 rounded border px-2.5 py-2 text-xs transition-colors ${checked ? 'border-primary/50 bg-primary/10 font-medium' : 'border-border/60 hover:bg-muted/40'
+                  }`}
               >
                 <input
                   type="checkbox"
@@ -600,6 +601,16 @@ export function CompanyPayrollReportsTab({
   const [bulkZipDialogOpen, setBulkZipDialogOpen] = useState(false)
   const [bulkSections, setBulkSections] = useState<CompanyDossierSection[]>(DOSSIER_SECTION_OPTIONS.map((s) => s.id))
   const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [expandedFinanceTenants, setExpandedFinanceTenants] = useState<Set<number>>(() => new Set())
+
+  const toggleFinanceTenant = (tenantId: number) => {
+    setExpandedFinanceTenants((prev) => {
+      const next = new Set(prev)
+      if (next.has(tenantId)) next.delete(tenantId)
+      else next.add(tenantId)
+      return next
+    })
+  }
 
   const activeViewMode = embedded ? (controlledMode ?? 'compliance') : viewMode
   const effectivePeriodicity = embedded ? (controlledPeriodicity ?? 'monthly') : periodicity
@@ -840,24 +851,24 @@ export function CompanyPayrollReportsTab({
       (old) =>
         old
           ? {
-              ...old,
-              companies: old.companies.map((c) => {
-                const saved = byTenant.get(c.tenant_id)
-                if (!saved) return c
-                return {
-                  ...c,
-                  monthly_report: {
-                    status: saved.status,
-                    approval_status: saved.approval_status ?? c.monthly_report?.approval_status ?? 'nao',
-                    computed_approval_status: c.monthly_report?.computed_approval_status,
-                    approval_status_manual: saved.approval_status_manual ?? c.monthly_report?.approval_status_manual ?? false,
-                    observation: saved.observation ?? '',
-                    situation: saved.situation ?? '',
-                    updated_at: saved.updated_at ?? null,
-                  },
-                }
-              }),
-            }
+            ...old,
+            companies: old.companies.map((c) => {
+              const saved = byTenant.get(c.tenant_id)
+              if (!saved) return c
+              return {
+                ...c,
+                monthly_report: {
+                  status: saved.status,
+                  approval_status: saved.approval_status ?? c.monthly_report?.approval_status ?? 'nao',
+                  computed_approval_status: c.monthly_report?.computed_approval_status,
+                  approval_status_manual: saved.approval_status_manual ?? c.monthly_report?.approval_status_manual ?? false,
+                  observation: saved.observation ?? '',
+                  situation: saved.situation ?? '',
+                  updated_at: saved.updated_at ?? null,
+                },
+              }
+            }),
+          }
           : old,
     )
     setMonthlyDrafts((prev) => {
@@ -920,13 +931,13 @@ export function CompanyPayrollReportsTab({
         (old) =>
           old
             ? {
-                ...old,
-                companies: old.companies.map((item) =>
-                  item.tenant_id === variables.id
-                    ? { ...item, service_type: (variables.service_type as CompanyPayrollOverviewItem['service_type']) ?? null }
-                    : item,
-                ),
-              }
+              ...old,
+              companies: old.companies.map((item) =>
+                item.tenant_id === variables.id
+                  ? { ...item, service_type: (variables.service_type as CompanyPayrollOverviewItem['service_type']) ?? null }
+                  : item,
+              ),
+            }
             : old,
       )
       qc.invalidateQueries({ queryKey: ['superadmin', 'tenants'] })
@@ -1068,9 +1079,9 @@ export function CompanyPayrollReportsTab({
       ? t('companyReports.scopeSingle', { defaultValue: '1 empresa (Singular)' })
       : validSelectedTenantIds.length > 1
         ? t('companyReports.scopeSelected', {
-            count: validSelectedTenantIds.length,
-            defaultValue: `${validSelectedTenantIds.length} selecionadas`,
-          })
+          count: validSelectedTenantIds.length,
+          defaultValue: `${validSelectedTenantIds.length} selecionadas`,
+        })
         : effectiveStatusFilter === 'active'
           ? t('companyReports.scopeActiveAll', { count: visibleCompanies.length, defaultValue: `Ativas (${visibleCompanies.length})` })
           : effectiveStatusFilter === 'inactive'
@@ -1498,372 +1509,518 @@ export function CompanyPayrollReportsTab({
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
-                <thead className="bg-muted/50 text-left text-muted-foreground">
-                  <tr>
-                    <th className="w-10 px-3 py-2.5">
-                      <input
-                        ref={(el) => {
-                          if (el) el.indeterminate = someVisibleSelected && !allVisibleSelected
-                        }}
-                        type="checkbox"
-                        className="h-4 w-4 cursor-pointer accent-primary"
-                        checked={allVisibleSelected}
-                        disabled={visibleCompanies.length === 0}
-                        aria-label={t('companyReports.selectAllVisible', { defaultValue: 'Selecionar todas as empresas listadas' })}
-                        onChange={toggleSelectAllVisible}
-                      />
-                    </th>
-                    {isMonthlyMode ? (
-                      <>
-                        <th className="w-12 px-3 py-2.5 text-center font-medium">{t('companyReports.colNumber', { defaultValue: 'Nº' })}</th>
-                        <th className="w-28 px-3 py-2.5 text-center font-medium">{t('companyReports.colDate', { defaultValue: 'Data' })}</th>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
-                        <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })}</th>
-                        <th className="w-40 px-3 py-2.5 font-medium">{t('companyReports.colState', { defaultValue: 'Estado' })}</th>
-                        <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colObservation', { defaultValue: 'Observação' })}</th>
-                        <th className="min-w-[200px] px-3 py-2.5 font-medium">{t('companyReports.colSituation', { defaultValue: 'Situação' })}</th>
-                      </>
-                    ) : (
-                      <>
-                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
-                        <th className="px-3 py-2.5 text-center font-medium">{t('companyReports.colPeriods', { defaultValue: 'Folhas' })}</th>
-                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_guide', { defaultValue: 'Guia INSS' })}</th>
-                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_proof', { defaultValue: 'Comp. INSS' })}</th>
-                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_paid', { defaultValue: 'INSS Pago' })}</th>
-                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.payslips', { defaultValue: 'Recibos' })}</th>
-                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.sheet', { defaultValue: 'Folha' })}</th>
-                        <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.summary', { defaultValue: 'Resumo' })}</th>
-                        <th className="w-36 px-3 py-2.5 font-medium">{t('companyReports.colApprovalStatus', { defaultValue: 'Situação de Aprovação' })}</th>
-                        <th className="min-w-[175px] px-3 py-2.5 font-medium">{t('companyReports.colInssTotals', { defaultValue: 'INSS (Sistema vs PDF)' })}</th>
-                        <th className="px-3 py-2.5 text-right font-medium">{t('payroll.periodsPage.netTotal', { defaultValue: 'Líquido' })}</th>
-                        <th className="px-3 py-2.5 text-right font-medium">{t('common.actions', { defaultValue: 'Ações' })}</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {visibleCompanies.map((c: CompanyPayrollOverviewItem, idx: number) => {
-                    const isSelected = selectedIdSet.has(c.tenant_id)
-                    const companyStatus = getCompanyStatus(c)
-                    const monthlyEntry = getMonthlyEntry(c)
-                    const companyCell = (
-                      <td className="px-3 py-2.5 align-top">
-                        <div className="flex items-center gap-2">
-                          <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
-                          <div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Link
-                                to={`/admin/tenants/${c.tenant_id}`}
-                                className="font-medium text-foreground hover:text-primary hover:underline"
-                              >
-                                {c.name}
-                              </Link>
-                              {companyStatus !== 'active' && (
-                                <Badge
-                                  variant={companyStatus === 'suspended' ? 'warning' : 'secondary'}
-                                  className="px-1.5 py-0 text-[10px]"
-                                >
-                                  {t(`superAdminPage.tenantStatuses.${companyStatus}`, { defaultValue: companyStatus })}
-                                </Badge>
-                              )}
-                            </div>
-                            <p className="font-mono text-[10px] text-muted-foreground">
-                              NIF: {c.tax_id || '—'} · {c.employees_count} func.
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                    )
-                    return (
-                      <tr key={c.tenant_id} className={isSelected ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/30'}>
-                        <td className="w-10 px-3 py-2.5 align-top">
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 cursor-pointer accent-primary"
-                            checked={isSelected}
-                            aria-label={t('companyReports.selectCompany', {
-                              name: c.name,
-                              defaultValue: `Selecionar ${c.name}`,
-                            })}
-                            onChange={() => toggleCompany(c.tenant_id)}
-                          />
-                        </td>
-                        {isMonthlyMode && monthlyEntry ? (
-                          <>
-                            <td className="px-3 py-2.5 text-center align-top font-mono text-xs tabular-nums text-muted-foreground">
-                              {idx + 1}
-                            </td>
-                            <td className="px-3 py-2.5 text-center align-top font-mono text-xs whitespace-nowrap text-muted-foreground">
-                              {currentDateLabel}
-                            </td>
-                            {companyCell}
-                            <td className="px-3 py-2.5 align-top">
-                              {canUpdateTenantService ? (
-                                <select
-                                  aria-label={`${t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })} — ${c.name}`}
-                                  className="h-8 w-full min-w-[210px] rounded-md border border-input bg-background px-2 text-xs"
-                                  value={c.service_type ?? ''}
-                                  disabled={setCompanyServiceType.isPending}
-                                  onChange={(e) =>
-                                    setCompanyServiceType.mutate({
-                                      id: c.tenant_id,
-                                      service_type: e.target.value || null,
-                                    })
-                                  }
-                                >
-                                  <option value="">{t('superAdminPage.noServiceOption', { defaultValue: 'Sem serviço' })}</option>
-                                  {COMPANY_SERVICE_OPTIONS.map((option) => (
-                                    <option key={option.value} value={option.value}>
-                                      {option.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : (
-                                <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-xs font-medium whitespace-nowrap text-foreground">
-                                  {(c.service_type && COMPANY_SERVICE_LABELS[c.service_type]) ||
-                                    t('companyReports.serviceProvidedValue', { defaultValue: 'Serviço de Recursos Humanos - Mensal' })}
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 align-top">
-                              <select
-                                aria-label={`${t('companyReports.colState', { defaultValue: 'Estado' })} — ${c.name}`}
-                                className={`h-8 w-full rounded-md border px-2 text-xs ${MONTHLY_STATUS_SELECT_CLASSES[monthlyEntry.status]}`}
-                                value={monthlyEntry.status}
-                                onChange={(e) => {
-                                  const nextStatus = e.target.value as CompanyMonthlyReportStatus
-                                  const updated = updateMonthlyDraft(c, { status: nextStatus })
-                                  void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...updated }])
-                                }}
-                              >
-                                <option value="andamento">
-                                  {t('companyReports.monthlyStates.andamento', { defaultValue: 'Andamento' })}
-                                </option>
-                                <option value="cancelado">
-                                  {t('companyReports.monthlyStates.cancelado', { defaultValue: 'Cancelado' })}
-                                </option>
-                                <option value="ok">
-                                  {t('companyReports.monthlyStates.ok', { defaultValue: 'Ok' })}
-                                </option>
-                              </select>
-                            </td>
-                            <td className="px-3 py-2.5 align-top">
-                              <textarea
-                                rows={2}
-                                aria-label={`${t('companyReports.colObservation', { defaultValue: 'Observação' })} — ${c.name}`}
-                                className="w-full min-w-[200px] resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                                value={monthlyEntry.observation}
-                                placeholder={t('companyReports.observationPlaceholder', { defaultValue: 'Inserir observação...' })}
-                                onChange={(e) => {
-                                  updateMonthlyDraft(c, { observation: e.target.value })
-                                }}
-                                onBlur={(e) => {
-                                  const current: MonthlyEntryDraft = { ...monthlyEntry, observation: e.target.value }
-                                  if (isMonthlyRowDirty(c, current)) {
-                                    void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...current }])
-                                  }
-                                }}
-                              />
-                            </td>
-                            <td className="px-3 py-2.5 align-top">
-                              <textarea
-                                rows={2}
-                                aria-label={`${t('companyReports.colSituation', { defaultValue: 'Situação' })} — ${c.name}`}
-                                className="w-full min-w-[180px] resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                                value={monthlyEntry.situation}
-                                placeholder={t('companyReports.situationPlaceholder', { defaultValue: 'Inserir situação...' })}
-                                onChange={(e) => {
-                                  updateMonthlyDraft(c, { situation: e.target.value })
-                                }}
-                                onBlur={(e) => {
-                                  const current: MonthlyEntryDraft = { ...monthlyEntry, situation: e.target.value }
-                                  if (isMonthlyRowDirty(c, current)) {
-                                    void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...current }])
-                                  }
-                                }}
-                              />
-                            </td>
-                          </>
-                        ) : (
-                          <>
-                            {companyCell}
-                            <td className="px-3 py-2.5 text-center tabular-nums">{c.periods_count}</td>
-                            {!c.has_approved_payroll ? (
-                              <td colSpan={6} className="px-3 py-2.5 text-center text-muted-foreground">
-                                {t('companyReports.noApprovedInPeriod', { defaultValue: 'Sem folha aprovada neste período' })}
-                              </td>
-                            ) : (
-                              <>
-                                <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge
-                                    ok={c.compliance.inss_guide_sent}
-                                    notNeeded={c.compliance.inss_guide_not_needed}
-                                    trueText="Sim"
-                                    falseText="Não"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge
-                                    ok={c.compliance.inss_payment_proof_sent}
-                                    notNeeded={c.compliance.inss_payment_proof_sent_not_needed}
-                                    trueText="Sim"
-                                    falseText="Não"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge
-                                    ok={c.compliance.inss_paid}
-                                    notNeeded={c.compliance.inss_paid_not_needed}
-                                    trueText="Pago"
-                                    falseText="Não"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge
-                                    ok={c.compliance.payslips_summary_sent}
-                                    notNeeded={c.compliance.payslips_summary_not_needed}
-                                    trueText="Sim"
-                                    falseText="Não"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge
-                                    ok={c.compliance.payroll_sheet_sent}
-                                    notNeeded={c.compliance.payroll_sheet_not_needed}
-                                    trueText="Sim"
-                                    falseText="Não"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 text-center">
-                                  <BoolBadge ok={c.compliance.is_summary_complete} trueText="Concluído" falseText="Pendente" />
-                                </td>
-                              </>
-                            )}
-                            <td className="px-3 py-2.5 align-top">
-                              <select
-                                aria-label={`${t('companyReports.colApprovalStatus', { defaultValue: 'Situação de Aprovação' })} — ${c.name}`}
-                                className={`h-8 w-full min-w-[125px] rounded-md border px-2 text-xs ${APPROVAL_STATUS_SELECT_CLASSES[monthlyEntry.approval_status]}`}
-                                value={monthlyEntry.approval_status}
-                                onChange={(e) => {
-                                  const nextApproval = e.target.value as CompanyMonthlyApprovalStatus
-                                  const updated = updateMonthlyDraft(c, {
-                                    approval_status: nextApproval,
-                                    approval_status_manual: true,
-                                  })
-                                  void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...updated }])
-                                }}
-                              >
-                                <option value="pendente">
-                                  {t('companyReports.approvalStates.pendente', { defaultValue: 'Pendente' })}
-                                </option>
-                                <option value="autorizado">
-                                  {t('companyReports.approvalStates.autorizado', { defaultValue: 'Autorizado' })}
-                                </option>
-                                <option value="nao">
-                                  {t('companyReports.approvalStates.nao', { defaultValue: 'Não' })}
-                                </option>
-                              </select>
-                            </td>
-                            <td className="px-3 py-2.5 align-top">
-                              <div className="space-y-0.5 text-[11px]">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-muted-foreground">Sistema:</span>
-                                  <span className="font-mono font-medium">{numFmt.format(c.total_inss)}</span>
-                                </div>
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-muted-foreground">PDF INSS:</span>
-                                  <span className="font-mono font-medium">
-                                    {c.inss_comparison ? numFmt.format(c.inss_comparison.pdf_total_inss) : '—'}
-                                  </span>
-                                </div>
-                                <div>
-                                  {c.inss_comparison ? (
-                                    <Badge
-                                      variant="outline"
-                                      className={
-                                        c.inss_comparison.is_equal
-                                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px]'
-                                          : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px]'
-                                      }
-                                    >
-                                      {c.inss_comparison.is_equal
-                                        ? t('companyReports.inssEqual', { defaultValue: 'Igual' })
-                                        : t('companyReports.inssDifferent', { defaultValue: 'Diferente' })}
-                                    </Badge>
-                                  ) : (
-                                    <span className="text-[10px] text-muted-foreground">
-                                      {t('companyReports.inssNoPdf', { defaultValue: 'Sem PDF INSS' })}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono font-medium">
-                              {numFmt.format(c.total_net)} {c.currency}
-                            </td>
-                            <td className="px-3 py-2.5 text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                {effectivePeriodicity === 'monthly' && c.has_approved_payroll && (
-                                  <>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-7 px-2 text-xs"
-                                      disabled={busyAction !== null}
-                                      onClick={() => void handleRowTaxMap(c, 'inss')}
-                                    >
-                                      {busyAction === `row-inss-${c.tenant_id}` ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : (
-                                        'INSS'
-                                      )}
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      className="h-7 px-2 text-xs"
-                                      disabled={busyAction !== null}
-                                      onClick={() => void handleRowTaxMap(c, 'irt')}
-                                    >
-                                      {busyAction === `row-irt-${c.tenant_id}` ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : (
-                                        'IRT'
-                                      )}
-                                    </Button>
-                                  </>
-                                )}
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 px-2 text-xs"
-                                  onClick={() => setDossierTargetId(c.tenant_id)}
-                                >
-                                  <FileText className="mr-1 h-3 w-3" />
-                                  {t('companyReports.dossierShort', { defaultValue: 'Dossiê PDF' })}
-                                </Button>
-                              </div>
-                            </td>
-                          </>
-                        )}
-                      </tr>
-                    )
-                  })}
-                  {visibleCompanies.length === 0 && (
+                  <thead className="bg-muted/50 text-left text-muted-foreground">
                     <tr>
-                      <td colSpan={isMonthlyMode ? 8 : 11} className="px-3 py-8 text-center text-muted-foreground">
-                        {t('superAdminPage.noCompaniesFound', { defaultValue: 'Nenhuma empresa encontrada.' })}
-                      </td>
+                      <th className="w-10 px-3 py-2.5">
+                        <input
+                          ref={(el) => {
+                            if (el) el.indeterminate = someVisibleSelected && !allVisibleSelected
+                          }}
+                          type="checkbox"
+                          className="h-4 w-4 cursor-pointer accent-primary"
+                          checked={allVisibleSelected}
+                          disabled={visibleCompanies.length === 0}
+                          aria-label={t('companyReports.selectAllVisible', { defaultValue: 'Selecionar todas as empresas listadas' })}
+                          onChange={toggleSelectAllVisible}
+                        />
+                      </th>
+                      {isMonthlyMode ? (
+                        <>
+                          <th className="w-12 px-3 py-2.5 text-center font-medium">{t('companyReports.colNumber', { defaultValue: 'Nº' })}</th>
+                          <th className="w-28 px-3 py-2.5 text-center font-medium">{t('companyReports.colDate', { defaultValue: 'Data' })}</th>
+                          <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
+                          <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })}</th>
+                          <th className="w-40 px-3 py-2.5 font-medium">{t('companyReports.colState', { defaultValue: 'Estado' })}</th>
+                          <th className="min-w-[220px] px-3 py-2.5 font-medium">{t('companyReports.colObservation', { defaultValue: 'Observação' })}</th>
+                          <th className="min-w-[200px] px-3 py-2.5 font-medium">{t('companyReports.colSituation', { defaultValue: 'Situação' })}</th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('companyReports.colPeriods', { defaultValue: 'Folhas' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_guide', { defaultValue: 'Guia INSS' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_proof', { defaultValue: 'Comp. INSS' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_paid', { defaultValue: 'INSS Pago' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.payslips', { defaultValue: 'Recibos' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.sheet', { defaultValue: 'Folha' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.summary', { defaultValue: 'Resumo' })}</th>
+                          <th className="w-36 px-3 py-2.5 font-medium">{t('companyReports.colApprovalStatus', { defaultValue: 'Situação de Aprovação' })}</th>
+                          <th className="min-w-[175px] px-3 py-2.5 font-medium">{t('companyReports.colInssTotals', { defaultValue: 'INSS (Sistema vs PDF)' })}</th>
+                          <th className="px-3 py-2.5 text-right font-medium">{t('payroll.periodsPage.netTotal', { defaultValue: 'Líquido' })}</th>
+                          <th className="px-3 py-2.5 text-right font-medium">{t('common.actions', { defaultValue: 'Ações' })}</th>
+                        </>
+                      )}
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {visibleCompanies.map((c: CompanyPayrollOverviewItem, idx: number) => {
+                      const isSelected = selectedIdSet.has(c.tenant_id)
+                      const companyStatus = getCompanyStatus(c)
+                      const monthlyEntry = getMonthlyEntry(c)
+                      const companyCell = (
+                        <td className="px-3 py-2.5 align-top">
+                          <div className="flex items-center gap-2">
+                            <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Link
+                                  to={`/admin/tenants/${c.tenant_id}`}
+                                  className="font-medium text-foreground hover:text-primary hover:underline"
+                                >
+                                  {c.name}
+                                </Link>
+                                {companyStatus !== 'active' && (
+                                  <Badge
+                                    variant={companyStatus === 'suspended' ? 'warning' : 'secondary'}
+                                    className="px-1.5 py-0 text-[10px]"
+                                  >
+                                    {t(`superAdminPage.tenantStatuses.${companyStatus}`, { defaultValue: companyStatus })}
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="font-mono text-[10px] text-muted-foreground">
+                                NIF: {c.tax_id || '—'} · {c.employees_count} func.
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                      )
+                      return (
+                        <tr key={c.tenant_id} className={isSelected ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/30'}>
+                          <td className="w-10 px-3 py-2.5 align-top">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 cursor-pointer accent-primary"
+                              checked={isSelected}
+                              aria-label={t('companyReports.selectCompany', {
+                                name: c.name,
+                                defaultValue: `Selecionar ${c.name}`,
+                              })}
+                              onChange={() => toggleCompany(c.tenant_id)}
+                            />
+                          </td>
+                          {isMonthlyMode && monthlyEntry ? (
+                            <>
+                              <td className="px-3 py-2.5 text-center align-top font-mono text-xs tabular-nums text-muted-foreground">
+                                {idx + 1}
+                              </td>
+                              <td className="px-3 py-2.5 text-center align-top font-mono text-xs whitespace-nowrap text-muted-foreground">
+                                {currentDateLabel}
+                              </td>
+                              {companyCell}
+                              <td className="px-3 py-2.5 align-top">
+                                {canUpdateTenantService ? (
+                                  <select
+                                    aria-label={`${t('companyReports.colServiceProvided', { defaultValue: 'Serviço Prestado' })} — ${c.name}`}
+                                    className="h-8 w-full min-w-[210px] rounded-md border border-input bg-background px-2 text-xs"
+                                    value={c.service_type ?? ''}
+                                    disabled={setCompanyServiceType.isPending}
+                                    onChange={(e) =>
+                                      setCompanyServiceType.mutate({
+                                        id: c.tenant_id,
+                                        service_type: e.target.value || null,
+                                      })
+                                    }
+                                  >
+                                    <option value="">{t('superAdminPage.noServiceOption', { defaultValue: 'Sem serviço' })}</option>
+                                    {COMPANY_SERVICE_OPTIONS.map((option) => (
+                                      <option key={option.value} value={option.value}>
+                                        {option.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-xs font-medium whitespace-nowrap text-foreground">
+                                    {(c.service_type && COMPANY_SERVICE_LABELS[c.service_type]) ||
+                                      t('companyReports.serviceProvidedValue', { defaultValue: 'Serviço de Recursos Humanos - Mensal' })}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 align-top">
+                                <select
+                                  aria-label={`${t('companyReports.colState', { defaultValue: 'Estado' })} — ${c.name}`}
+                                  className={`h-8 w-full rounded-md border px-2 text-xs ${MONTHLY_STATUS_SELECT_CLASSES[monthlyEntry.status]}`}
+                                  value={monthlyEntry.status}
+                                  onChange={(e) => {
+                                    const nextStatus = e.target.value as CompanyMonthlyReportStatus
+                                    const updated = updateMonthlyDraft(c, { status: nextStatus })
+                                    void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...updated }])
+                                  }}
+                                >
+                                  <option value="andamento">
+                                    {t('companyReports.monthlyStates.andamento', { defaultValue: 'Andamento' })}
+                                  </option>
+                                  <option value="cancelado">
+                                    {t('companyReports.monthlyStates.cancelado', { defaultValue: 'Cancelado' })}
+                                  </option>
+                                  <option value="ok">
+                                    {t('companyReports.monthlyStates.ok', { defaultValue: 'Ok' })}
+                                  </option>
+                                </select>
+                              </td>
+                              <td className="px-3 py-2.5 align-top">
+                                <textarea
+                                  rows={2}
+                                  aria-label={`${t('companyReports.colObservation', { defaultValue: 'Observação' })} — ${c.name}`}
+                                  className="w-full min-w-[200px] resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                  value={monthlyEntry.observation}
+                                  placeholder={t('companyReports.observationPlaceholder', { defaultValue: 'Inserir observação...' })}
+                                  onChange={(e) => {
+                                    updateMonthlyDraft(c, { observation: e.target.value })
+                                  }}
+                                  onBlur={(e) => {
+                                    const current: MonthlyEntryDraft = { ...monthlyEntry, observation: e.target.value }
+                                    if (isMonthlyRowDirty(c, current)) {
+                                      void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...current }])
+                                    }
+                                  }}
+                                />
+                              </td>
+                              <td className="px-3 py-2.5 align-top">
+                                <textarea
+                                  rows={2}
+                                  aria-label={`${t('companyReports.colSituation', { defaultValue: 'Situação' })} — ${c.name}`}
+                                  className="w-full min-w-[180px] resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                  value={monthlyEntry.situation}
+                                  placeholder={t('companyReports.situationPlaceholder', { defaultValue: 'Inserir situação...' })}
+                                  onChange={(e) => {
+                                    updateMonthlyDraft(c, { situation: e.target.value })
+                                  }}
+                                  onBlur={(e) => {
+                                    const current: MonthlyEntryDraft = { ...monthlyEntry, situation: e.target.value }
+                                    if (isMonthlyRowDirty(c, current)) {
+                                      void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...current }])
+                                    }
+                                  }}
+                                />
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              {companyCell}
+                              <td className="px-3 py-2.5 text-center tabular-nums">{c.periods_count}</td>
+                              {!c.has_approved_payroll ? (
+                                <td colSpan={6} className="px-3 py-2.5 text-center text-muted-foreground">
+                                  {t('companyReports.noApprovedInPeriod', { defaultValue: 'Sem folha aprovada neste período' })}
+                                </td>
+                              ) : (
+                                <>
+                                  <td className="px-3 py-2.5 text-center">
+                                    <BoolBadge
+                                      ok={c.compliance.inss_guide_sent}
+                                      notNeeded={c.compliance.inss_guide_not_needed}
+                                      trueText="Sim"
+                                      falseText="Não"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center">
+                                    <BoolBadge
+                                      ok={c.compliance.inss_payment_proof_sent}
+                                      notNeeded={c.compliance.inss_payment_proof_sent_not_needed}
+                                      trueText="Sim"
+                                      falseText="Não"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center">
+                                    <BoolBadge
+                                      ok={c.compliance.inss_paid}
+                                      notNeeded={c.compliance.inss_paid_not_needed}
+                                      trueText="Pago"
+                                      falseText="Não"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center">
+                                    <BoolBadge
+                                      ok={c.compliance.payslips_summary_sent}
+                                      notNeeded={c.compliance.payslips_summary_not_needed}
+                                      trueText="Sim"
+                                      falseText="Não"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center">
+                                    <BoolBadge
+                                      ok={c.compliance.payroll_sheet_sent}
+                                      notNeeded={c.compliance.payroll_sheet_not_needed}
+                                      trueText="Sim"
+                                      falseText="Não"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center">
+                                    <BoolBadge ok={c.compliance.is_summary_complete} trueText="Concluído" falseText="Pendente" />
+                                  </td>
+                                </>
+                              )}
+                              <td className="px-3 py-2.5 align-top">
+                                <select
+                                  aria-label={`${t('companyReports.colApprovalStatus', { defaultValue: 'Situação de Aprovação' })} — ${c.name}`}
+                                  className={`h-8 w-full min-w-[125px] rounded-md border px-2 text-xs ${APPROVAL_STATUS_SELECT_CLASSES[monthlyEntry.approval_status]}`}
+                                  value={monthlyEntry.approval_status}
+                                  onChange={(e) => {
+                                    const nextApproval = e.target.value as CompanyMonthlyApprovalStatus
+                                    const updated = updateMonthlyDraft(c, {
+                                      approval_status: nextApproval,
+                                      approval_status_manual: true,
+                                    })
+                                    void persistMonthlyEntries([{ tenant_id: c.tenant_id, ...updated }])
+                                  }}
+                                >
+                                  <option value="pendente">
+                                    {t('companyReports.approvalStates.pendente', { defaultValue: 'Pendente' })}
+                                  </option>
+                                  <option value="autorizado">
+                                    {t('companyReports.approvalStates.autorizado', { defaultValue: 'Autorizado' })}
+                                  </option>
+                                  <option value="nao">
+                                    {t('companyReports.approvalStates.nao', { defaultValue: 'Não' })}
+                                  </option>
+                                </select>
+                              </td>
+                              <td className="px-3 py-2.5 align-top">
+                                <div className="space-y-0.5 text-[11px]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-muted-foreground">Sistema:</span>
+                                    <span className="font-mono font-medium">{numFmt.format(c.total_inss)}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-muted-foreground">PDF INSS:</span>
+                                    <span className="font-mono font-medium">
+                                      {c.inss_comparison ? numFmt.format(c.inss_comparison.pdf_total_inss) : '—'}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    {c.inss_comparison ? (
+                                      <Badge
+                                        variant="outline"
+                                        className={
+                                          c.inss_comparison.is_equal
+                                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px]'
+                                            : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px]'
+                                        }
+                                      >
+                                        {c.inss_comparison.is_equal
+                                          ? t('companyReports.inssEqual', { defaultValue: 'Igual' })
+                                          : t('companyReports.inssDifferent', { defaultValue: 'Diferente' })}
+                                      </Badge>
+                                    ) : (
+                                      <span className="text-[10px] text-muted-foreground">
+                                        {t('companyReports.inssNoPdf', { defaultValue: 'Sem PDF INSS' })}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-medium">
+                                {numFmt.format(c.total_net)} {c.currency}
+                              </td>
+                              <td className="px-3 py-2.5 text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  {effectivePeriodicity === 'monthly' && c.has_approved_payroll && (
+                                    <>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 px-2 text-xs"
+                                        disabled={busyAction !== null}
+                                        onClick={() => void handleRowTaxMap(c, 'inss')}
+                                      >
+                                        {busyAction === `row-inss-${c.tenant_id}` ? (
+                                          <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                          'INSS'
+                                        )}
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 px-2 text-xs"
+                                        disabled={busyAction !== null}
+                                        onClick={() => void handleRowTaxMap(c, 'irt')}
+                                      >
+                                        {busyAction === `row-irt-${c.tenant_id}` ? (
+                                          <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                          'IRT'
+                                        )}
+                                      </Button>
+                                    </>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 px-2 text-xs"
+                                    onClick={() => setDossierTargetId(c.tenant_id)}
+                                  >
+                                    <FileText className="mr-1 h-3 w-3" />
+                                    {t('companyReports.dossierShort', { defaultValue: 'Dossiê PDF' })}
+                                  </Button>
+                                </div>
+                              </td>
+                            </>
+                          )}
+                        </tr>
+                      )
+                    })}
+                    {visibleCompanies.length === 0 && (
+                      <tr>
+                        <td colSpan={isMonthlyMode ? 8 : 11} className="px-3 py-8 text-center text-muted-foreground">
+                          {t('superAdminPage.noCompaniesFound', { defaultValue: 'Nenhuma empresa encontrada.' })}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
+          {!isMonthlyMode && overview && visibleCompanies.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Wallet className="h-4 w-4 text-primary" />
+                      {t('companyReports.financialSummaryTitle', {
+                        defaultValue: 'Resumo Financeiro — Total Pago por Empresa no Período',
+                      })}
+                    </CardTitle>
+                    <CardDescription>
+                      {t('companyReports.financialSummaryDesc', {
+                        defaultValue: 'Total de recebimentos brutos, descontos, impostos (INSS e IRT), valor líquido pago e custo total por empresa.',
+                      })}{' '}
+                      <span className="font-medium text-foreground">({overview.range.label})</span>
+                    </CardDescription>
+                  </div>
+                  <Badge variant="outline" className="text-xs">
+                    {visibleCompanies.length} {t('companyReports.companiesCount', { defaultValue: 'empresa(s)' })}
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="border-y bg-muted/40 text-left text-muted-foreground">
+                      <tr>
+                        <th className="w-9 px-3 py-2.5" />
+                        <th className="px-3 py-2.5 font-medium">{t('superAdminPage.companyLabel', { defaultValue: 'Empresa' })}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('companyReports.colTotalGross', { defaultValue: 'Total Bruto' })}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('companyReports.colTotalDeductions', { defaultValue: 'Descontos' })}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('companyReports.colTotalInss', { defaultValue: 'INSS (3%+8%)' })}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('companyReports.colTotalIrt', { defaultValue: 'IRT' })}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('companyReports.colTotalNetPaid', { defaultValue: 'Líquido Pago' })}</th>
+                        <th className="px-3 py-2.5 text-right font-medium">{t('companyReports.colEmployerCost', { defaultValue: 'Custo Empresa' })}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {visibleCompanies.map((c) => {
+                        const isExpanded = expandedFinanceTenants.has(c.tenant_id)
+                        const hasPeriods = c.periods && c.periods.length > 0
+                        return (
+                          <Fragment key={`fin-${c.tenant_id}`}>
+                            <tr className="hover:bg-muted/30">
+                              <td className="px-3 py-2.5 text-center">
+                                {hasPeriods && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleFinanceTenant(c.tenant_id)}
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded hover:bg-muted"
+                                    aria-label={`Expandir períodos de ${c.name}`}
+                                  >
+                                    {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                                  </button>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <p className="font-medium text-foreground">{c.name}</p>
+                                <p className="font-mono text-[10px] text-muted-foreground">
+                                  NIF: {c.tax_id || '—'} · {c.periods_count} folha(s) · {c.employees_count} func.
+                                </p>
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono">{numFmt.format(c.total_gross)}</td>
+                              <td className="px-3 py-2.5 text-right font-mono text-rose-600">{numFmt.format(c.total_deductions)}</td>
+                              <td className="px-3 py-2.5 text-right font-mono">{numFmt.format(c.total_inss)}</td>
+                              <td className="px-3 py-2.5 text-right font-mono">{numFmt.format(c.total_irt)}</td>
+                              <td className="px-3 py-2.5 text-right font-mono font-semibold text-emerald-600">
+                                {numFmt.format(c.total_net)} {c.currency}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-semibold">
+                                {numFmt.format(c.total_employer_cost)} {c.currency}
+                              </td>
+                            </tr>
+                            {isExpanded && hasPeriods && (
+                              <tr className="bg-muted/15">
+                                <td colSpan={8} className="px-6 py-3">
+                                  <div className="overflow-x-auto rounded-md border border-border bg-background">
+                                    <table className="w-full text-[11px]">
+                                      <thead className="border-b bg-muted/30 text-left text-muted-foreground">
+                                        <tr>
+                                          <th className="px-3 py-1.5 font-medium">Período</th>
+                                          <th className="px-3 py-1.5 font-medium">Estado</th>
+                                          <th className="px-3 py-1.5 text-right font-medium">Func.</th>
+                                          <th className="px-3 py-1.5 text-right font-medium">Bruto</th>
+                                          <th className="px-3 py-1.5 text-right font-medium">Descontos</th>
+                                          <th className="px-3 py-1.5 text-right font-medium">INSS</th>
+                                          <th className="px-3 py-1.5 text-right font-medium">IRT</th>
+                                          <th className="px-3 py-1.5 text-right font-medium">Líquido</th>
+                                          <th className="px-3 py-1.5 text-right font-medium">Custo Empresa</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-border">
+                                        {c.periods.map((p) => (
+                                          <tr key={p.period_id}>
+                                            <td className="px-3 py-1.5 font-medium">{p.period_name}</td>
+                                            <td className="px-3 py-1.5 capitalize text-muted-foreground">{p.status}</td>
+                                            <td className="px-3 py-1.5 text-right font-mono">{p.employees_count}</td>
+                                            <td className="px-3 py-1.5 text-right font-mono">{numFmt.format(p.total_gross)}</td>
+                                            <td className="px-3 py-1.5 text-right font-mono text-rose-600">{numFmt.format(p.total_deductions)}</td>
+                                            <td className="px-3 py-1.5 text-right font-mono">{numFmt.format(p.total_inss)}</td>
+                                            <td className="px-3 py-1.5 text-right font-mono">{numFmt.format(p.total_irt)}</td>
+                                            <td className="px-3 py-1.5 text-right font-mono font-semibold text-emerald-600">{numFmt.format(p.total_net)}</td>
+                                            <td className="px-3 py-1.5 text-right font-mono font-semibold">{numFmt.format(p.total_employer_cost)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        )
+                      })}
+                    </tbody>
+                    <tfoot className="border-t-2 bg-muted/50 text-xs font-semibold">
+                      <tr>
+                        <td colSpan={2} className="px-3 py-2.5 uppercase text-muted-foreground">
+                          {t('companyReports.grandTotal', { defaultValue: 'Total Geral do Período' })}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono">
+                          {numFmt.format(visibleCompanies.reduce((sum, c) => sum + c.total_gross, 0))}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-rose-600">
+                          {numFmt.format(visibleCompanies.reduce((sum, c) => sum + c.total_deductions, 0))}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono">
+                          {numFmt.format(visibleCompanies.reduce((sum, c) => sum + c.total_inss, 0))}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono">
+                          {numFmt.format(visibleCompanies.reduce((sum, c) => sum + c.total_irt, 0))}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-emerald-600">
+                          {numFmt.format(visibleCompanies.reduce((sum, c) => sum + c.total_net, 0))} AOA
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono">
+                          {numFmt.format(visibleCompanies.reduce((sum, c) => sum + c.total_employer_cost, 0))} AOA
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
 
@@ -1946,9 +2103,8 @@ export function CompanyPayrollReportsTab({
                   return (
                     <label
                       key={opt.id}
-                      className={`flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 text-xs ${
-                        checked ? 'border-primary/50 bg-primary/10 font-medium' : 'border-border/60'
-                      }`}
+                      className={`flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 text-xs ${checked ? 'border-primary/50 bg-primary/10 font-medium' : 'border-border/60'
+                        }`}
                     >
                       <input
                         type="checkbox"

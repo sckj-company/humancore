@@ -13,6 +13,7 @@ use App\Models\PayrollPeriod;
 use App\Models\PayrollPeriodEvent;
 use App\Models\PayrollRecord;
 use App\Models\PayrollRecordItem;
+use App\Models\Setting;
 use App\Services\CloudinaryService;
 use App\Services\Payroll\PayrollEngineService;
 use App\Services\Payroll\PayrollInssComparisonService;
@@ -964,6 +965,13 @@ class PayrollController extends BaseController
     {
         $this->authorize('close', $period);
 
+        if ($this->requiresPayrollDocuments($period) && ! $period->report()->whereHas('documents')->exists()) {
+            return $this->error(
+                'Esta empresa exige pelo menos um documento anexo na folha salarial (PDF, Excel, etc.) antes de fechar ou marcar como paga.',
+                422
+            );
+        }
+
         try {
             $period->transitionTo('closed');
         } catch (InvalidArgumentException $e) {
@@ -1010,6 +1018,13 @@ class PayrollController extends BaseController
     public function pay(PayrollPeriod $period): JsonResponse
     {
         $this->authorize('pay', $period);
+
+        if ($this->requiresPayrollDocuments($period) && ! $period->report()->whereHas('documents')->exists()) {
+            return $this->error(
+                'Esta empresa exige pelo menos um documento anexo na folha salarial (PDF, Excel, etc.) antes de fechar ou marcar como paga.',
+                422
+            );
+        }
 
         if (! in_array($period->status, ['approved', 'closed'], true)) {
             return $this->error('Apenas períodos aprovados ou fechados podem ser marcados como pagos.', 422);
@@ -1428,5 +1443,16 @@ class PayrollController extends BaseController
         }
 
         return $pdf->download($filename);
+    }
+
+    private function requiresPayrollDocuments(PayrollPeriod $period): bool
+    {
+        $val = Setting::query()
+            ->where('tenant_id', $period->tenant_id)
+            ->where('group', 'payroll')
+            ->where('key', 'documents.require_attachments')
+            ->value('value');
+
+        return filter_var($val, FILTER_VALIDATE_BOOLEAN);
     }
 }

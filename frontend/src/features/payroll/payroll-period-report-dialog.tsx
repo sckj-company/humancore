@@ -495,7 +495,7 @@ function HistoricalCompleteReportDialogBody({
           )}
           <Input
             type="file"
-            accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.ods"
             className="h-9 text-xs"
             onChange={(e: ChangeEvent<HTMLInputElement>) => setSelectedFile(e.target.files?.[0] ?? null)}
           />
@@ -1206,7 +1206,7 @@ function PayrollPeriodReportDialogBody({
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
                     type="file"
-                    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
+                    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.ods"
                     className="h-8 min-w-[200px] flex-1 text-xs"
                     onChange={(e: ChangeEvent<HTMLInputElement>) =>
                       setPendingFiles((prev) => ({ ...prev, [def.type]: e.target.files?.[0] ?? null }))
@@ -1412,7 +1412,7 @@ function PayrollPeriodReportDialogBody({
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.ods"
                   className="h-8 min-w-[200px] flex-1 bg-background text-xs"
                   onChange={(e: ChangeEvent<HTMLInputElement>) =>
                     setOtherDrafts((prev) =>

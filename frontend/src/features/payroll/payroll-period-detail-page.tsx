@@ -371,17 +371,6 @@ export function PayrollPeriodDetailPage() {
     || hasPermission(user, 'approve_payroll')
     || hasPermission(user, 'close_payroll')
 
-  const deletePeriodMutation = useMutation({
-    mutationFn: () => api.delete(`payroll/periods/${id}`),
-    onSuccess: () => {
-      toast.success(t('payroll.feedback.deleted', { defaultValue: 'Folha salarial eliminada com sucesso.' }))
-      qc.invalidateQueries({ queryKey: ['payroll-periods'] })
-      navigate('/payroll')
-    },
-    onError: (e) =>
-      toast.error(getApiErrorMessage(e, t('payroll.detail.messages.deleteError', { defaultValue: 'Não foi possível eliminar a folha salarial.' }))),
-  })
-
   const markHistoricalMutation = useMutation({
     mutationFn: () => api.post<PayrollPeriod>(`payroll/periods/${id}/mark-historical`, { status: 'paid' }),
     onSuccess: () => {
@@ -731,7 +720,7 @@ export function PayrollPeriodDetailPage() {
                   {t('payroll.duplicate.button', { defaultValue: 'Duplicar Folha' })}
                 </Button>
               )}
-              {(data.status === 'approved' || data.status === 'closed' || data.status === 'paid') && (
+              {(data.can_attach_documents ?? !['cancelled', 'failed'].includes(data.status)) && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -742,6 +731,11 @@ export function PayrollPeriodDetailPage() {
                   {(data.report?.documents_count ?? 0) > 0 && (
                     <Badge variant="secondary" className="ml-1.5 h-4 px-1 text-[10px]">
                       {data.report?.documents_count}
+                    </Badge>
+                  )}
+                  {data.require_payroll_documents && (data.report?.documents_count ?? 0) === 0 && (
+                    <Badge variant="outline" className="ml-1.5 h-4 border-amber-500/40 bg-amber-500/10 px-1.5 text-[10px] text-amber-700 dark:text-amber-300">
+                      Anexo obrigatório
                     </Badge>
                   )}
                 </Button>
@@ -756,33 +750,6 @@ export function PayrollPeriodDetailPage() {
                   {t('payroll.detail.reopen')}
                 </Button>
               )}
-              {!['approved', 'closed', 'paid'].includes(data.status) &&
-                (hasPermission(user, 'delete_payroll') ||
-                  hasPermission(user, 'process_payroll') ||
-                  hasPermission(user, 'create_payroll')) && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-destructive border-destructive/40 hover:bg-destructive/10"
-                    disabled={deletePeriodMutation.isPending}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `Confirma a eliminação definitiva da folha "${data.name}"? Esta operação é permitida apenas antes da aprovação.`,
-                        )
-                      ) {
-                        deletePeriodMutation.mutate()
-                      }
-                    }}
-                  >
-                    {deletePeriodMutation.isPending ? (
-                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                    )}
-                    {t('payroll.detail.deletePeriod', { defaultValue: 'Eliminar Folha' })}
-                  </Button>
-                )}
             </div>
           </div>
         </CardContent>
@@ -1117,6 +1084,24 @@ const STANDARD_COMPONENTS = [
 
 const NON_EDITABLE_CODES = new Set(['inss', 'irt', 'employer_inss'])
 
+function getRecordAdditionals(record: PayrollRecord): number {
+  if (record.additional_earnings != null) {
+    return Math.max(0, Number(record.additional_earnings))
+  }
+  if (record.items && record.items.length > 0) {
+    return record.items
+      .filter((item) => item.category === 'earning' && item.code !== 'base_salary')
+      .reduce((sum, item) => sum + Math.max(0, Number(item.amount)), 0)
+  }
+  return Math.max(0, (record.gross_salary ?? 0) - (record.base_salary ?? 0))
+}
+
+function getRecordAdditionalsSummary(record: PayrollRecord): string {
+  const items = (record.items ?? []).filter((item) => item.category === 'earning' && item.code !== 'base_salary' && Number(item.amount) > 0)
+  if (items.length === 0) return ''
+  return items.map((item) => `${item.name}: ${fmtCurrency(Number(item.amount))}`).join(' · ')
+}
+
 function buildDraftFromRecord(record: PayrollRecord): RecordDraft {
   const existingComponents: Record<string, string> = {}
   if (record.manual_adjustments?.components) {
@@ -1351,6 +1336,7 @@ function SummaryTab({
   }
 
   const canViewBase = hasFieldPermission(user, 'payroll', 'base_salary', 'view')
+  const canViewAllowances = hasFieldPermission(user, 'payroll', 'allowances', 'view')
   const canViewGross = hasFieldPermission(user, 'payroll', 'gross_salary', 'view')
   const canViewInss = hasFieldPermission(user, 'payroll', 'inss', 'view')
   const canViewIrt = hasFieldPermission(user, 'payroll', 'irt', 'view')
@@ -1364,6 +1350,7 @@ function SummaryTab({
   const visibleColumnCount = 4
     + (canReorderRecords ? 1 : 0)
     + (canViewBase ? 1 : 0)
+    + (canViewAllowances ? 1 : 0)
     + (canViewGross ? 1 : 0)
     + (canViewInss ? 1 : 0)
     + (canViewIrt ? 1 : 0)
@@ -1614,6 +1601,8 @@ function SummaryTab({
 
   const canDownloadPayslip = periodStatus === 'approved' || periodStatus === 'paid' || periodStatus === 'closed'
 
+  const totalsBase = filteredRecords.reduce((s, r) => s + (r.base_salary ?? 0), 0)
+  const totalsAdditionals = filteredRecords.reduce((s, r) => s + getRecordAdditionals(r), 0)
   const totalsGross = filteredRecords.reduce((s, r) => s + (r.gross_salary ?? 0), 0)
   const totalsNet = filteredRecords.reduce((s, r) => s + (r.net_salary ?? 0), 0)
   const totalsInss = filteredRecords.reduce((sum, record) => sum + (getPayrollComponent(record, 'inss')?.amount ?? 0), 0)
@@ -1884,6 +1873,11 @@ function SummaryTab({
                 </th>
                 <th className="px-5 py-3 font-medium">{t('payroll.detail.employee')}</th>
                 {canViewBase && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.base')}</th>}
+                {canViewAllowances && (
+                  <th className="px-5 py-3 font-medium text-right">
+                    {t('payroll.detail.additionals', { defaultValue: 'Adicionais' })}
+                  </th>
+                )}
                 {canViewGross && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.gross')}</th>}
                 {canViewInss && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.inss')}</th>}
                 {canViewIrt && <th className="px-5 py-3 font-medium text-right">{t('payroll.detail.irt')}</th>}
@@ -1995,6 +1989,18 @@ function SummaryTab({
                         </div>
                       </td>
                       {canViewBase && <td className="px-5 py-3 text-right font-mono text-muted-foreground">{fmtCurrency(r.base_salary)}</td>}
+                      {canViewAllowances && (() => {
+                        const addVal = getRecordAdditionals(r)
+                        const addTitle = getRecordAdditionalsSummary(r)
+                        return (
+                          <td
+                            className={`px-5 py-3 text-right font-mono ${addVal > 0 ? 'text-emerald-600 font-medium' : 'text-muted-foreground'}`}
+                            title={addTitle || undefined}
+                          >
+                            {addVal > 0 ? `+${fmtCurrency(addVal)}` : fmtCurrency(0)}
+                          </td>
+                        )
+                      })()}
                       {canViewGross && <td className="px-5 py-3 text-right font-mono font-medium">{fmtCurrency(r.gross_salary)}</td>}
                       {canViewInss && (
                         <td className="px-5 py-3 text-right font-mono text-orange-600" onClick={(e) => e.stopPropagation()}>
@@ -2413,7 +2419,8 @@ function SummaryTab({
                 {canReorderRecords && <td className="w-8 pl-3 pr-0 py-3" />}
                 <td className="w-10 px-4 py-3" />
                 <td className="px-5 py-3 text-muted-foreground uppercase text-xs">{t('payroll.detail.totals')}</td>
-                {canViewBase && <td className="px-5 py-3 text-right font-mono">—</td>}
+                {canViewBase && <td className="px-5 py-3 text-right font-mono text-muted-foreground">{fmtCurrency(totalsBase)}</td>}
+                {canViewAllowances && <td className="px-5 py-3 text-right font-mono text-emerald-600">{fmtCurrency(totalsAdditionals)}</td>}
                 {canViewGross && <td className="px-5 py-3 text-right font-mono">{fmtCurrency(totalsGross)}</td>}
                 {canViewInss && <td className="px-5 py-3 text-right font-mono text-orange-600">{fmtCurrency(totalsInss)}</td>}
                 {canViewIrt && <td className="px-5 py-3 text-right font-mono text-orange-600">{fmtCurrency(totalsIrt)}</td>}
@@ -2765,6 +2772,7 @@ function EmployeeRecordDetail({
   const { t, i18n } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const canViewBase = hasFieldPermission(user, 'payroll', 'base_salary', 'view')
+  const canViewAllowances = hasFieldPermission(user, 'payroll', 'allowances', 'view')
   const canViewGross = hasFieldPermission(user, 'payroll', 'gross_salary', 'view')
   const canViewInss = hasFieldPermission(user, 'payroll', 'inss', 'view')
   const canViewIrt = hasFieldPermission(user, 'payroll', 'irt', 'view')
@@ -2798,8 +2806,15 @@ function EmployeeRecordDetail({
   return (
     <div className="space-y-4">
       {/* KPI mini-cards */}
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-7">
+      <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-8">
         {canViewBase && <MiniKpi label={t('payroll.detail.salaryBase')} value={fmtCurrency(record.base_salary)} />}
+        {canViewAllowances && (
+          <MiniKpi
+            label={t('payroll.detail.additionals', { defaultValue: 'Adicionais' })}
+            value={fmtCurrency(getRecordAdditionals(record))}
+            success={getRecordAdditionals(record) > 0}
+          />
+        )}
         {canViewGross && <MiniKpi label={t('payroll.detail.salaryGross')} value={fmtCurrency(record.gross_salary)} highlight />}
         {canViewInss && <MiniKpi label={inssLabel} value={inssEmployee == null ? '—' : formatSignedAmount(-inssEmployee)} danger />}
         {canViewIrt && <MiniKpi label={t('payroll.detail.irt')} value={formatSignedAmount(-irtAmount)} danger />}

@@ -187,6 +187,22 @@ export function SettingsPage() {
     },
     onError: (error) => toast.error(getApiErrorMessage(error, t('settingsPage.documentsSaveError'))),
   })
+  const requirePayrollDocuments = Boolean(
+    data?.payroll?.find((setting) => setting.key === 'documents.require_attachments')?.value,
+  )
+  const toggleRequirePayrollDocuments = useMutation({
+    mutationFn: (required: boolean) => api.put('settings/bulk', {
+      group: 'payroll',
+      values: { 'documents.require_attachments': required },
+    }),
+    onSuccess: () => {
+      toast.success(t('settingsPage.payrollDocumentsSettingSaved', {
+        defaultValue: 'Obrigatoriedade de documentos na folha salarial atualizada.',
+      }))
+      queryClient.invalidateQueries({ queryKey: ['settings'] })
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, t('settingsPage.saveError'))),
+  })
   const saveGlobalRemuneration = useMutation({
     mutationFn: () => {
       const num = (val: string) => {
@@ -666,6 +682,47 @@ export function SettingsPage() {
                 {t('settingsPage.saveDocuments')}
               </Button>
             </CardFooter>
+          </Card>
+
+          <Card className="mt-6">
+            <CardHeader>
+              <CardTitle>
+                {t('settingsPage.payrollDocumentsTitle', { defaultValue: 'Documentos da Folha Salarial Mensal' })}
+              </CardTitle>
+              <CardDescription>
+                {t('settingsPage.payrollDocumentsDescription', {
+                  defaultValue: 'Configure para esta empresa se é obrigatório anexar documentos (PDF, Excel, etc.) antes de fechar ou marcar a folha salarial como paga.',
+                })}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">
+                    {t('settingsPage.requirePayrollDocumentsLabel', {
+                      defaultValue: 'Exigir documento anexo obrigatório na folha salarial',
+                    })}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {requirePayrollDocuments
+                      ? t('settingsPage.requirePayrollDocumentsEnabledHint', {
+                          defaultValue: 'Ativo: a folha só pode ser fechada ou marcada como paga após anexar pelo menos um ficheiro (PDF, Excel, etc.).',
+                        })
+                      : t('settingsPage.requirePayrollDocumentsDisabledHint', {
+                          defaultValue: 'Opcional: a folha pode ser fechada e paga mesmo sem anexos, mas continua a permitir guardar PDF ou Excel por mês.',
+                        })}
+                  </p>
+                </div>
+                <Switch
+                  checked={requirePayrollDocuments}
+                  disabled={toggleRequirePayrollDocuments.isPending}
+                  onCheckedChange={(checked) => toggleRequirePayrollDocuments.mutate(checked)}
+                  aria-label={t('settingsPage.requirePayrollDocumentsLabel', {
+                    defaultValue: 'Exigir documento anexo obrigatório na folha salarial',
+                  })}
+                />
+              </div>
+            </CardContent>
           </Card>
         </TabsContent>
       </Tabs>

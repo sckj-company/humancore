@@ -100,6 +100,11 @@ class PayrollPeriod extends Model
         return in_array($this->status, PayrollPeriodReport::REPORTABLE_PERIOD_STATUSES, true);
     }
 
+    public function canAttachDocuments(): bool
+    {
+        return ! in_array($this->status, ['cancelled', 'failed'], true);
+    }
+
     public function isExternalHistorical(): bool
     {
         return (bool) (($this->totals_snapshot['is_external'] ?? false) === true);

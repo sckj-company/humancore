@@ -69,8 +69,8 @@ class PayrollPeriodReportController extends BaseController
 
     public function storeDocument(Request $request, PayrollPeriod $period): JsonResponse
     {
-        $this->reportService->assertReportable($period);
-        $this->authorize('manageReport', $period);
+        $this->reportService->assertAttachable($period);
+        $this->authorize('manageDocuments', $period);
 
         $this->normalizeBooleanInputs($request, ['is_paid', 'is_sent', 'is_summary_complete', 'sent_not_needed', 'paid_not_needed']);
 
@@ -150,8 +150,8 @@ class PayrollPeriodReportController extends BaseController
         PayrollPeriod $period,
         PayrollPeriodReportDocument $document,
     ): JsonResponse {
-        $this->reportService->assertReportable($period);
-        $this->authorize('manageReport', $period);
+        $this->reportService->assertAttachable($period);
+        $this->authorize('manageDocuments', $period);
         $this->assertDocumentBelongsToPeriod($period, $document);
 
         $this->normalizeBooleanInputs($request, ['is_paid', 'is_sent', 'sent_not_needed', 'paid_not_needed']);
@@ -190,8 +190,8 @@ class PayrollPeriodReportController extends BaseController
         PayrollPeriod $period,
         PayrollPeriodReportDocument $document,
     ): JsonResponse {
-        $this->reportService->assertReportable($period);
-        $this->authorize('manageReport', $period);
+        $this->reportService->assertAttachable($period);
+        $this->authorize('manageDocuments', $period);
         $this->assertDocumentBelongsToPeriod($period, $document);
 
         $this->reportService->deleteDocument($document, $request->user());

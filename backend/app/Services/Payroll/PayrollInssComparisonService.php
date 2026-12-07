@@ -9,6 +9,9 @@ use App\Models\User;
 use App\Services\CloudinaryService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -338,10 +341,270 @@ class PayrollInssComparisonService
      */
     public function compareWithPdf(UploadedFile $pdfFile, ?int $periodId = null, ?array $allowedDeptIds = null): array
     {
-        $text = $this->extractPdfText($pdfFile);
-        $parsed = $this->parseInssVirtualPdf($text);
+        $text = '';
+        try {
+            $text = $this->extractPdfText($pdfFile);
+        } catch (RuntimeException $e) {
+            if (! filled(config('services.groq.key'))) {
+                throw $e;
+            }
+        }
+
+        $parsed = null;
+        if (filled(config('services.groq.key'))) {
+            try {
+                $aiParsed = $this->parseInssPdfWithAi($pdfFile, $text !== '' ? $text : null);
+                if (! empty($aiParsed['rows'])) {
+                    $parsed = $aiParsed;
+                }
+            } catch (\Throwable $e) {
+                Log::warning('PayrollInssComparisonService: falha na extração por IA Groq, a usar fallback regex.', [
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        if ($parsed === null) {
+            if ($text === '') {
+                $text = $this->extractPdfText($pdfFile);
+            }
+            $parsed = $this->parseInssVirtualPdf($text);
+        }
 
         return $this->compareParsedPdfWithSystem($parsed, $periodId, $allowedDeptIds);
+    }
+
+    /**
+     * Extrai os registos da folha do INSS usando a API Groq (texto por página com fallback visual para PDFs digitalizados).
+     *
+     * @return array{month_label: ?string, rows: array<int, array<string, mixed>>, footer_totals: array<string, float>}
+     */
+    public function parseInssPdfWithAi(UploadedFile $pdfFile, ?string $extractedText = null): array
+    {
+        $apiKey = (string) config('services.groq.key');
+        if (trim($apiKey) === '') {
+            throw new RuntimeException('Chave da API Groq não configurada.');
+        }
+
+        $monthLabel = null;
+        $rows = [];
+        $footerTotals = [];
+
+        $text = $extractedText;
+        if ($text === null) {
+            try {
+                $text = $this->extractPdfText($pdfFile);
+            } catch (RuntimeException) {
+                $text = '';
+            }
+        }
+
+        $pages = collect(explode("\f", $text))
+            ->map(fn (string $page): string => trim($page))
+            ->filter(fn (string $page): bool => $page !== '')
+            ->values();
+
+        if ($pages->isNotEmpty()) {
+            foreach ($pages->chunk(2) as $chunk) {
+                $chunkText = $chunk->implode("\n\n--- PÁGINA SEGUINTE ---\n\n");
+                $decoded = $this->callGroqForInssExtraction([[
+                    'type' => 'text',
+                    'text' => $this->inssAiPrompt()."\n\nTexto extraído do PDF:\n".$chunkText,
+                ]]);
+                $this->mergeAiInssChunk($decoded, $monthLabel, $rows, $footerTotals);
+            }
+        } else {
+            $realPath = $pdfFile->getRealPath();
+            if (! $realPath || ! is_file($realPath)) {
+                throw new RuntimeException('Ficheiro PDF inválido ou inacessível.');
+            }
+
+            $tempDir = sys_get_temp_dir().'/humancore-inss-ocr-'.Str::uuid();
+            File::makeDirectory($tempDir, 0700, true);
+            try {
+                $prefix = $tempDir.'/page';
+                $render = new Process(['pdftoppm', '-jpeg', '-scale-to', '1800', $realPath, $prefix]);
+                $render->setTimeout(60);
+                $render->run();
+                if (! $render->isSuccessful()) {
+                    throw new RuntimeException('Não foi possível converter as páginas do PDF para leitura por IA.');
+                }
+
+                $pagePaths = glob($prefix.'-*.jpg') ?: [];
+                sort($pagePaths, SORT_NATURAL);
+                if ($pagePaths === []) {
+                    throw new RuntimeException('Nenhuma página foi gerada a partir do PDF.');
+                }
+
+                foreach (array_chunk($pagePaths, 3) as $chunkPaths) {
+                    $content = [['type' => 'text', 'text' => $this->inssAiPrompt()]];
+                    foreach ($chunkPaths as $pagePath) {
+                        $bytes = file_get_contents($pagePath);
+                        if ($bytes === false) {
+                            continue;
+                        }
+                        $content[] = [
+                            'type' => 'image_url',
+                            'image_url' => ['url' => 'data:image/jpeg;base64,'.base64_encode($bytes)],
+                        ];
+                    }
+                    $decoded = $this->callGroqForInssExtraction($content);
+                    $this->mergeAiInssChunk($decoded, $monthLabel, $rows, $footerTotals);
+                }
+            } finally {
+                File::deleteDirectory($tempDir);
+            }
+        }
+
+        if ($monthLabel === null && $text !== '' && preg_match('/FOLHA\s+DE\s+REMUNERA[ÇC][ÕO]ES\s+DO\s+M[ÊE]S\s+DE\s+([^\r\n]+)/iu', $text, $m)) {
+            $monthLabel = trim($m[1]);
+        }
+
+        return [
+            'month_label' => $monthLabel,
+            'rows' => $rows,
+            'footer_totals' => $footerTotals,
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $content
+     * @return array<string, mixed>
+     */
+    private function callGroqForInssExtraction(array $content): array
+    {
+        $baseUrl = rtrim((string) config('services.groq.base_url'), '/');
+        $response = Http::timeout(90)
+            ->connectTimeout(10)
+            ->withToken((string) config('services.groq.key'))
+            ->post($baseUrl.'/chat/completions', [
+                'model' => config('services.groq.model'),
+                'temperature' => 0,
+                'max_completion_tokens' => 4096,
+                'response_format' => ['type' => 'json_object'],
+                'messages' => [[
+                    'role' => 'user',
+                    'content' => $content,
+                ]],
+            ]);
+
+        if (! $response->successful()) {
+            throw new RuntimeException('Falha na comunicação com o serviço de IA Groq (HTTP '.$response->status().').');
+        }
+
+        $raw = data_get($response->json(), 'choices.0.message.content');
+        if (! is_string($raw) || trim($raw) === '') {
+            throw new RuntimeException('O serviço de IA Groq devolveu uma resposta vazia.');
+        }
+
+        $decoded = json_decode($raw, true);
+        if (! is_array($decoded)) {
+            if (preg_match('/\{.*\}/s', $raw, $m)) {
+                $decoded = json_decode($m[0], true);
+            }
+        }
+
+        if (! is_array($decoded)) {
+            throw new RuntimeException('Não foi possível interpretar o JSON devolvido pelo serviço de IA.');
+        }
+
+        return $decoded;
+    }
+
+    /**
+     * @param  array<string, mixed>  $decoded
+     * @param  array<int, array<string, mixed>>  $rows
+     * @param  array<string, float>  $footerTotals
+     */
+    private function mergeAiInssChunk(array $decoded, ?string &$monthLabel, array &$rows, array &$footerTotals): void
+    {
+        if ($monthLabel === null && is_string($decoded['month_label'] ?? null) && trim($decoded['month_label']) !== '') {
+            $monthLabel = trim($decoded['month_label']);
+        }
+
+        foreach (($decoded['rows'] ?? []) as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $name = trim((string) preg_replace('/\s+/', ' ', (string) ($item['name'] ?? '')));
+            $niss = trim((string) preg_replace('/\D+/', '', (string) ($item['social_security_id'] ?? '')));
+            if ($name === '' && $niss === '') {
+                continue;
+            }
+
+            $employeeRate = $this->parseFlexibleNumber($item['employee_rate'] ?? 3.0);
+            $employerRate = $this->parseFlexibleNumber($item['employer_rate'] ?? 8.0);
+            if ($employeeRate <= 0) {
+                $employeeRate = 3.0;
+            }
+            if ($employerRate <= 0) {
+                $employerRate = 8.0;
+            }
+
+            $baseSalary = $this->parseFlexibleNumber($item['base_salary'] ?? 0);
+            $additional = $this->parseFlexibleNumber($item['additional_remunerations'] ?? 0);
+            $total = $this->parseFlexibleNumber($item['total'] ?? ($baseSalary + $additional));
+
+            $rows[] = [
+                'name' => $name,
+                'social_security_id' => $niss,
+                'employee_rate' => $employeeRate,
+                'employer_rate' => $employerRate,
+                'base_salary' => $baseSalary,
+                'additional_remunerations' => $additional,
+                'total' => $total,
+                'employee_inss' => round($total * ($employeeRate / 100), 2),
+                'employer_inss' => round($total * ($employerRate / 100), 2),
+            ];
+        }
+
+        $footer = $decoded['footer_totals'] ?? null;
+        if (is_array($footer)) {
+            foreach ([
+                'total_base_salary',
+                'total_additional_remunerations',
+                'total_inss_base',
+                'total_employee_inss',
+                'total_employer_inss',
+                'total_inss',
+            ] as $key) {
+                if (array_key_exists($key, $footer) && $footer[$key] !== null && $footer[$key] !== '') {
+                    $footerTotals[$key] = $this->parseFlexibleNumber($footer[$key]);
+                }
+            }
+        }
+    }
+
+    private function inssAiPrompt(): string
+    {
+        return 'Extract all employee rows from this Angolan INSS Virtual "Folha de Remunerações" PDF. '
+            .'Join multi-line employee names into one full name string without truncation. '
+            .'Return JSON only with keys: '
+            .'month_label (string or null, e.g. "NOVEMBRO DE 2026"), '
+            .'rows (array of {name: string, social_security_id: string, employee_rate: number, employer_rate: number, base_salary: number, additional_remunerations: number, total: number}), '
+            .'footer_totals (object or null with {total_base_salary, total_additional_remunerations, total_inss_base, total_employee_inss, total_employer_inss, total_inss}). '
+            .'Use plain decimal numbers (e.g. 100000.00). Never invent rows.';
+    }
+
+    private function parseFlexibleNumber(mixed $raw): float
+    {
+        if (is_int($raw) || is_float($raw)) {
+            return round((float) $raw, 2);
+        }
+
+        $str = trim((string) $raw);
+        if ($str === '') {
+            return 0.0;
+        }
+        $str = str_replace(['%', ' '], '', $str);
+
+        if (preg_match('/^\d{1,3}(\.\d{3})*,\d{1,2}$/', $str) || (str_contains($str, ',') && ! str_contains($str, '.'))) {
+            return $this->parsePtNumber($str);
+        }
+
+        $clean = str_replace(',', '', $str);
+
+        return round((float) $clean, 2);
     }
 
     /**
@@ -559,6 +822,7 @@ class PayrollInssComparisonService
      */
     public function parseInssVirtualPdf(string $text): array
     {
+        $text = str_replace("\f", "\n", $text);
         $lines = preg_split("/\r\n|\n|\r/", $text) ?: [];
 
         $monthLabel = null;

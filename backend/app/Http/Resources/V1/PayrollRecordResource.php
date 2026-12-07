@@ -29,6 +29,13 @@ class PayrollRecordResource extends JsonResource
             'payroll_period_id' => $this->payroll_period_id,
             'period_name' => $this->whenLoaded('period', fn () => $this->period?->displayName()),
             'base_salary' => $canBaseSalary ? (float) $this->base_salary : null,
+            'additional_earnings' => ($canAllowances || $canGross)
+                ? ($this->relationLoaded('items')
+                    ? round((float) $this->items
+                        ->filter(fn ($item) => $item->category === 'earning' && $item->code !== 'base_salary')
+                        ->sum(fn ($item) => max(0.0, (float) $item->amount)), 2)
+                    : round(max(0.0, (float) $this->gross_salary - (float) $this->base_salary), 2))
+                : null,
             'gross_salary' => $canGross ? (float) $this->gross_salary : null,
             'total_earnings' => $canAllowances ? (float) $this->total_earnings : null,
             'total_deductions' => $canDeductions ? (float) $this->total_deductions : null,

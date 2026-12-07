@@ -923,6 +923,8 @@ export interface PayrollPeriod {
   total_gross?: number
   total_net?: number
   is_reportable?: boolean
+  can_attach_documents?: boolean
+  require_payroll_documents?: boolean
   report?: PayrollPeriodReport | null
   records?: PayrollRecord[]
   events?: PayrollPeriodEvent[]
@@ -956,6 +958,7 @@ export interface PayrollRecord {
   sort_order?: number | null
   payroll_period_id: number
   base_salary: number
+  additional_earnings?: number | null
   gross_salary: number
   total_earnings: number
   total_deductions: number

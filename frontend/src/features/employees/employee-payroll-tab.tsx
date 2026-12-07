@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Ban, ChevronDown, ChevronRight, Loader2, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Ban, ChevronDown, ChevronRight, ExternalLink, Loader2, Plus, Receipt, RotateCcw, Save, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
@@ -77,6 +78,302 @@ const ALLOWANCE_CONFIG: { key: AllowanceKey; titleKey: string; periodEditable: b
   { key: 'additional', titleKey: 'employeeDetail.text.additionalAllowance', periodEditable: false },
   { key: 'bonus', titleKey: 'employeeDetail.text.bonusAllowance', periodEditable: false },
 ]
+
+interface EmployeePayrollHistoryItem {
+  code: string
+  name: string
+  amount: number
+  category: string
+}
+
+interface EmployeePayrollHistoryRecord {
+  record_id: number
+  period_id: number
+  period_name: string
+  period_type: string
+  period_start: string | null
+  period_end: string | null
+  period_status: string
+  record_status: string
+  base_salary: number
+  gross_salary: number
+  inss_employee: number
+  irt: number
+  other_deductions: number
+  total_deductions: number
+  net_salary: number
+  employer_inss: number
+  employer_cost: number
+  earnings_items: EmployeePayrollHistoryItem[]
+  deduction_items: EmployeePayrollHistoryItem[]
+}
+
+interface EmployeePayrollHistoryResponse {
+  currency: string
+  available_years: number[]
+  summary: {
+    periods_count: number
+    total_base_salary: number
+    total_earnings: number
+    total_deductions: number
+    total_inss: number
+    total_irt: number
+    total_other_deductions: number
+    total_net: number
+    total_employer_inss: number
+    total_employer_cost: number
+  }
+  records: EmployeePayrollHistoryRecord[]
+}
+
+function fmtMoney(value: number) {
+  return value.toLocaleString('pt-AO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function EmployeePayrollHistorySection({ employeeId }: { employeeId: number }) {
+  const [selectedYear, setSelectedYear] = useState<string>('all')
+  const [expandedRecords, setExpandedRecords] = useState<Set<number>>(() => new Set())
+
+  const historyQuery = useQuery({
+    queryKey: ['employees', employeeId, 'payroll-history', selectedYear],
+    queryFn: () =>
+      api.get<EmployeePayrollHistoryResponse>(`employees/${employeeId}/payroll-history`, {
+        ...(selectedYear !== 'all' ? { year: Number(selectedYear) } : {}),
+      }),
+  })
+
+  const toggleRecord = (recordId: number) => {
+    setExpandedRecords((prev) => {
+      const next = new Set(prev)
+      if (next.has(recordId)) next.delete(recordId)
+      else next.add(recordId)
+      return next
+    })
+  }
+
+  const data = historyQuery.data
+  const currency = data?.currency ?? 'AOA'
+  const summary = data?.summary
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Receipt className="h-4 w-4 text-primary" />
+              Resumo de Recebimentos &amp; Descontos por Período
+            </CardTitle>
+            <CardDescription>
+              Histórico organizado de proventos ganhos, descontos aplicados (INSS, IRT e outros) e salário líquido recebido por período.
+            </CardDescription>
+          </div>
+          <div className="w-full sm:w-40">
+            <Select value={selectedYear} onValueChange={setSelectedYear}>
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue placeholder="Todos os anos" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos os anos</SelectItem>
+                {(data?.available_years ?? []).map((yr) => (
+                  <SelectItem key={yr} value={String(yr)}>
+                    {yr}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        {historyQuery.isLoading ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : historyQuery.isError ? (
+          <ErrorState message="Não foi possível carregar o histórico salarial deste funcionário." onRetry={() => historyQuery.refetch()} />
+        ) : !data || data.records.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            Este funcionário ainda não possui folhas salariais processadas no período selecionado.
+          </p>
+        ) : (
+          <>
+            {summary && (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-lg border border-border bg-muted/20 p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <TrendingUp className="h-3.5 w-3.5 text-emerald-600" />
+                    Total Recebimentos (Bruto)
+                  </div>
+                  <p className="mt-1 font-mono text-lg font-bold text-emerald-600">
+                    {fmtMoney(summary.total_earnings)} <span className="text-xs font-normal text-muted-foreground">{currency}</span>
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-muted/20 p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <TrendingDown className="h-3.5 w-3.5 text-rose-600" />
+                    Total Descontos &amp; Impostos
+                  </div>
+                  <p className="mt-1 font-mono text-lg font-bold text-rose-600">
+                    {fmtMoney(summary.total_deductions)} <span className="text-xs font-normal text-muted-foreground">{currency}</span>
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground font-mono">
+                    INSS: {fmtMoney(summary.total_inss)} · IRT: {fmtMoney(summary.total_irt)} · Outros: {fmtMoney(summary.total_other_deductions)}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-muted/20 p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Wallet className="h-3.5 w-3.5 text-primary" />
+                    Total Líquido Recebido
+                  </div>
+                  <p className="mt-1 font-mono text-lg font-bold text-primary">
+                    {fmtMoney(summary.total_net)} <span className="text-xs font-normal text-muted-foreground">{currency}</span>
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-muted/20 p-3.5">
+                  <div className="text-xs text-muted-foreground">Períodos Processados</div>
+                  <p className="mt-1 font-mono text-lg font-bold">{summary.periods_count}</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground font-mono">
+                    Base acumulada: {fmtMoney(summary.total_base_salary)} {currency}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full text-sm">
+                <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="w-9 px-3 py-2.5" />
+                    <th className="px-3 py-2.5 font-medium">Período</th>
+                    <th className="px-3 py-2.5 font-medium">Estado</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Salário Base</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Recebimentos (Bruto)</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Descontos (INSS / IRT / Outros)</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Líquido</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {data.records.map((rec) => {
+                    const isExpanded = expandedRecords.has(rec.record_id)
+                    return (
+                      <Fragment key={rec.record_id}>
+                        <tr className={isExpanded ? 'bg-muted/25' : 'hover:bg-muted/20'}>
+                          <td className="px-3 py-2.5 text-center">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="h-7 w-7"
+                              onClick={() => toggleRecord(rec.record_id)}
+                              title="Ver detalhes de recebimentos e descontos"
+                            >
+                              {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                            </Button>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <Link
+                              to={`/payroll/${rec.period_id}`}
+                              className="inline-flex items-center gap-1 font-medium text-foreground hover:text-primary hover:underline"
+                            >
+                              {rec.period_name}
+                              <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                            </Link>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <Badge variant="outline" className="text-[11px] capitalize">
+                              {rec.period_status}
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-xs">{fmtMoney(rec.base_salary)}</td>
+                          <td className="px-3 py-2.5 text-right font-mono text-xs font-medium text-emerald-600">
+                            {fmtMoney(rec.gross_salary)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-xs">
+                            <div className="font-medium text-rose-600">{fmtMoney(rec.total_deductions)}</div>
+                            <div className="text-[10px] text-muted-foreground">
+                              {fmtMoney(rec.inss_employee)} / {fmtMoney(rec.irt)} / {fmtMoney(rec.other_deductions)}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-xs font-semibold text-primary">
+                            {fmtMoney(rec.net_salary)} {currency}
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="bg-muted/10">
+                            <td colSpan={7} className="px-5 py-4">
+                              <div className="grid gap-4 md:grid-cols-2">
+                                <div className="rounded-md border border-emerald-500/25 bg-emerald-500/[0.03] p-3">
+                                  <p className="mb-2 flex items-center justify-between text-xs font-semibold uppercase text-emerald-700 dark:text-emerald-300">
+                                    <span>Recebimentos (Proventos)</span>
+                                    <span className="font-mono">{fmtMoney(rec.gross_salary)} {currency}</span>
+                                  </p>
+                                  {rec.earnings_items.length === 0 ? (
+                                    <p className="text-xs text-muted-foreground">Sem itens detalhados.</p>
+                                  ) : (
+                                    <ul className="space-y-1 text-xs">
+                                      {rec.earnings_items.map((item, idx) => (
+                                        <li key={`${item.code}-${idx}`} className="flex items-center justify-between gap-2">
+                                          <span className="text-muted-foreground">{item.name}</span>
+                                          <span className="font-mono font-medium">{fmtMoney(item.amount)}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                                <div className="rounded-md border border-rose-500/25 bg-rose-500/[0.03] p-3">
+                                  <p className="mb-2 flex items-center justify-between text-xs font-semibold uppercase text-rose-700 dark:text-rose-300">
+                                    <span>Descontos &amp; Impostos</span>
+                                    <span className="font-mono">{fmtMoney(rec.total_deductions)} {currency}</span>
+                                  </p>
+                                  {rec.deduction_items.length === 0 ? (
+                                    <p className="text-xs text-muted-foreground">Sem descontos aplicados.</p>
+                                  ) : (
+                                    <ul className="space-y-1 text-xs">
+                                      {rec.deduction_items.map((item, idx) => (
+                                        <li key={`${item.code}-${idx}`} className="flex items-center justify-between gap-2">
+                                          <span className="text-muted-foreground">{item.name}</span>
+                                          <span className="font-mono font-medium text-rose-600">− {fmtMoney(item.amount)}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="mt-3 flex flex-wrap items-center justify-end gap-4 border-t border-border/60 pt-2 text-xs font-mono">
+                                <span className="text-muted-foreground">Recebimentos: <strong>{fmtMoney(rec.gross_salary)}</strong></span>
+                                <span className="text-muted-foreground">− Descontos: <strong className="text-rose-600">{fmtMoney(rec.total_deductions)}</strong></span>
+                                <span className="text-primary">= Líquido: <strong>{fmtMoney(rec.net_salary)} {currency}</strong></span>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  })}
+                </tbody>
+                {summary && (
+                  <tfoot className="border-t-2 border-border bg-muted/40 text-xs font-semibold">
+                    <tr>
+                      <td colSpan={3} className="px-3 py-2.5 uppercase text-muted-foreground">
+                        Totais ({summary.periods_count} período(s))
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono">{fmtMoney(summary.total_base_salary)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-emerald-600">{fmtMoney(summary.total_earnings)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-rose-600">{fmtMoney(summary.total_deductions)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-primary">{fmtMoney(summary.total_net)} {currency}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
 
 export function EmployeePayrollTab({
   employee,
@@ -213,6 +510,8 @@ export function EmployeePayrollTab({
 
   return (
     <div className="mt-6 space-y-6">
+      <EmployeePayrollHistorySection employeeId={employeeId} />
+
       <Card>
         <CardHeader>
           <CardTitle>{t('employeeDetail.text.overtimeRateTitle')}</CardTitle>

@@ -27,6 +27,15 @@ class PayrollPeriodReportService
         }
     }
 
+    public function assertAttachable(PayrollPeriod $period): void
+    {
+        if (! $period->canAttachDocuments()) {
+            throw ValidationException::withMessages([
+                'payroll_period_id' => 'Não é possível anexar documentos a uma folha salarial cancelada ou com falha.',
+            ]);
+        }
+    }
+
     /**
      * Load existing report payload or build default checklist structure for a period.
      *
@@ -54,6 +63,7 @@ class PayrollPeriodReportService
                 'tenant_id' => $period->tenant_id,
                 'payroll_period_id' => $period->id,
                 'is_reportable' => $period->isReportable(),
+                'can_attach_documents' => $period->canAttachDocuments(),
                 'is_external' => $isExternal,
                 'records_count' => $recordsCount,
                 'included_items' => $includedItems,
@@ -95,6 +105,7 @@ class PayrollPeriodReportService
             'tenant_id' => $report->tenant_id,
             'payroll_period_id' => $report->payroll_period_id,
             'is_reportable' => $period->isReportable(),
+            'can_attach_documents' => $period->canAttachDocuments(),
             'is_external' => $isExternal,
             'records_count' => $recordsCount,
             'included_items' => $includedItems,
@@ -212,7 +223,7 @@ class PayrollPeriodReportService
      */
     public function addDocument(PayrollPeriod $period, array $validated, Request $request, User $actor): PayrollPeriodReportDocument
     {
-        $this->assertReportable($period);
+        $this->assertAttachable($period);
 
         $stored = $this->storage->storeFromRequest(
             request: $request,
@@ -220,7 +231,7 @@ class PayrollPeriodReportService
             localDir: "payroll-reports/tenant-{$period->tenant_id}/period-{$period->id}",
             cloudinaryFolder: "hrms/tenant-{$period->tenant_id}/payroll-reports",
             prefix: 'report_',
-            mimes: 'pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx',
+            mimes: 'pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx,csv,ods',
             maxKb: 20480,
         );
 

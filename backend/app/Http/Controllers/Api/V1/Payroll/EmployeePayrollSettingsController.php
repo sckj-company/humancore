@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\Deduction;
 use App\Models\Employee;
 use App\Models\EmployeeSalaryComponent;
+use App\Models\PayrollRecord;
 use App\Models\PayrollRecordItem;
 use App\Models\SalaryComponent;
 use App\Models\Setting;
@@ -218,5 +219,145 @@ class EmployeePayrollSettingsController extends BaseController
             'advance_monthly_reserved' => $advanceMonthlyReserved,
             'advance_monthly_remaining' => null,
         ];
+    }
+
+    public function history(Request $request, Employee $employee): JsonResponse
+    {
+        $this->authorize('view', $employee);
+        $user = $request->user();
+        if ((int) $user->employee_id !== (int) $employee->id && ! $user->hasFieldPermission('employee', 'salary', 'view')) {
+            return $this->error('Sem permissão para consultar o histórico salarial deste funcionário.', 403);
+        }
+
+        $validated = $request->validate([
+            'year' => ['sometimes', 'nullable', 'integer', 'min:2000', 'max:2100'],
+        ]);
+
+        $allRecords = PayrollRecord::query()
+            ->where('employee_id', $employee->id)
+            ->with(['period', 'items'])
+            ->get()
+            ->sortByDesc(fn (PayrollRecord $r) => sprintf(
+                '%s-%010d',
+                $r->period?->period_start?->format('Y-m-d') ?? '0000-00-00',
+                $r->id
+            ))
+            ->values();
+
+        $availableYears = $allRecords
+            ->map(fn (PayrollRecord $r) => $r->period?->period_start?->year)
+            ->filter()
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->all();
+
+        $selectedYear = isset($validated['year']) ? (int) $validated['year'] : null;
+        $filtered = $selectedYear !== null
+            ? $allRecords->filter(fn (PayrollRecord $r) => $r->period?->period_start?->year === $selectedYear)->values()
+            : $allRecords;
+
+        $mapped = $filtered->map(function (PayrollRecord $record): array {
+            $items = $record->items;
+            $breakdown = collect($record->details['breakdown'] ?? []);
+
+            if ($items->isNotEmpty()) {
+                $earningsItems = $items
+                    ->where('category', 'earning')
+                    ->map(fn (PayrollRecordItem $item) => [
+                        'code' => $item->code,
+                        'name' => $item->name,
+                        'amount' => round(abs((float) $item->amount), 2),
+                        'category' => $item->category,
+                    ])
+                    ->values()
+                    ->all();
+
+                $deductionItems = $items
+                    ->whereIn('category', ['deduction', 'tax'])
+                    ->map(fn (PayrollRecordItem $item) => [
+                        'code' => $item->code,
+                        'name' => $item->name,
+                        'amount' => round(abs((float) $item->amount), 2),
+                        'category' => $item->category,
+                    ])
+                    ->values()
+                    ->all();
+            } else {
+                $earningsItems = $breakdown
+                    ->where('type', 'earning')
+                    ->map(fn (array $b) => [
+                        'code' => (string) ($b['code'] ?? 'earning'),
+                        'name' => (string) ($b['name'] ?? 'Provento'),
+                        'amount' => round(abs((float) ($b['amount'] ?? 0)), 2),
+                        'category' => 'earning',
+                    ])
+                    ->values()
+                    ->all();
+
+                $deductionItems = $breakdown
+                    ->whereIn('type', ['deduction', 'tax'])
+                    ->map(fn (array $b) => [
+                        'code' => (string) ($b['code'] ?? 'deduction'),
+                        'name' => (string) ($b['name'] ?? 'Desconto'),
+                        'amount' => round(abs((float) ($b['amount'] ?? 0)), 2),
+                        'category' => (string) ($b['type'] ?? 'deduction'),
+                    ])
+                    ->values()
+                    ->all();
+            }
+
+            $inssEmployee = (float) (collect($deductionItems)->firstWhere('code', 'inss')['amount'] ?? 0.0);
+            $irt = (float) ($record->total_taxes ?? 0);
+            $nonTaxDeductions = (float) ($record->total_deductions ?? 0);
+            $otherDeductions = round(max(0.0, $nonTaxDeductions - $inssEmployee), 2);
+            $totalDeductionsAll = round($nonTaxDeductions + $irt, 2);
+
+            $period = $record->period;
+
+            return [
+                'record_id' => $record->id,
+                'period_id' => $record->payroll_period_id,
+                'period_name' => $period ? $period->displayName() : "#{$record->payroll_period_id}",
+                'period_type' => $period?->period_type ?? 'monthly',
+                'period_start' => $period?->period_start?->format('Y-m-d'),
+                'period_end' => $period?->period_end?->format('Y-m-d'),
+                'period_status' => $period?->status ?? $record->status,
+                'record_status' => $record->status,
+                'base_salary' => round((float) ($record->base_salary ?? 0), 2),
+                'gross_salary' => round((float) ($record->gross_salary ?? 0), 2),
+                'inss_employee' => round($inssEmployee, 2),
+                'irt' => round($irt, 2),
+                'other_deductions' => $otherDeductions,
+                'total_deductions' => $totalDeductionsAll,
+                'net_salary' => round((float) ($record->net_salary ?? 0), 2),
+                'employer_inss' => round((float) ($record->employer_inss ?? 0), 2),
+                'employer_cost' => round((float) ($record->employer_cost ?? 0), 2),
+                'earnings_items' => $earningsItems,
+                'deduction_items' => $deductionItems,
+            ];
+        })->values();
+
+        $summary = [
+            'periods_count' => $mapped->count(),
+            'total_base_salary' => round((float) $mapped->sum('base_salary'), 2),
+            'total_earnings' => round((float) $mapped->sum('gross_salary'), 2),
+            'total_deductions' => round((float) $mapped->sum('total_deductions'), 2),
+            'total_inss' => round((float) $mapped->sum('inss_employee'), 2),
+            'total_irt' => round((float) $mapped->sum('irt'), 2),
+            'total_other_deductions' => round((float) $mapped->sum('other_deductions'), 2),
+            'total_net' => round((float) $mapped->sum('net_salary'), 2),
+            'total_employer_inss' => round((float) $mapped->sum('employer_inss'), 2),
+            'total_employer_cost' => round((float) $mapped->sum('employer_cost'), 2),
+        ];
+
+        $employee->loadMissing('tenant:id,currency');
+
+        return $this->success([
+            'currency' => $employee->tenant?->currency ?? 'AOA',
+            'available_years' => $availableYears,
+            'summary' => $summary,
+            'records' => $mapped->all(),
+        ]);
     }
 }

@@ -54,6 +54,7 @@ class SettingSeeder extends Seeder
                 'subsidies.transport.monthly' => 0,
                 'advance.monthly_limit' => 0,
                 'payment_date' => 5,
+                'documents.require_attachments' => false,
             ],
             'communication' => [
                 'email_enabled' => true,

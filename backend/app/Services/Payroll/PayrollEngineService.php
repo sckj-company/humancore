@@ -1345,6 +1345,77 @@ class PayrollEngineService
             $componentAmounts['gross_salary'] += $amount;
         }
 
+        // Garante que qualquer componente adicional ou manual (ex: subsídios extras/adicionais não listados acima)
+        // entre no breakdown, nos itens da folha e no salário bruto.
+        $handledCodes = array_merge(
+            $assignedCodes,
+            array_column(RemunerationDefaultsService::ALLOWANCES, 'code'),
+            ['base_salary', 'overtime', 'meal_subsidy', 'absence', 'lateness', 'inss', 'irt', 'employer_inss']
+        );
+        foreach ($manualComponents as $manualCode => $manualVal) {
+            $code = (string) $manualCode;
+            if ($manualVal === null || in_array($code, $handledCodes, true) || str_starts_with($code, 'deduction_')) {
+                continue;
+            }
+
+            $amount = round(abs((float) $manualVal), 2);
+            if ($amount <= 0) {
+                continue;
+            }
+
+            $component = SalaryComponent::query()
+                ->where('tenant_id', $context->period->tenant_id)
+                ->where('code', $code)
+                ->with(['regulations' => function ($query) use ($context): void {
+                    $query->where('status', 'active')
+                        ->where('country_code', 'AO')
+                        ->where('regime_code', 'standard')
+                        ->whereDate('effective_from', '<=', $context->period->period_start)
+                        ->where(fn ($regulations) => $regulations->whereNull('effective_to')->orWhereDate('effective_to', '>=', $context->period->period_end))
+                        ->whereNotNull('validated_at')
+                        ->whereNotNull('validated_by')
+                        ->orderByDesc('version');
+                }])
+                ->first();
+
+            $type = $component?->type ?? 'earning';
+            $isDeduction = in_array($type, ['deduction', 'tax'], true);
+            $signedAmount = $isDeduction ? -$amount : $amount;
+
+            if (! $isDeduction) {
+                $regulation = $component?->regulations->first();
+                $defaultInssApplicable = ! in_array($code, self::DEFAULT_INSS_EXEMPT_CODES, true);
+                $employeeInssApplicable = (bool) ($regulation?->employee_inss_applicable ?? $defaultInssApplicable);
+                $employerInssApplicable = (bool) ($regulation?->employer_inss_applicable ?? $defaultInssApplicable);
+                $irtApplicable = (bool) ($regulation?->irt_applicable ?? ($component?->is_taxable ?? false));
+
+                if ($employeeInssApplicable) {
+                    $inssBase += $amount;
+                }
+                if ($employerInssApplicable) {
+                    $employerInssBase += $amount;
+                }
+                if ($irtApplicable) {
+                    $irtBase += $amount;
+                }
+                $componentAmounts['gross_salary'] += $amount;
+            }
+
+            $breakdown[] = [
+                'code' => $code,
+                'name' => $component?->name ?? ucfirst(str_replace('_', ' ', $code)),
+                'type' => $type,
+                'priority' => (int) ($component?->priority ?? 55),
+                'amount' => $signedAmount,
+                'salary_component_id' => $component?->id,
+                'regulation_id' => isset($regulation) ? $regulation?->id : null,
+                'base_amount' => null,
+                'quantity' => null,
+                'rate' => null,
+            ];
+            $componentAmounts[$code] = $amount;
+        }
+
         foreach (($context->manualAdjustments['extra_items'] ?? []) as $idx => $extraItem) {
             if (($extraItem['type'] ?? 'earning') !== 'earning') {
                 continue;

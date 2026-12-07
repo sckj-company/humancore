@@ -80,6 +80,15 @@ class PayrollPeriodResource extends JsonResource
             'records' => PayrollRecordResource::collection($this->whenLoaded('records')),
             'events' => $this->whenLoaded('events'),
             'is_reportable' => $this->isReportable(),
+            'can_attach_documents' => $this->canAttachDocuments(),
+            'require_payroll_documents' => filter_var(
+                \App\Models\Setting::query()
+                    ->where('tenant_id', $this->tenant_id)
+                    ->where('group', 'payroll')
+                    ->where('key', 'documents.require_attachments')
+                    ->value('value'),
+                FILTER_VALIDATE_BOOLEAN,
+            ),
             'report' => $this->whenLoaded('report', fn () => $this->report ? new PayrollPeriodReportResource($this->report) : null),
             'created_at' => $this->created_at,
         ];
