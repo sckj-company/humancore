@@ -35,6 +35,11 @@ class IRTRule extends AbstractPayrollRule
         return true;
     }
 
+    public function applies(PayrollContext $context): bool
+    {
+        return $context->applyIrt;
+    }
+
     public function calculate(PayrollContext $context): float
     {
         $taxable = $this->taxableBase($context);

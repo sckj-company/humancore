@@ -1095,6 +1095,8 @@ interface RecordDraft {
   absent_days: string
   overtime_hours: string
   late_minutes: string
+  apply_inss: boolean
+  apply_irt: boolean
   components: Record<string, string>
   extra_items: Array<{ name: string; type: 'earning' | 'deduction'; amount: string }>
 }
@@ -1133,6 +1135,8 @@ function buildDraftFromRecord(record: PayrollRecord): RecordDraft {
     absent_days: String(record.manual_adjustments?.absent_days ?? record.absent_days ?? 0),
     overtime_hours: String(record.manual_adjustments?.overtime_hours ?? record.overtime_hours ?? 0),
     late_minutes: String(record.manual_adjustments?.late_minutes ?? record.details?.late_minutes ?? 0),
+    apply_inss: record.apply_inss ?? record.manual_adjustments?.apply_inss ?? true,
+    apply_irt: record.apply_irt ?? record.manual_adjustments?.apply_irt ?? true,
     components: existingComponents,
     extra_items: existingExtra,
   }
@@ -1255,6 +1259,8 @@ function SummaryTab({
     absent_days: string
     overtime_hours: string
     late_minutes: string
+    apply_inss: 'keep' | 'include' | 'exclude'
+    apply_irt: 'keep' | 'include' | 'exclude'
     components: Record<string, string>
     extra_items: Array<{ name: string; type: 'earning' | 'deduction'; amount: string }>
     replace_extra_items: boolean
@@ -1263,6 +1269,8 @@ function SummaryTab({
     absent_days: '',
     overtime_hours: '',
     late_minutes: '',
+    apply_inss: 'keep',
+    apply_irt: 'keep',
     components: {},
     extra_items: [],
     replace_extra_items: false,
@@ -1482,6 +1490,8 @@ function SummaryTab({
         absent_days: draft.absent_days.trim() === '' ? null : Math.max(0, Number(draft.absent_days)),
         overtime_hours: draft.overtime_hours.trim() === '' ? null : Math.max(0, Number(draft.overtime_hours)),
         late_minutes: draft.late_minutes.trim() === '' ? null : Math.max(0, Math.round(Number(draft.late_minutes))),
+        apply_inss: draft.apply_inss,
+        apply_irt: draft.apply_irt,
         components,
         extra_items,
       }
@@ -1545,6 +1555,14 @@ function SummaryTab({
           bulkForm.late_minutes.trim() !== ''
             ? Math.max(0, Math.round(Number(bulkForm.late_minutes)))
             : (existingAdj.late_minutes ?? null),
+        apply_inss:
+          bulkForm.apply_inss === 'keep'
+            ? (rec.apply_inss ?? true)
+            : bulkForm.apply_inss === 'include',
+        apply_irt:
+          bulkForm.apply_irt === 'keep'
+            ? (rec.apply_irt ?? true)
+            : bulkForm.apply_irt === 'include',
         components: mergedComponents,
         extra_items: mergedExtras,
       }
@@ -1557,10 +1575,27 @@ function SummaryTab({
       absent_days: '',
       overtime_hours: '',
       late_minutes: '',
+      apply_inss: 'keep',
+      apply_irt: 'keep',
       components: {},
       extra_items: [],
       replace_extra_items: false,
     })
+  }
+
+  const handleQuickBulkTaxUpdate = async (patch: { apply_inss?: boolean; apply_irt?: boolean }) => {
+    const selectedRecords = records.filter((r) => validSelectedIds.has(r.id))
+    if (selectedRecords.length === 0) return
+
+    const payload = selectedRecords.map((rec) => ({
+      employee_id: rec.employee_id,
+      ...(rec.manual_adjustments ?? {}),
+      apply_inss: patch.apply_inss ?? (rec.apply_inss ?? true),
+      apply_irt: patch.apply_irt ?? (rec.apply_irt ?? true),
+    }))
+
+    await onRecalculate(payload)
+    setSelectedRecordIds(new Set())
   }
 
   const handleBulkDeleteSelected = async () => {
@@ -1711,6 +1746,24 @@ function SummaryTab({
                         defaultValue: 'Editar e Recalcular em Massa',
                       })}{' '}
                       ({validSelectedIds.size})
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isRecalculating || isDeletingRecords}
+                      onClick={() => void handleQuickBulkTaxUpdate({ apply_inss: false })}
+                      title="Excluir funcionários selecionados do INSS e recalcular"
+                    >
+                      Sem INSS
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isRecalculating || isDeletingRecords}
+                      onClick={() => void handleQuickBulkTaxUpdate({ apply_irt: false })}
+                      title="Excluir funcionários selecionados do IRT e recalcular"
+                    >
+                      Sem IRT
                     </Button>
                     <Button
                       size="sm"
@@ -1944,13 +1997,49 @@ function SummaryTab({
                       {canViewBase && <td className="px-5 py-3 text-right font-mono text-muted-foreground">{fmtCurrency(r.base_salary)}</td>}
                       {canViewGross && <td className="px-5 py-3 text-right font-mono font-medium">{fmtCurrency(r.gross_salary)}</td>}
                       {canViewInss && (
-                        <td className="px-5 py-3 text-right font-mono text-orange-600">
-                          {inssAmount != null ? formatSignedAmount(-inssAmount) : '—'}
+                        <td className="px-5 py-3 text-right font-mono text-orange-600" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-2">
+                            {canEditRecords && (
+                              <Checkbox
+                                checked={activeDraft.apply_inss}
+                                onCheckedChange={(checked) =>
+                                  updateDraft(r, (prev) => ({ ...prev, apply_inss: Boolean(checked) }))
+                                }
+                                title="Incluir no cálculo do INSS"
+                                aria-label={`Incluir INSS ${r.employee?.full_name ?? ''}`}
+                              />
+                            )}
+                            {!activeDraft.apply_inss ? (
+                              <Badge variant="outline" className="text-[10px] h-5 px-1.5 text-muted-foreground">
+                                Sem INSS
+                              </Badge>
+                            ) : (
+                              <span>{inssAmount != null ? formatSignedAmount(-inssAmount) : '—'}</span>
+                            )}
+                          </div>
                         </td>
                       )}
                       {canViewIrt && (
-                        <td className="px-5 py-3 text-right font-mono text-orange-600">
-                          {formatSignedAmount(-irtAmount)}
+                        <td className="px-5 py-3 text-right font-mono text-orange-600" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-2">
+                            {canEditRecords && (
+                              <Checkbox
+                                checked={activeDraft.apply_irt}
+                                onCheckedChange={(checked) =>
+                                  updateDraft(r, (prev) => ({ ...prev, apply_irt: Boolean(checked) }))
+                                }
+                                title="Incluir no cálculo do IRT"
+                                aria-label={`Incluir IRT ${r.employee?.full_name ?? ''}`}
+                              />
+                            )}
+                            {!activeDraft.apply_irt ? (
+                              <Badge variant="outline" className="text-[10px] h-5 px-1.5 text-muted-foreground">
+                                Sem IRT
+                              </Badge>
+                            ) : (
+                              <span>{formatSignedAmount(-irtAmount)}</span>
+                            )}
+                          </div>
                         </td>
                       )}
                       {canViewDeductions && (
@@ -2410,6 +2499,52 @@ function SummaryTab({
                       onChange={(e) => setBulkForm((p) => ({ ...p, late_minutes: e.target.value }))}
                       className="mt-1 h-8 font-mono text-xs"
                     />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {(canEditAllowances || canEditDeductions) && (
+              <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  Impostos e Contribuições (INSS / IRT)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <Label className="text-xs">Abrangência INSS</Label>
+                    <Select
+                      value={bulkForm.apply_inss}
+                      onValueChange={(value: 'keep' | 'include' | 'exclude') =>
+                        setBulkForm((p) => ({ ...p, apply_inss: value }))
+                      }
+                    >
+                      <SelectTrigger className="mt-1 h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="keep">Manter atual</SelectItem>
+                        <SelectItem value="include">Incluir no INSS</SelectItem>
+                        <SelectItem value="exclude">Excluir do INSS (Sem INSS)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Abrangência IRT</Label>
+                    <Select
+                      value={bulkForm.apply_irt}
+                      onValueChange={(value: 'keep' | 'include' | 'exclude') =>
+                        setBulkForm((p) => ({ ...p, apply_irt: value }))
+                      }
+                    >
+                      <SelectTrigger className="mt-1 h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="keep">Manter atual</SelectItem>
+                        <SelectItem value="include">Incluir no IRT</SelectItem>
+                        <SelectItem value="exclude">Excluir do IRT (Sem IRT)</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
               </div>

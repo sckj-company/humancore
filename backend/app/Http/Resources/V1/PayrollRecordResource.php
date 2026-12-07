@@ -38,6 +38,8 @@ class PayrollRecordResource extends JsonResource
             'employer_inss_base' => $canInss ? (float) ($this->employer_inss_base ?? 0) : null,
             'employer_inss' => $canInss ? (float) ($this->employer_inss ?? 0) : null,
             'irt_taxable_base' => $canIrt ? (float) ($this->irt_taxable_base ?? 0) : null,
+            'apply_inss' => (bool) ($this->apply_inss ?? true),
+            'apply_irt' => (bool) ($this->apply_irt ?? true),
             'employer_cost' => $canEmployerCost ? (float) ($this->employer_cost ?? 0) : null,
             'currency' => $this->currency ?? 'AOA',
             'work_days' => $canAttendance ? $this->work_days : null,

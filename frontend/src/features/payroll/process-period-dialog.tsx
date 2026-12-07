@@ -53,6 +53,7 @@ export function ProcessPeriodDialog({
   const qc = useQueryClient()
   const [phase, setPhase] = useState<Phase>('select')
   const [manualSelection, setManualSelection] = useState<Set<number> | null>(null)
+  const [taxFlags, setTaxFlags] = useState<Record<number, { apply_inss: boolean; apply_irt: boolean }>>({})
   const [employeeSearch, setEmployeeSearch] = useState('')
   const [showPendingDetails, setShowPendingDetails] = useState(true)
 
@@ -120,11 +121,29 @@ export function ProcessPeriodDialog({
   })
 
   const processMutation = useMutation({
-    mutationFn: (employeeIds: number[]) =>
-      api.post<{ status: string; processed: number; total: number; progress_message?: string | null }>(
+    mutationFn: (employeeIds: number[]) => {
+      const empById = new Map((employees ?? []).map((e) => [e.id, e]))
+      const tax_overrides = employeeIds
+        .map((id) => {
+          const flags = taxFlags[id]
+          const emp = empById.get(id)
+          if (!flags && emp?.apply_inss !== false && emp?.apply_irt !== false) return null
+          return {
+            employee_id: id,
+            apply_inss: flags?.apply_inss ?? emp?.apply_inss ?? true,
+            apply_irt: flags?.apply_irt ?? emp?.apply_irt ?? true,
+          }
+        })
+        .filter((item): item is { employee_id: number; apply_inss: boolean; apply_irt: boolean } => item !== null)
+
+      return api.post<{ status: string; processed: number; total: number; progress_message?: string | null }>(
         `payroll/periods/${periodId}/process`,
-        { employee_ids: employeeIds },
-      ),
+        {
+          employee_ids: employeeIds,
+          ...(tax_overrides.length > 0 ? { tax_overrides } : {}),
+        },
+      )
+    },
     onMutate: () => setPhase('running'),
     onSuccess: (result) => {
       setPhase('done')
@@ -165,6 +184,7 @@ export function ProcessPeriodDialog({
     if (!nextOpen) {
       setPhase('select')
       setManualSelection(null)
+      setTaxFlags({})
       setEmployeeSearch('')
       processMutation.reset()
     }
@@ -404,6 +424,19 @@ export function ProcessPeriodDialog({
                                   {impacts!.late_minutes}m atraso
                                 </Badge>
                               )}
+                              {emp.has_expired_documents && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] h-4 px-1.5 border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                                  title={(emp.expired_documents ?? [])
+                                    .map((d) => `${d.label}${d.expiry_date ? ` (${d.expiry_date})` : ''}`)
+                                    .join(', ')}
+                                >
+                                  {(emp.expired_documents?.length ?? 0) > 1
+                                    ? `${emp.expired_documents!.length} doc. expirados`
+                                    : 'Doc. expirado'}
+                                </Badge>
+                              )}
                             </div>
                             <p className="truncate text-xs text-muted-foreground">
                               {emp.employee_code}
@@ -415,11 +448,49 @@ export function ProcessPeriodDialog({
                               Contrato Expirado
                             </Badge>
                           ) : (
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {emp.base_salary != null
-                                ? new Intl.NumberFormat('pt-AO').format(Number(emp.base_salary))
-                                : '—'}
-                            </span>
+                            <div className="flex items-center gap-3">
+                              {emp.eligible && (
+                                <div className="flex items-center gap-2.5" onClick={(e) => e.stopPropagation()}>
+                                  <label className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+                                    <Checkbox
+                                      checked={taxFlags[emp.id]?.apply_inss ?? emp.apply_inss ?? true}
+                                      onCheckedChange={(checked) =>
+                                        setTaxFlags((prev) => ({
+                                          ...prev,
+                                          [emp.id]: {
+                                            apply_inss: Boolean(checked),
+                                            apply_irt: prev[emp.id]?.apply_irt ?? emp.apply_irt ?? true,
+                                          },
+                                        }))
+                                      }
+                                      aria-label={`INSS ${emp.full_name}`}
+                                    />
+                                    INSS
+                                  </label>
+                                  <label className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground cursor-pointer select-none">
+                                    <Checkbox
+                                      checked={taxFlags[emp.id]?.apply_irt ?? emp.apply_irt ?? true}
+                                      onCheckedChange={(checked) =>
+                                        setTaxFlags((prev) => ({
+                                          ...prev,
+                                          [emp.id]: {
+                                            apply_inss: prev[emp.id]?.apply_inss ?? emp.apply_inss ?? true,
+                                            apply_irt: Boolean(checked),
+                                          },
+                                        }))
+                                      }
+                                      aria-label={`IRT ${emp.full_name}`}
+                                    />
+                                    IRT
+                                  </label>
+                                </div>
+                              )}
+                              <span className="font-mono text-xs text-muted-foreground">
+                                {emp.base_salary != null
+                                  ? new Intl.NumberFormat('pt-AO').format(Number(emp.base_salary))
+                                  : '—'}
+                              </span>
+                            </div>
                           )}
                         </li>
                       )

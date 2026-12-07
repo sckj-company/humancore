@@ -615,7 +615,9 @@ class PayrollInssComparisonService
      */
     private function mapRecordsToInssRows(Collection $records): Collection
     {
-        return $records->map(function (PayrollRecord $record): array {
+        return $records
+            ->filter(fn (PayrollRecord $record): bool => $record->apply_inss !== false)
+            ->map(function (PayrollRecord $record): array {
             $items = $record->items;
             $inssItem = $items->firstWhere('code', 'inss');
             $employerInssItem = $items->firstWhere('code', 'employer_inss');

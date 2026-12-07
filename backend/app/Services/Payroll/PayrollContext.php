@@ -56,6 +56,10 @@ class PayrollContext
 
     public array $latenessEvents = [];
 
+    public bool $applyInss = true;
+
+    public bool $applyIrt = true;
+
     public array $settings;
 
     public function __construct(

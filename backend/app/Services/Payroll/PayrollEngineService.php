@@ -87,10 +87,15 @@ class PayrollEngineService
         }
 
         if ($manualAdjustments === null) {
-            $manualAdjustments = PayrollRecord::query()
+            $existingRecord = PayrollRecord::query()
                 ->where('payroll_period_id', $period->id)
                 ->where('employee_id', $employee->id)
-                ->value('manual_adjustments') ?? [];
+                ->first(['manual_adjustments', 'apply_inss', 'apply_irt']);
+            $manualAdjustments = $existingRecord?->manual_adjustments ?? [];
+            if ($existingRecord !== null) {
+                $manualAdjustments['apply_inss'] ??= (bool) $existingRecord->apply_inss;
+                $manualAdjustments['apply_irt'] ??= (bool) $existingRecord->apply_irt;
+            }
         }
 
         $context = $this->buildContext($employee, $contract, $period, $manualAdjustments);
@@ -321,11 +326,11 @@ class PayrollEngineService
         $appliedNonTaxDeductions = round(max(0.0, $totalDeductions - $inssEmployeeAmount), 2);
         $totalDeferredSummary = round((float) collect($deferredDeductions)->sum('deferred_amount'), 2);
 
-        $inssBase = $context->inssBase ?: $effectiveBaseSalary;
-        $employerInssBase = $context->employerInssBase ?: $effectiveBaseSalary;
+        $inssBase = $context->applyInss ? ($context->inssBase ?: $effectiveBaseSalary) : 0.0;
+        $employerInssBase = $context->applyInss ? ($context->employerInssBase ?: $effectiveBaseSalary) : 0.0;
         $employerInssRate = (float) ($context->inssRule?->employer_rate ?? (float) ($context->setting('payroll.inss.employer_rate', 8.0)));
-        $employerInss = round($employerInssBase * ($employerInssRate / 100), 2);
-        $irtTaxableBase = max(0, $context->irtBase - $inssEmployeeAmount);
+        $employerInss = $context->applyInss ? round($employerInssBase * ($employerInssRate / 100), 2) : 0.0;
+        $irtTaxableBase = $context->applyIrt ? max(0, $context->irtBase - $inssEmployeeAmount) : 0.0;
         $employerCost = round($gross + $employerInss + $employerComponentCosts, 2);
 
         return DB::transaction(function () use (
@@ -369,9 +374,11 @@ class PayrollEngineService
                     'total_taxes' => $totalTaxes,
                     'net_salary' => $net,
                     'inss_base' => $inssBase,
-                    'employer_inss_base' => $inssBase,
+                    'employer_inss_base' => $employerInssBase,
                     'employer_inss' => $employerInss,
                     'irt_taxable_base' => $irtTaxableBase,
+                    'apply_inss' => $context->applyInss,
+                    'apply_irt' => $context->applyIrt,
                     'employer_cost' => $employerCost,
                     'work_days' => $context->workDays,
                     'absent_days' => $context->absentDays,
@@ -463,7 +470,7 @@ class PayrollEngineService
                 ];
             }
 
-            if ($employerInss > 0) {
+            if ($context->applyInss && $employerInss > 0) {
                 $itemsToCreate[] = [
                     'tenant_id' => $period->tenant_id,
                     'payroll_record_id' => $record->id,
@@ -525,7 +532,18 @@ class PayrollEngineService
         DB::transaction(function () use ($period, $recordsPayload, &$recalculated): void {
             foreach ($recordsPayload as $entry) {
                 $employee = Employee::query()->findOrFail((int) $entry['employee_id']);
-                $adjustments = [];
+                $existingRecord = PayrollRecord::query()
+                    ->where('payroll_period_id', $period->id)
+                    ->where('employee_id', $employee->id)
+                    ->first(['apply_inss', 'apply_irt']);
+                $adjustments = [
+                    'apply_inss' => array_key_exists('apply_inss', $entry)
+                        ? (bool) $entry['apply_inss']
+                        : (bool) ($existingRecord?->apply_inss ?? true),
+                    'apply_irt' => array_key_exists('apply_irt', $entry)
+                        ? (bool) $entry['apply_irt']
+                        : (bool) ($existingRecord?->apply_irt ?? true),
+                ];
 
                 foreach (['work_days', 'absent_days', 'overtime_hours'] as $numericField) {
                     if (array_key_exists($numericField, $entry) && $entry[$numericField] !== null) {
@@ -672,12 +690,20 @@ class PayrollEngineService
 
     /**
      * @param  array<int>|null  $employeeIds  IDs seleccionados; null = todos os activos
+     * @param  array<int, array{employee_id: int, apply_inss?: bool, apply_irt?: bool}>  $taxOverrides
      * @return array{processed: int, total: int}
      */
-    public function processPeriod(PayrollPeriod $period, ?array $employeeIds = null): array
+    public function processPeriod(PayrollPeriod $period, ?array $employeeIds = null, array $taxOverrides = []): array
     {
         if ($period->isClosed()) {
             throw new \RuntimeException('Não é possível processar um período fechado.');
+        }
+
+        $overridesByEmp = [];
+        foreach ($taxOverrides as $override) {
+            if (isset($override['employee_id'])) {
+                $overridesByEmp[(int) $override['employee_id']] = $override;
+            }
         }
 
         $period->update([
@@ -708,6 +734,7 @@ class PayrollEngineService
 
         $baseQuery->chunkById(50, function ($employees) use (
             $period,
+            $overridesByEmp,
             &$count,
             &$done,
             &$hasBlockingErrors,
@@ -771,7 +798,22 @@ class PayrollEngineService
                 }
 
                 try {
-                    $record = $this->calculateForEmployee($period, $employee);
+                    $empAdjustments = null;
+                    if (isset($overridesByEmp[$employee->id])) {
+                        $existing = PayrollRecord::query()
+                            ->where('payroll_period_id', $period->id)
+                            ->where('employee_id', $employee->id)
+                            ->first(['manual_adjustments', 'apply_inss', 'apply_irt']);
+                        $empAdjustments = $existing?->manual_adjustments ?? [];
+                        $override = $overridesByEmp[$employee->id];
+                        $empAdjustments['apply_inss'] = array_key_exists('apply_inss', $override)
+                            ? (bool) $override['apply_inss']
+                            : (bool) ($existing?->apply_inss ?? true);
+                        $empAdjustments['apply_irt'] = array_key_exists('apply_irt', $override)
+                            ? (bool) $override['apply_irt']
+                            : (bool) ($existing?->apply_irt ?? true);
+                    }
+                    $record = $this->calculateForEmployee($period, $employee, $empAdjustments);
                     if (! empty($record->validation_errors)) {
                         foreach ($record->validation_errors as $err) {
                             if (! empty($err['is_blocking'])) {
@@ -995,6 +1037,12 @@ class PayrollEngineService
         if (array_key_exists('late_minutes', $manualAdjustments) && $manualAdjustments['late_minutes'] !== null) {
             $context->lateMinutes = max(0, (int) $manualAdjustments['late_minutes']);
         }
+        $context->applyInss = array_key_exists('apply_inss', $manualAdjustments)
+            ? (bool) $manualAdjustments['apply_inss']
+            : true;
+        $context->applyIrt = array_key_exists('apply_irt', $manualAdjustments)
+            ? (bool) $manualAdjustments['apply_irt']
+            : true;
 
         return $context;
     }

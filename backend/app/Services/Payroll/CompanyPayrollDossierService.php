@@ -308,21 +308,30 @@ class CompanyPayrollDossierService
             $irtItem = $items->firstWhere('code', 'irt');
 
             $breakdown = collect($record->details['breakdown'] ?? []);
-            $inssEmpAmount = $inssItem
-                ? abs((float) $inssItem->amount)
-                : abs((float) ($breakdown->firstWhere('code', 'inss')['amount'] ?? 0));
-            $inssEmployerAmount = $employerInssItem
-                ? abs((float) $employerInssItem->amount)
-                : (float) ($record->employer_inss ?? 0);
-            $irtAmount = $irtItem
-                ? abs((float) $irtItem->amount)
-                : (float) ($record->total_taxes ?? 0);
+            $applyInss = $record->apply_inss !== false;
+            $applyIrt = $record->apply_irt !== false;
+
+            $inssEmpAmount = $applyInss
+                ? ($inssItem
+                    ? abs((float) $inssItem->amount)
+                    : abs((float) ($breakdown->firstWhere('code', 'inss')['amount'] ?? 0)))
+                : 0.0;
+            $inssEmployerAmount = $applyInss
+                ? ($employerInssItem
+                    ? abs((float) $employerInssItem->amount)
+                    : (float) ($record->employer_inss ?? 0))
+                : 0.0;
+            $irtAmount = $applyIrt
+                ? ($irtItem
+                    ? abs((float) $irtItem->amount)
+                    : (float) ($record->total_taxes ?? 0))
+                : 0.0;
 
             $baseSalary = (float) ($record->base_salary ?? 0);
             $gross = (float) ($record->gross_salary ?? 0);
-            $inssBase = (float) ($record->inss_base > 0 ? $record->inss_base : $gross);
-            $employerInssBase = (float) ($record->employer_inss_base > 0 ? $record->employer_inss_base : $inssBase);
-            $irtBase = (float) ($record->irt_taxable_base > 0 ? $record->irt_taxable_base : max(0, $gross - $inssEmpAmount));
+            $inssBase = $applyInss ? (float) ($record->inss_base > 0 ? $record->inss_base : $gross) : 0.0;
+            $employerInssBase = $applyInss ? (float) ($record->employer_inss_base > 0 ? $record->employer_inss_base : $inssBase) : 0.0;
+            $irtBase = $applyIrt ? (float) ($record->irt_taxable_base > 0 ? $record->irt_taxable_base : max(0, $gross - $inssEmpAmount)) : 0.0;
             $deductions = (float) ($record->total_deductions ?? 0);
             $net = (float) ($record->net_salary ?? 0);
             $employerCost = (float) ($record->employer_cost > 0 ? $record->employer_cost : ($gross + $inssEmployerAmount));
@@ -335,33 +344,37 @@ class CompanyPayrollDossierService
                 : ($employerInssBase > 0 ? round(($inssEmployerAmount / $employerInssBase) * 100, 2) : 8.0);
 
             $emp = $record->employee;
-            $inssRows[] = [
-                'employee_code' => $emp?->employee_code ?? '—',
-                'full_name' => $emp?->full_name ?? '—',
-                'social_security_id' => $emp?->social_security_id ?? '—',
-                'tax_id' => $emp?->tax_id ?? '—',
-                'department' => $emp?->department?->name ?? '—',
-                'position' => $record->contract?->position?->title ?? '—',
-                'inss_base' => round($inssBase, 2),
-                'employee_rate' => round($empRate, 2),
-                'employee_inss' => round($inssEmpAmount, 2),
-                'employer_rate' => round($employerRate, 2),
-                'employer_inss' => round($inssEmployerAmount, 2),
-                'total_inss' => round($inssEmpAmount + $inssEmployerAmount, 2),
-            ];
+            if ($applyInss) {
+                $inssRows[] = [
+                    'employee_code' => $emp?->employee_code ?? '—',
+                    'full_name' => $emp?->full_name ?? '—',
+                    'social_security_id' => $emp?->social_security_id ?? '—',
+                    'tax_id' => $emp?->tax_id ?? '—',
+                    'department' => $emp?->department?->name ?? '—',
+                    'position' => $record->contract?->position?->title ?? '—',
+                    'inss_base' => round($inssBase, 2),
+                    'employee_rate' => round($empRate, 2),
+                    'employee_inss' => round($inssEmpAmount, 2),
+                    'employer_rate' => round($employerRate, 2),
+                    'employer_inss' => round($inssEmployerAmount, 2),
+                    'total_inss' => round($inssEmpAmount + $inssEmployerAmount, 2),
+                ];
+            }
 
-            $irtRows[] = [
-                'employee_code' => $emp?->employee_code ?? '—',
-                'full_name' => $emp?->full_name ?? '—',
-                'tax_id' => $emp?->tax_id ?? '—',
-                'department' => $emp?->department?->name ?? '—',
-                'position' => $record->contract?->position?->title ?? '—',
-                'gross_salary' => round($gross, 2),
-                'employee_inss' => round($inssEmpAmount, 2),
-                'irt_taxable_base' => round($irtBase, 2),
-                'irt_amount' => round($irtAmount, 2),
-                'net_salary' => round($net, 2),
-            ];
+            if ($applyIrt) {
+                $irtRows[] = [
+                    'employee_code' => $emp?->employee_code ?? '—',
+                    'full_name' => $emp?->full_name ?? '—',
+                    'tax_id' => $emp?->tax_id ?? '—',
+                    'department' => $emp?->department?->name ?? '—',
+                    'position' => $record->contract?->position?->title ?? '—',
+                    'gross_salary' => round($gross, 2),
+                    'employee_inss' => round($inssEmpAmount, 2),
+                    'irt_taxable_base' => round($irtBase, 2),
+                    'irt_amount' => round($irtAmount, 2),
+                    'net_salary' => round($net, 2),
+                ];
+            }
 
             $totals['total_base_salary'] += $baseSalary;
             $totals['total_gross'] += $gross;

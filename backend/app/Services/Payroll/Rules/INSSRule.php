@@ -35,6 +35,11 @@ class INSSRule extends AbstractPayrollRule
         return true;
     }
 
+    public function applies(PayrollContext $context): bool
+    {
+        return $context->applyInss;
+    }
+
     public function calculate(PayrollContext $context): float
     {
         $base = $this->calculateTaxableBase($context);

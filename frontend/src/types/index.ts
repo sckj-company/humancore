@@ -583,6 +583,10 @@ export interface ProcessableEmployee {
   contract_end_date?: string | null
   is_contract_expired: boolean
   eligible: boolean
+  has_expired_documents?: boolean
+  expired_documents?: Array<{ label: string; expiry_date?: string | null }>
+  apply_inss?: boolean
+  apply_irt?: boolean
   advances_and_deductions?: ProcessableEmployeeAdvance[]
   total_discount_this_period?: number
   pending_impacts?: ProcessableEmployeePendingImpacts
@@ -966,6 +970,8 @@ export interface PayrollRecord {
   employer_inss_base?: number | null
   employer_inss?: number | null
   irt_taxable_base?: number | null
+  apply_inss?: boolean
+  apply_irt?: boolean
   employer_cost?: number | null
   currency?: string | null
   engine_version?: string | null
@@ -976,6 +982,8 @@ export interface PayrollRecord {
     absent_days?: number | null
     overtime_hours?: number | null
     late_minutes?: number | null
+    apply_inss?: boolean
+    apply_irt?: boolean
     components?: Record<string, number | null>
     extra_items?: Array<{ name: string; type: 'earning' | 'deduction'; amount: number }>
   } | null

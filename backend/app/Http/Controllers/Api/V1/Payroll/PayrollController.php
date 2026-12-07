@@ -372,9 +372,14 @@ class PayrollController extends BaseController
         $data = $request->validate([
             'employee_ids' => ['sometimes', 'array'],
             'employee_ids.*' => ['integer', 'exists:employees,id'],
+            'tax_overrides' => ['sometimes', 'array'],
+            'tax_overrides.*.employee_id' => ['required', 'integer', 'exists:employees,id'],
+            'tax_overrides.*.apply_inss' => ['sometimes', 'boolean'],
+            'tax_overrides.*.apply_irt' => ['sometimes', 'boolean'],
         ]);
 
         $employeeIds = $data['employee_ids'] ?? null;
+        $taxOverrides = $data['tax_overrides'] ?? [];
         if (is_array($employeeIds) && $employeeIds === []) {
             return $this->error('Seleccione pelo menos um funcionário para processar.', 422);
         }
@@ -382,9 +387,9 @@ class PayrollController extends BaseController
         // Processamento síncrono com lock — o utilizador vê o progresso via polling
         // do endpoint /progress enquanto o pedido está em curso.
         try {
-            $result = Cache::lock("payroll:period:{$period->id}", 3600)->block(5, function () use ($period, $employeeIds, $engine): array {
+            $result = Cache::lock("payroll:period:{$period->id}", 3600)->block(5, function () use ($period, $employeeIds, $taxOverrides, $engine): array {
                 $period->refresh();
-                $processed = $engine->processPeriod($period, $employeeIds);
+                $processed = $engine->processPeriod($period, $employeeIds, $taxOverrides);
                 $period->refresh();
 
                 return [
@@ -423,6 +428,8 @@ class PayrollController extends BaseController
             'records.*.absent_days' => ['nullable', 'numeric', 'min:0', 'max:366'],
             'records.*.overtime_hours' => ['nullable', 'numeric', 'min:0', 'max:500'],
             'records.*.late_minutes' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'records.*.apply_inss' => ['sometimes', 'boolean'],
+            'records.*.apply_irt' => ['sometimes', 'boolean'],
             'records.*.components' => ['sometimes', 'array'],
             'records.*.components.*' => ['nullable', 'numeric', 'min:0'],
             'records.*.extra_items' => ['sometimes', 'array'],
@@ -538,18 +545,24 @@ class PayrollController extends BaseController
                     ->with('installments')
                     ->orderBy('id'),
                 'assets' => fn ($q) => $q->where('is_settled', false),
+                'documents' => fn ($q) => $q->whereNotNull('expiry_date')->whereDate('expiry_date', '<', today()),
             ])
             ->orderBy('first_name')
             ->get();
 
         $employeeIds = $employees->pluck('id')->all();
+        $existingRecordsByEmployee = PayrollRecord::query()
+            ->where('payroll_period_id', $period->id)
+            ->whereIn('employee_id', $employeeIds)
+            ->get(['employee_id', 'apply_inss', 'apply_irt'])
+            ->keyBy('employee_id');
         $attendanceByEmployee = \App\Models\AttendanceRecord::query()
             ->whereIn('employee_id', $employeeIds)
             ->whereBetween('date', [$period->period_start, $period->period_end])
             ->get()
             ->groupBy('employee_id');
 
-        $mapped = $employees->map(function (Employee $employee) use ($canViewSalary, $periodMonth, $attendanceByEmployee) {
+        $mapped = $employees->map(function (Employee $employee) use ($canViewSalary, $periodMonth, $attendanceByEmployee, $existingRecordsByEmployee) {
             $contract = $employee->activeContract;
             $isExpired = $contract?->end_date !== null
                 && $contract->end_date->lt(today());
@@ -660,6 +673,21 @@ class PayrollController extends BaseController
             $unreturnedAssetsCount = $pendingAssets->count();
             $unreturnedAssetsLiability = round((float) $pendingAssets->sum(fn ($a) => $a->pendingLiabilityAmount()), 2);
 
+            $expiredDocuments = [];
+            if ($employee->id_document_expiry !== null && $employee->id_document_expiry->lt(today())) {
+                $expiredDocuments[] = [
+                    'label' => 'BI / Doc. Identidade',
+                    'expiry_date' => $employee->id_document_expiry->format('Y-m-d'),
+                ];
+            }
+            foreach ($employee->documents as $doc) {
+                $expiredDocuments[] = [
+                    'label' => $doc->name ?: ($doc->document_type ?: 'Documento'),
+                    'expiry_date' => $doc->expiry_date?->format('Y-m-d'),
+                ];
+            }
+            $existingRec = $existingRecordsByEmployee->get($employee->id);
+
             return [
                 'id' => $employee->id,
                 'employee_code' => $employee->employee_code,
@@ -670,6 +698,10 @@ class PayrollController extends BaseController
                 'contract_end_date' => $contract?->end_date?->format('Y-m-d'),
                 'is_contract_expired' => $isExpired,
                 'eligible' => ! $isExpired,
+                'has_expired_documents' => count($expiredDocuments) > 0,
+                'expired_documents' => $expiredDocuments,
+                'apply_inss' => $existingRec ? (bool) $existingRec->apply_inss : true,
+                'apply_irt' => $existingRec ? (bool) $existingRec->apply_irt : true,
                 'advances_and_deductions' => $advancesAndDeductions,
                 'total_discount_this_period' => $totalDiscountThisPeriod,
                 'pending_impacts' => [
