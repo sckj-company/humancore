@@ -407,7 +407,20 @@ class PayrollInssComparisonService
             }
 
             if ($matchedIdx === null) {
+                $pdfBase = round((float) ($pdfRow['base_salary'] ?? 0), 2);
+                $pdfTotal = round((float) ($pdfRow['total'] ?? 0), 2);
+                if ($pdfBase < 0.01 && $pdfTotal < 0.01) {
+                    continue;
+                }
+
                 $onlyInPdf++;
+                $onlyPdfMessage = $pdfBase >= 0.01
+                    ? sprintf(
+                        'Consta no PDF do INSS (Salário Base: %s) mas não está incluído nesta folha salarial (0,00 no sistema).',
+                        number_format($pdfBase, 2, ',', '.'),
+                    )
+                    : 'Consta no PDF do INSS mas não está incluído nesta folha salarial.';
+
                 $comparisonRows[] = [
                     'status' => 'only_in_pdf',
                     'employee_name' => $pdfRow['name'],
@@ -420,7 +433,7 @@ class PayrollInssComparisonService
                         'system_value' => null,
                         'pdf_value' => $pdfRow['total'],
                         'difference' => null,
-                        'message' => 'Consta no PDF do INSS mas não está incluído nesta folha salarial.',
+                        'message' => $onlyPdfMessage,
                     ]],
                 ];
 
@@ -429,6 +442,13 @@ class PayrollInssComparisonService
 
             $usedSystemIndices[$matchedIdx] = true;
             $sysRow = $systemRows->get($matchedIdx);
+
+            $sysBase = round((float) ($sysRow['base_salary'] ?? 0), 2);
+            $pdfBase = round((float) ($pdfRow['base_salary'] ?? 0), 2);
+            if ($sysBase < 0.01 && $pdfBase < 0.01) {
+                continue;
+            }
+
             $differences = $this->diffRow($sysRow, $pdfRow);
 
             if ($differences === []) {
@@ -453,7 +473,21 @@ class PayrollInssComparisonService
             if (isset($usedSystemIndices[$idx])) {
                 continue;
             }
+
+            $sysBase = round((float) ($sysRow['base_salary'] ?? 0), 2);
+            $sysInssBase = round((float) ($sysRow['inss_base'] ?? 0), 2);
+            if ($sysBase < 0.01 && $sysInssBase < 0.01) {
+                continue;
+            }
+
             $onlyInSystem++;
+            $onlySystemMessage = $sysBase >= 0.01
+                ? sprintf(
+                    'Consta na folha do sistema (Salário Base: %s) mas não aparece no PDF do INSS enviado.',
+                    number_format($sysBase, 2, ',', '.'),
+                )
+                : 'Consta na folha do sistema mas não aparece no PDF do INSS enviado.';
+
             $comparisonRows[] = [
                 'status' => 'only_in_system',
                 'employee_name' => $sysRow['full_name'],
@@ -466,7 +500,7 @@ class PayrollInssComparisonService
                     'system_value' => $sysRow['inss_base'],
                     'pdf_value' => null,
                     'difference' => null,
-                    'message' => 'Consta na folha do sistema mas não aparece no PDF do INSS enviado.',
+                    'message' => $onlySystemMessage,
                 ]],
             ];
         }
@@ -752,18 +786,37 @@ class PayrollInssComparisonService
             $delta = round($sysVal - $pdfVal, 2);
 
             if (abs($delta) > 0.01) {
+                $label = $check['label'];
+                $message = sprintf(
+                    '%s divergente: sistema (%s) vs PDF (%s).',
+                    $check['label'],
+                    number_format($sysVal, 2, ',', '.'),
+                    number_format($pdfVal, 2, ',', '.'),
+                );
+
+                if ($check['field'] === 'base_salary') {
+                    if ($sysVal < 0.01 && $pdfVal >= 0.01) {
+                        $label = 'Salário Base (Zero no Sistema)';
+                        $message = sprintf(
+                            'Alerta: Salário base está 0,00 no sistema mas consta %s no PDF do INSS.',
+                            number_format($pdfVal, 2, ',', '.'),
+                        );
+                    } elseif ($sysVal >= 0.01 && $pdfVal < 0.01) {
+                        $label = 'Salário Base (Zero no PDF INSS)';
+                        $message = sprintf(
+                            'Alerta: Salário base consta %s no sistema mas está 0,00 no PDF do INSS.',
+                            number_format($sysVal, 2, ',', '.'),
+                        );
+                    }
+                }
+
                 $diffs[] = [
                     'field' => $check['field'],
-                    'label' => $check['label'],
+                    'label' => $label,
                     'system_value' => $sysVal,
                     'pdf_value' => $pdfVal,
                     'difference' => $delta,
-                    'message' => sprintf(
-                        '%s divergente: sistema (%s) vs PDF (%s).',
-                        $check['label'],
-                        number_format($sysVal, 2, ',', '.'),
-                        number_format($pdfVal, 2, ',', '.'),
-                    ),
+                    'message' => $message,
                 ];
             }
         }

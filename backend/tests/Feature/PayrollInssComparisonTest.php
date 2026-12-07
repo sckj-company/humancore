@@ -188,4 +188,124 @@ TXT;
         $this->assertSame('mismatch', $modestoRow['status']);
         $this->assertNotEmpty($modestoRow['differences']);
     }
+
+    public function test_inss_comparison_handles_zero_base_salary_alerts_and_omits_both_zero(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        // 1. Sistema = 0, PDF > 0 -> deve alertar
+        $empSysZero = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Carlos',
+            'last_name' => 'ZeroSistema',
+            'social_security_id' => '111111111',
+        ]);
+
+        // 2. Sistema > 0, PDF = 0 -> deve alertar
+        $empPdfZero = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Maria',
+            'last_name' => 'ZeroPdf',
+            'social_security_id' => '222222222',
+        ]);
+
+        // 3. Ambos = 0 -> não deve aparecer na comparação
+        $empBothZero = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Pedro',
+            'last_name' => 'AmbosZero',
+            'social_security_id' => '333333333',
+        ]);
+
+        // 4. Só no sistema com salário base = 0 e inss_base = 0 -> não deve aparecer
+        $empOnlySysZero = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Joana',
+            'last_name' => 'SoSistemaZero',
+            'social_security_id' => '444444444',
+        ]);
+
+        $period = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'completed',
+        ]);
+
+        foreach ([
+            [$empSysZero, 0, 0],
+            [$empPdfZero, 80000, 80000],
+            [$empBothZero, 0, 0],
+            [$empOnlySysZero, 0, 0],
+        ] as [$emp, $base, $inssBase]) {
+            PayrollRecord::query()->create([
+                'tenant_id' => $tenant->id,
+                'payroll_period_id' => $period->id,
+                'employee_id' => $emp->id,
+                'base_salary' => $base,
+                'gross_salary' => $inssBase,
+                'inss_base' => $inssBase,
+                'employer_inss_base' => $inssBase,
+                'total_earnings' => $inssBase,
+                'total_deductions' => round($inssBase * 0.03, 2),
+                'employer_inss' => round($inssBase * 0.08, 2),
+                'total_taxes' => 0,
+                'net_salary' => round($inssBase * 0.97, 2),
+                'status' => 'calculated',
+            ]);
+        }
+
+        // 5. Só no PDF com salário base = 0 e total = 0 (555555555) -> não deve aparecer
+        $pdfText = <<<'TXT'
+E FOLHA DE REMUNERAÇÕES DO MÊS DE NOVEMBRO DE 2026
+Nome                       Inscrição no INSS   Taxa Segurado   Taxa Contribuinte   Salário Base   Remunerações Adicionais   Total
+CARLOS ZEROSISTEMA         111111111           3%              8%                  75.000,00      0,00                      75.000,00
+MARIA ZEROPDF              222222222           3%              8%                  0,00           0,00                      0,00
+PEDRO AMBOSZERO            333333333           3%              8%                  0,00           0,00                      0,00
+LUIS SOPDFZERO             555555555           3%              8%                  0,00           0,00                      0,00
+Total Remunerações                                                                 75.000,00      0,00                      75.000,00
+Total Parcela Segurado 3%                                                          2.250,00       0,00                      2.250,00
+Total Parcela Contribuinte 8%                                                      6.000,00       0,00                      6.000,00
+Total Contribuições                                                                                                         8.250,00
+TXT;
+
+        $service = app(PayrollInssComparisonService::class);
+        $parsed = $service->parseInssVirtualPdf($pdfText);
+        $report = $service->compareParsedPdfWithSystem($parsed, $period->id);
+
+        $rows = collect($report['rows']);
+
+        // Apenas Carlos (sys=0, pdf>0) e Maria (sys>0, pdf=0) devem constar
+        $this->assertCount(2, $rows);
+        $this->assertSame(0, $report['summary']['matched_aligned']);
+        $this->assertSame(2, $report['summary']['matched_with_differences']);
+        $this->assertSame(0, $report['summary']['only_in_pdf']);
+        $this->assertSame(0, $report['summary']['only_in_system']);
+
+        // Ambos = 0, só no sistema = 0, só no PDF = 0 devem ser omitidos
+        $this->assertNull($rows->firstWhere('social_security_id', '333333333'));
+        $this->assertNull($rows->firstWhere('social_security_id', '444444444'));
+        $this->assertNull($rows->firstWhere('social_security_id', '555555555'));
+
+        // Alerta quando sistema = 0 e PDF > 0
+        $carlosRow = $rows->firstWhere('social_security_id', '111111111');
+        $this->assertNotNull($carlosRow);
+        $this->assertSame('mismatch', $carlosRow['status']);
+        $carlosBaseDiff = collect($carlosRow['differences'])->firstWhere('field', 'base_salary');
+        $this->assertNotNull($carlosBaseDiff);
+        $this->assertSame('Salário Base (Zero no Sistema)', $carlosBaseDiff['label']);
+        $this->assertStringContainsString('0,00 no sistema', $carlosBaseDiff['message']);
+
+        // Alerta quando sistema > 0 e PDF = 0
+        $mariaRow = $rows->firstWhere('social_security_id', '222222222');
+        $this->assertNotNull($mariaRow);
+        $this->assertSame('mismatch', $mariaRow['status']);
+        $mariaBaseDiff = collect($mariaRow['differences'])->firstWhere('field', 'base_salary');
+        $this->assertNotNull($mariaBaseDiff);
+        $this->assertSame('Salário Base (Zero no PDF INSS)', $mariaBaseDiff['label']);
+        $this->assertStringContainsString('0,00 no PDF do INSS', $mariaBaseDiff['message']);
+    }
 }
