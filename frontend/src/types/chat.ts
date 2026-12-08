@@ -63,6 +63,8 @@ export interface ChatMessage {
 
 export interface ChatConversation {
   id: number
+  tenant_id?: number | null
+  tenant_name?: string | null
   type: ChatConversationType
   title?: string | null
   display_title: string

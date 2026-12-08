@@ -148,7 +148,7 @@ export function AppRouter() {
           <Route path="/email-templates" element={<TenantRoute><EmailTemplatesPage /></TenantRoute>} />
 
           {/* Rotas partilhadas */}
-          <Route path="/chat" element={<TenantRoute><ChatPage /></TenantRoute>} />
+          <Route path="/chat" element={<ChatPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/audits" element={<AuditPage />} />
           <Route path="/profile" element={<ProfilePage />} />

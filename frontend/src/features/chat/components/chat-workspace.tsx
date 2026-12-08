@@ -11,10 +11,13 @@ import {
   Search,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { chatApi } from '../chat-api'
+import { isChatSoundEnabled, playChatNotificationSound, setChatSoundEnabled } from '../chat-sound'
 import { broadcastChatEvent, useChatRealtime, usePageVisibility } from '../use-chat-realtime'
 import { getApiErrorMessage } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
@@ -90,6 +93,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
   const [infoOpen, setInfoOpen] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [loadingOlder, setLoadingOlder] = useState(false)
+  const [soundEnabled, setSoundEnabled] = useState(() => isChatSoundEnabled())
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
   const lastMarkedReadIdRef = useRef<number>(0)
@@ -319,10 +323,34 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
             <MessageSquare className="h-4 w-4 text-primary" />
             <h2 className="text-sm font-semibold">Conversas</h2>
           </div>
-          <Button type="button" size="sm" onClick={() => setNewDialogOpen(true)} className="h-8 gap-1 px-2.5 text-xs">
-            <MessageSquarePlus className="h-3.5 w-3.5" />
-            Nova
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="h-8 w-8"
+              onClick={() => {
+                const next = !soundEnabled
+                setSoundEnabled(next)
+                setChatSoundEnabled(next)
+                if (next) {
+                  playChatNotificationSound(true)
+                }
+              }}
+              title={soundEnabled ? 'Silenciar som de mensagens' : 'Ativar som de mensagens'}
+              aria-label={soundEnabled ? 'Silenciar som de mensagens' : 'Ativar som de mensagens'}
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-4 w-4 text-muted-foreground" />
+              ) : (
+                <VolumeX className="h-4 w-4 text-muted-foreground" />
+              )}
+            </Button>
+            <Button type="button" size="sm" onClick={() => setNewDialogOpen(true)} className="h-8 gap-1 px-2.5 text-xs">
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              Nova
+            </Button>
+          </div>
         </div>
 
         <div className="space-y-2 border-b border-border p-2.5">
@@ -423,9 +451,16 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                       )}
                     </div>
                     {conv.type === 'contextual' && conv.context_type && (
-                      <Badge variant="outline" className="mt-1 h-4 px-1.5 text-[10px]">
-                        {CONTEXT_LABELS[conv.context_type] ?? conv.context_type}
-                      </Badge>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                          {CONTEXT_LABELS[conv.context_type] ?? conv.context_type}
+                        </Badge>
+                        {conv.tenant_name && (
+                          <Badge variant="secondary" className="h-4 max-w-[130px] truncate px-1.5 text-[10px]">
+                            {conv.tenant_name}
+                          </Badge>
+                        )}
+                      </div>
                     )}
                   </div>
                 </button>
@@ -455,9 +490,16 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                   <div className="flex items-center gap-2">
                     <h3 className="truncate text-sm font-semibold">{currentConversation.display_title}</h3>
                     {currentConversation.type === 'contextual' && currentConversation.context_type && (
-                      <Badge variant="secondary" className="hidden text-[10px] sm:inline-flex">
-                        {CONTEXT_LABELS[currentConversation.context_type] ?? currentConversation.context_type}
-                      </Badge>
+                      <>
+                        <Badge variant="secondary" className="hidden text-[10px] sm:inline-flex">
+                          {CONTEXT_LABELS[currentConversation.context_type] ?? currentConversation.context_type}
+                        </Badge>
+                        {currentConversation.tenant_name && (
+                          <Badge variant="outline" className="hidden max-w-[150px] truncate text-[10px] md:inline-flex">
+                            {currentConversation.tenant_name}
+                          </Badge>
+                        )}
+                      </>
                     )}
                   </div>
                   <p className="truncate text-[11px] text-muted-foreground">
@@ -475,6 +517,16 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                     className="hidden h-8 gap-1 text-xs sm:inline-flex"
                     onClick={() => {
                       onCloseDrawer?.()
+                      const currentSelected = localStorage.getItem('hrms_selected_tenant')
+                      if (
+                        currentConversation.tenant_id &&
+                        String(currentConversation.tenant_id) !== currentSelected
+                      ) {
+                        localStorage.setItem('hrms_selected_tenant', String(currentConversation.tenant_id))
+                        const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+                        window.location.href = `${base}${currentConversation.context_url!}`
+                        return
+                      }
                       navigate(currentConversation.context_url!)
                     }}
                   >

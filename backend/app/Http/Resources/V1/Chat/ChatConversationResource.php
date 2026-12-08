@@ -28,6 +28,8 @@ class ChatConversationResource extends JsonResource
 
         return [
             'id' => $this->id,
+            'tenant_id' => $this->tenant_id,
+            'tenant_name' => $this->relationLoaded('tenant') ? $this->tenant?->name : null,
             'type' => $this->type,
             'title' => $this->title,
             'display_title' => $displayTitle ?: 'Conversa',

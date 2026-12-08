@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { chatApi } from './chat-api'
+import { initChatSoundUnlock, playChatNotificationSound } from './chat-sound'
 import { useAuthStore } from '@/stores/auth-store'
 import type { ChatConversation, ChatMessage, ChatMessagesResponse } from '@/types/chat'
 
@@ -30,14 +31,32 @@ export function usePageVisibility() {
 export function useGlobalChatUnreadCount(isChatOpen: boolean) {
   const user = useAuthStore((s) => s.user)
   const visible = usePageVisibility()
+  const prevUnreadRef = useRef<number | null>(null)
 
-  return useQuery({
+  useEffect(() => {
+    if (user) {
+      initChatSoundUnlock()
+    }
+  }, [user])
+
+  const query = useQuery({
     queryKey: ['chat', 'unread-count'],
     queryFn: () => chatApi.getUnreadCount(),
     enabled: Boolean(user),
     refetchInterval: !visible ? false : isChatOpen ? 5_000 : 15_000,
     refetchOnWindowFocus: true,
   })
+
+  useEffect(() => {
+    const current = query.data?.unread
+    if (typeof current !== 'number') return
+    if (prevUnreadRef.current !== null && current > prevUnreadRef.current) {
+      playChatNotificationSound()
+    }
+    prevUnreadRef.current = current
+  }, [query.data?.unread])
+
+  return query
 }
 
 export function broadcastChatEvent(event: ChatBroadcastEvent) {
@@ -57,6 +76,7 @@ export function useChatRealtime(options: {
   onNewIncomingMessage?: (messages: ChatMessage[]) => void
 }) {
   const { enabled, activeConversationId, onNewIncomingMessage } = options
+  const user = useAuthStore((s) => s.user)
   const queryClient = useQueryClient()
   const visible = usePageVisibility()
   const latestCallbackRef = useRef(onNewIncomingMessage)
@@ -105,6 +125,12 @@ export function useChatRealtime(options: {
       })
 
       if (delta.messages.length > 0) {
+        const hasOtherUserMessage = delta.messages.some(
+          (m) => m.type !== 'system' && Number(m.sender_id) !== Number(user?.id),
+        )
+        if (hasOtherUserMessage) {
+          playChatNotificationSound()
+        }
         latestCallbackRef.current?.(delta.messages)
         queryClient.invalidateQueries({ queryKey: ['chat', 'conversations'] })
         queryClient.invalidateQueries({ queryKey: ['chat', 'unread-count'] })
@@ -112,7 +138,7 @@ export function useChatRealtime(options: {
     } catch {
       // Transient polling errors should not interrupt user typing
     }
-  }, [activeConversationId, enabled, queryClient])
+  }, [activeConversationId, enabled, queryClient, user?.id])
 
   useEffect(() => {
     if (!enabled || !activeConversationId || !visible) return

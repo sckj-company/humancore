@@ -30,21 +30,57 @@ class ChatService
     public function __construct(private readonly CloudinaryService $cloudinary) {}
 
     /**
-     * Lista colegas ativos do tenant atual (exceto o usuário autenticado por padrão).
+     * Retorna os IDs de empresas acessíveis para o utilizador ou null se for super-admin global.
+     *
+     * @return array<int, int>|null
      */
-    public function listColleagues(int $tenantId, User $currentUser, ?string $search = null, bool $includeSelf = false): Collection
+    public function accessibleTenantIdsFor(User $user): ?array
     {
+        if ($user->hasRole('super-admin')) {
+            return null;
+        }
+
+        $ids = $user->accessibleTenants()
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($user->tenant_id) {
+            $ids[] = (int) $user->tenant_id;
+        }
+
+        return array_values(array_unique(array_filter($ids, fn ($id) => $id > 0)));
+    }
+
+    /**
+     * Lista colegas ativos que partilham pelo menos uma empresa acessível com o utilizador autenticado.
+     */
+    public function listColleagues(User $currentUser, ?string $search = null, bool $includeSelf = false): Collection
+    {
+        $accessibleTenantIds = $this->accessibleTenantIdsFor($currentUser);
+
         $query = User::query()
             ->select(['users.id', 'users.name', 'users.email', 'users.employee_id', 'users.tenant_id'])
-            ->with(['employee:id,first_name,last_name,avatar,position_id,department_id', 'employee.position:id,name', 'employee.department:id,name'])
-            ->where('users.is_active', true)
-            ->where(function ($q) use ($tenantId) {
-                $q->where('users.tenant_id', $tenantId)
-                    ->orWhereHas('tenantAccesses', function ($accessQuery) use ($tenantId) {
-                        $accessQuery->where('tenant_id', $tenantId)
+            ->with([
+                'employee:id,first_name,last_name,avatar,position_id,department_id',
+                'employee.position:id,name',
+                'employee.department:id,name',
+            ])
+            ->where('users.is_active', true);
+
+        if ($accessibleTenantIds !== null) {
+            if (empty($accessibleTenantIds)) {
+                return collect();
+            }
+
+            $query->where(function ($q) use ($accessibleTenantIds) {
+                $q->whereIn('users.tenant_id', $accessibleTenantIds)
+                    ->orWhereHas('tenantAccesses', function ($accessQuery) use ($accessibleTenantIds) {
+                        $accessQuery->whereIn('tenant_id', $accessibleTenantIds)
                             ->where('is_active', true);
                     });
             });
+        }
 
         if (! $includeSelf) {
             $query->where('users.id', '!=', $currentUser->id);
@@ -62,12 +98,12 @@ class ChatService
     }
 
     /**
-     * Valida e retorna os IDs de usuários ativos que pertencem ao tenant ativo.
+     * Valida e retorna os IDs de utilizadores ativos acessíveis pelo utilizador ator.
      *
      * @param  array<int, int|string>  $userIds
      * @return array<int, int>
      */
-    public function resolveAccessibleUserIds(int $tenantId, array $userIds): array
+    public function resolveAccessibleUserIds(User $actor, array $userIds): array
     {
         $cleanIds = collect($userIds)
             ->map(fn ($id) => (int) $id)
@@ -80,30 +116,42 @@ class ChatService
             return [];
         }
 
-        $validIds = User::query()
+        $accessibleTenantIds = $this->accessibleTenantIdsFor($actor);
+
+        $query = User::query()
             ->whereIn('id', $cleanIds)
-            ->where('is_active', true)
-            ->where(function ($q) use ($tenantId) {
-                $q->where('tenant_id', $tenantId)
-                    ->orWhereHas('tenantAccesses', function ($accessQuery) use ($tenantId) {
-                        $accessQuery->where('tenant_id', $tenantId)
+            ->where('is_active', true);
+
+        if ($accessibleTenantIds !== null) {
+            if (empty($accessibleTenantIds)) {
+                throw ValidationException::withMessages([
+                    'participant_ids' => ['Sem empresas acessíveis para adicionar colegas.'],
+                ]);
+            }
+
+            $query->where(function ($q) use ($accessibleTenantIds) {
+                $q->whereIn('tenant_id', $accessibleTenantIds)
+                    ->orWhereHas('tenantAccesses', function ($accessQuery) use ($accessibleTenantIds) {
+                        $accessQuery->whereIn('tenant_id', $accessibleTenantIds)
                             ->where('is_active', true);
                     });
-            })
-            ->pluck('id')
+            });
+        }
+
+        $validIds = $query->pluck('id')
             ->map(fn ($id) => (int) $id)
             ->all();
 
         if (count($validIds) !== count($cleanIds)) {
             throw ValidationException::withMessages([
-                'participant_ids' => ['Um ou mais colegas selecionados não pertencem à empresa ativa ou estão inativos.'],
+                'participant_ids' => ['Um ou mais colegas selecionados não pertencem às suas empresas ou estão inativos.'],
             ]);
         }
 
         return $validIds;
     }
 
-    public function createOrOpenDirect(int $tenantId, User $creator, int $targetUserId): ChatConversation
+    public function createOrOpenDirect(User $creator, int $targetUserId, ?int $tenantId = null): ChatConversation
     {
         if ($targetUserId === (int) $creator->id) {
             throw ValidationException::withMessages([
@@ -111,15 +159,14 @@ class ChatService
             ]);
         }
 
-        $this->resolveAccessibleUserIds($tenantId, [$targetUserId]);
+        $this->resolveAccessibleUserIds($creator, [$targetUserId]);
 
         $ids = [(int) $creator->id, $targetUserId];
         sort($ids);
         $directKey = implode(':', $ids);
 
-        return DB::transaction(function () use ($tenantId, $creator, $targetUserId, $directKey) {
+        return DB::transaction(function () use ($creator, $targetUserId, $directKey, $tenantId) {
             $existing = ChatConversation::query()
-                ->where('tenant_id', $tenantId)
                 ->where('direct_key', $directKey)
                 ->first();
 
@@ -158,9 +205,9 @@ class ChatService
     /**
      * @param  array<int, int|string>  $participantIds
      */
-    public function createGroup(int $tenantId, User $creator, string $title, array $participantIds, ?string $description = null): ChatConversation
+    public function createGroup(User $creator, string $title, array $participantIds, ?string $description = null, ?int $tenantId = null): ChatConversation
     {
-        $validParticipantIds = collect($this->resolveAccessibleUserIds($tenantId, $participantIds))
+        $validParticipantIds = collect($this->resolveAccessibleUserIds($creator, $participantIds))
             ->reject(fn ($id) => $id === (int) $creator->id)
             ->values()
             ->all();
@@ -171,7 +218,7 @@ class ChatService
             ]);
         }
 
-        return DB::transaction(function () use ($tenantId, $creator, $title, $validParticipantIds, $description) {
+        return DB::transaction(function () use ($creator, $title, $validParticipantIds, $description, $tenantId) {
             $now = now();
             $conversation = ChatConversation::create([
                 'tenant_id' => $tenantId,
@@ -230,8 +277,12 @@ class ChatService
         ?string $contextUrl = null,
         array $participantIds = [],
     ): ChatConversation {
+        if (! $creator->canAccessTenant($tenantId)) {
+            throw new AccessDeniedHttpException('Sem permissão para aceder à empresa solicitada.');
+        }
+
         $resolvedLabel = $this->verifyAndResolveContextLabel($tenantId, $contextType, $contextId, $contextLabel);
-        $validParticipantIds = $this->resolveAccessibleUserIds($tenantId, $participantIds);
+        $validParticipantIds = $this->resolveAccessibleUserIds($creator, $participantIds);
 
         return DB::transaction(function () use ($tenantId, $creator, $contextType, $contextId, $resolvedLabel, $contextUrl, $validParticipantIds) {
             $now = now();
@@ -321,8 +372,7 @@ class ChatService
     ): ChatConversation {
         $this->assertParticipant($conversation, $actor);
 
-        $tenantId = (int) $conversation->tenant_id;
-        $validUserIds = $this->resolveAccessibleUserIds($tenantId, $userIds);
+        $validUserIds = $this->resolveAccessibleUserIds($actor, $userIds);
 
         return DB::transaction(function () use ($conversation, $actor, $validUserIds, $groupTitle) {
             $existingIds = $conversation->participants()
@@ -445,7 +495,8 @@ class ChatService
         }
 
         $uploadedItems = [];
-        $folder = sprintf('humancore/tenants/%d/chat/%d', $conversation->tenant_id, $conversation->id);
+        $folderTenant = $conversation->tenant_id ?: 'global';
+        $folder = sprintf('humancore/tenants/%s/chat/%d', $folderTenant, $conversation->id);
 
         try {
             foreach ($files as $file) {
@@ -559,12 +610,10 @@ class ChatService
             ->count();
     }
 
-    public function unreadCountForUser(int $tenantId, User $user): int
+    public function unreadCountForUser(User $user): int
     {
         $total = DB::table('chat_messages as m')
             ->join('chat_participants as p', 'p.conversation_id', '=', 'm.conversation_id')
-            ->join('chat_conversations as c', 'c.id', '=', 'm.conversation_id')
-            ->where('c.tenant_id', $tenantId)
             ->where('p.user_id', $user->id)
             ->where(function ($q) {
                 $q->whereNull('p.last_read_message_id')
@@ -595,6 +644,7 @@ class ChatService
     public function loadConversation(ChatConversation $conversation): ChatConversation
     {
         return $conversation->load([
+            'tenant:id,name',
             'participants.user:id,name,email,employee_id',
             'participants.user.employee:id,avatar,position_id',
             'participants.user.employee.position:id,name',

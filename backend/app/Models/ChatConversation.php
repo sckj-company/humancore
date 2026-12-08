@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Traits\HasTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ChatConversation extends Model
 {
-    use HasFactory, HasTenant;
+    use HasFactory;
 
     public const TYPE_DIRECT = 'direct';
     public const TYPE_GROUP = 'group';

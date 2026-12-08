@@ -75,6 +75,7 @@ interface NavSection {
 const platformDashboardSection: NavSection = {
   items: [
     { titleKey: 'nav.dashboard', href: '/dashboard', icon: LayoutDashboard, permission: 'view_any_tenant' },
+    { titleKey: 'nav.chat', defaultTitle: 'Chat', href: '/chat', icon: MessageSquare },
   ],
 }
 

@@ -10,6 +10,7 @@ use App\Models\LeaveType;
 use App\Models\PayrollPeriod;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\UserTenantAccess;
 use App\Services\CloudinaryService;
 use App\Services\Tenant\TenantManager;
 use Database\Seeders\PermissionSeeder;
@@ -307,7 +308,81 @@ class ChatTest extends TestCase
             'user_id' => $userA1->id,
         ])->assertUnprocessable();
 
-        // Mesmo tentando acessar por ID da conversa do Tenant A
-        $this->getJson("/api/v1/chat/conversations/{$convId}")->assertNotFound();
+        // Mesmo tentando acessar por ID da conversa do Tenant A sem participar
+        $this->getJson("/api/v1/chat/conversations/{$convId}")->assertForbidden();
+    }
+
+    public function test_users_receive_and_read_messages_in_realtime_even_with_different_selected_companies(): void
+    {
+        [$tenant1, $users1] = $this->createTenantWithUsers(2);
+        [$userA, $userB] = $users1;
+        $tenant2 = Tenant::factory()->create();
+
+        UserTenantAccess::query()->create([
+            'user_id' => $userB->id,
+            'tenant_id' => $tenant2->id,
+            'is_active' => true,
+        ]);
+
+        // User A está com a Empresa 1 selecionada e envia mensagem
+        $this->actingAs($userA, 'sanctum');
+        $convResp = $this->withHeaders(['X-Tenant-ID' => (string) $tenant1->id])
+            ->postJson('/api/v1/chat/conversations', [
+                'type' => 'direct',
+                'user_id' => $userB->id,
+            ])->assertCreated();
+
+        $convId = $convResp->json('data.id');
+
+        $msgResp = $this->withHeaders(['X-Tenant-ID' => (string) $tenant1->id])
+            ->postJson("/api/v1/chat/conversations/{$convId}/messages", [
+                'body' => 'Olá colega, estou na empresa 1!',
+            ])->assertCreated();
+
+        $msgId = $msgResp->json('data.id');
+
+        // User B está com a Empresa 2 selecionada e recebe normalmente em tempo real
+        $this->actingAs($userB, 'sanctum');
+        $headersB = ['X-Tenant-ID' => (string) $tenant2->id];
+
+        $this->withHeaders($headersB)
+            ->getJson('/api/v1/chat/unread-count')
+            ->assertOk()
+            ->assertJsonPath('data.unread', 1);
+
+        $this->withHeaders($headersB)
+            ->getJson('/api/v1/chat/conversations')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $convId);
+
+        $this->withHeaders($headersB)
+            ->getJson("/api/v1/chat/conversations/{$convId}/messages?after_id=0")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.messages')
+            ->assertJsonPath('data.messages.0.body', 'Olá colega, estou na empresa 1!');
+
+        // User B marca como lida estando na Empresa 2
+        $this->withHeaders($headersB)
+            ->postJson("/api/v1/chat/conversations/{$convId}/read", ['message_id' => $msgId])
+            ->assertOk()
+            ->assertJsonPath('data.last_read_message_id', $msgId);
+
+        // Abrir conversa direta novamente a partir da Empresa 2 reutiliza o mesmo ID
+        $reopened = $this->withHeaders($headersB)
+            ->postJson('/api/v1/chat/conversations', [
+                'type' => 'direct',
+                'user_id' => $userA->id,
+            ])->assertCreated();
+        $this->assertSame($convId, $reopened->json('data.id'));
+
+        // User A (na Empresa 1) vê imediatamente que User B visualizou
+        $this->actingAs($userA, 'sanctum');
+        $aMessages = $this->withHeaders(['X-Tenant-ID' => (string) $tenant1->id])
+            ->getJson("/api/v1/chat/conversations/{$convId}/messages")
+            ->assertOk();
+
+        $participantB = collect($aMessages->json('data.participants'))->firstWhere('user_id', $userB->id);
+        $this->assertSame($msgId, $participantB['last_read_message_id']);
     }
 }

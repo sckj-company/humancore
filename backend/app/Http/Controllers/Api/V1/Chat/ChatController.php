@@ -27,12 +27,10 @@ class ChatController extends BaseController
 
     public function colleagues(Request $request): JsonResponse
     {
-        $tenant = $this->tenantManager->requireTenant();
         $search = $request->string('search')->toString();
         $includeSelf = $request->boolean('include_self', false);
 
         $colleagues = $this->chatService->listColleagues(
-            (int) $tenant->id,
             $request->user(),
             $search !== '' ? $search : null,
             $includeSelf,
@@ -50,21 +48,19 @@ class ChatController extends BaseController
 
     public function unreadCount(Request $request): JsonResponse
     {
-        $tenant = $this->tenantManager->requireTenant();
-        $unread = $this->chatService->unreadCountForUser((int) $tenant->id, $request->user());
+        $unread = $this->chatService->unreadCountForUser($request->user());
 
         return $this->success(['unread' => $unread]);
     }
 
     public function sync(Request $request): JsonResponse
     {
-        $tenant = $this->tenantManager->requireTenant();
         $user = $request->user();
 
         $conversations = ChatConversation::query()
-            ->where('tenant_id', $tenant->id)
             ->whereHas('participants', fn ($q) => $q->where('user_id', $user->id))
             ->with([
+                'tenant:id,name',
                 'participants.user:id,name,email,employee_id',
                 'participants.user.employee:id,avatar,position_id',
                 'participants.user.employee.position:id,name',
@@ -76,7 +72,7 @@ class ChatController extends BaseController
             ->limit(50)
             ->get();
 
-        $unread = $this->chatService->unreadCountForUser((int) $tenant->id, $user);
+        $unread = $this->chatService->unreadCountForUser($user);
 
         return $this->success([
             'unread' => $unread,
@@ -87,7 +83,6 @@ class ChatController extends BaseController
 
     public function index(Request $request): JsonResponse
     {
-        $tenant = $this->tenantManager->requireTenant();
         $user = $request->user();
 
         $type = $request->string('type')->toString();
@@ -96,7 +91,6 @@ class ChatController extends BaseController
         $contextId = $request->integer('context_id');
 
         $conversations = ChatConversation::query()
-            ->where('tenant_id', $tenant->id)
             ->whereHas('participants', fn ($q) => $q->where('user_id', $user->id))
             ->when(in_array($type, ChatConversation::TYPES, true), fn ($q) => $q->where('type', $type))
             ->when($contextType !== '', fn ($q) => $q->where('context_type', $contextType))
@@ -110,6 +104,7 @@ class ChatController extends BaseController
                 });
             })
             ->with([
+                'tenant:id,name',
                 'participants.user:id,name,email,employee_id',
                 'participants.user.employee:id,avatar,position_id',
                 'participants.user.employee.position:id,name',
@@ -126,8 +121,8 @@ class ChatController extends BaseController
 
     public function store(Request $request): JsonResponse
     {
-        $tenant = $this->tenantManager->requireTenant();
         $user = $request->user();
+        $currentTenantId = $this->tenantManager->get()?->id ?: $user->activeTenantId();
 
         $validated = $request->validate([
             'type' => ['required', Rule::in(ChatConversation::TYPES)],
@@ -136,6 +131,7 @@ class ChatController extends BaseController
             'description' => ['nullable', 'string', 'max:500'],
             'participant_ids' => ['nullable', 'array'],
             'participant_ids.*' => ['integer'],
+            'tenant_id' => ['nullable', 'integer'],
             'context_type' => ['required_if:type,contextual', 'nullable', Rule::in(ChatConversation::CONTEXT_TYPES)],
             'context_id' => ['required_if:type,contextual', 'nullable', 'integer'],
             'context_label' => ['nullable', 'string', 'max:180'],
@@ -144,19 +140,19 @@ class ChatController extends BaseController
 
         $conversation = match ($validated['type']) {
             ChatConversation::TYPE_DIRECT => $this->chatService->createOrOpenDirect(
-                (int) $tenant->id,
                 $user,
                 (int) $validated['user_id'],
+                $currentTenantId ? (int) $currentTenantId : null,
             ),
             ChatConversation::TYPE_GROUP => $this->chatService->createGroup(
-                (int) $tenant->id,
                 $user,
                 (string) $validated['title'],
                 $validated['participant_ids'] ?? [],
                 $validated['description'] ?? null,
+                $currentTenantId ? (int) $currentTenantId : null,
             ),
             ChatConversation::TYPE_CONTEXTUAL => $this->chatService->createOrOpenContextual(
-                (int) $tenant->id,
+                (int) (($validated['tenant_id'] ?? null) ?: ($currentTenantId ?: $this->tenantManager->requireTenant()->id)),
                 $user,
                 (string) $validated['context_type'],
                 (int) $validated['context_id'],
@@ -171,8 +167,9 @@ class ChatController extends BaseController
 
     public function openContextual(Request $request): JsonResponse
     {
-        $tenant = $this->tenantManager->requireTenant();
+        $user = $request->user();
         $validated = $request->validate([
+            'tenant_id' => ['nullable', 'integer'],
             'context_type' => ['required', Rule::in(ChatConversation::CONTEXT_TYPES)],
             'context_id' => ['required', 'integer', 'min:1'],
             'context_label' => ['nullable', 'string', 'max:180'],
@@ -181,9 +178,11 @@ class ChatController extends BaseController
             'participant_ids.*' => ['integer'],
         ]);
 
+        $tenantId = (int) (($validated['tenant_id'] ?? null) ?: ($this->tenantManager->get()?->id ?: ($user->activeTenantId() ?: $this->tenantManager->requireTenant()->id)));
+
         $conversation = $this->chatService->createOrOpenContextual(
-            (int) $tenant->id,
-            $request->user(),
+            $tenantId,
+            $user,
             (string) $validated['context_type'],
             (int) $validated['context_id'],
             $validated['context_label'] ?? null,
