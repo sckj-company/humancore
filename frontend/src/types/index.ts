@@ -573,6 +573,14 @@ export interface ProcessableEmployeePendingImpacts {
   has_pending_impacts: boolean
 }
 
+export interface ProcessableEmployeeDuplicateReason {
+  field: string
+  label: string
+  value: string
+  peer_ids: number[]
+  peer_names: string[]
+}
+
 export interface ProcessableEmployee {
   id: number
   employee_code: string
@@ -583,6 +591,8 @@ export interface ProcessableEmployee {
   contract_end_date?: string | null
   is_contract_expired: boolean
   eligible: boolean
+  is_duplicate?: boolean
+  duplicate_reasons?: ProcessableEmployeeDuplicateReason[]
   has_expired_documents?: boolean
   expired_documents?: Array<{ label: string; expiry_date?: string | null }>
   apply_inss?: boolean

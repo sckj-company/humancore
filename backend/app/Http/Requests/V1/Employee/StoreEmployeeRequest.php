@@ -3,6 +3,7 @@
 namespace App\Http\Requests\V1\Employee;
 
 use App\Models\Setting;
+use App\Services\Employee\EmployeeDuplicateChecker;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -87,6 +88,14 @@ class StoreEmployeeRequest extends FormRequest
         $validator->after(function (Validator $validator): void {
             if ($validator->errors()->isNotEmpty()) {
                 return;
+            }
+
+            $tenantId = (int) (tenant_id() ?? 0);
+            if ($tenantId > 0) {
+                $conflicts = app(EmployeeDuplicateChecker::class)->findConflictsForPayload($tenantId, $this->all());
+                foreach ($conflicts as $conflict) {
+                    $validator->errors()->add($conflict['error_field'], $conflict['message']);
+                }
             }
 
             $residencyType = trim((string) $this->input('foreign_residency_type', ''));

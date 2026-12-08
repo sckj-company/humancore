@@ -9,6 +9,7 @@ use App\Models\PayrollInssRule;
 use App\Models\PayrollIrtTable;
 use App\Models\PayrollPeriod;
 use App\Models\SalaryComponent;
+use App\Services\Employee\EmployeeDuplicateChecker;
 use DateTimeImmutable;
 
 class PayrollValidationService
@@ -83,6 +84,26 @@ class PayrollValidationService
             ->where('tenant_id', $period->tenant_id)
             ->where('status', 'active')
             ->get();
+
+        $duplicateReport = app(EmployeeDuplicateChecker::class)->detectDuplicatesInEmployees($activeEmployees);
+        foreach ($duplicateReport['groups'] as $group) {
+            $names = implode(', ', array_map(
+                fn (array $e) => trim($e['full_name'].($e['employee_code'] ? " ({$e['employee_code']})" : '')),
+                $group['employees']
+            ));
+            $errors[] = [
+                'employee_id' => $group['employees'][0]['id'] ?? null,
+                'employee_name' => $names,
+                'code' => 'DUPLICATE_EMPLOYEE',
+                'message' => "Funcionários duplicados ({$group['label']}: {$group['value']}): {$names}.",
+                'params' => [
+                    'field' => $group['field'],
+                    'label' => $group['label'],
+                    'value' => $group['value'],
+                    'employees' => $names,
+                ],
+            ];
+        }
 
         foreach ($activeEmployees as $emp) {
             $hasContract = $this->hasContractCoveringPeriod($emp, $period);

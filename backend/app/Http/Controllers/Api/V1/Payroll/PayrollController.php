@@ -16,6 +16,7 @@ use App\Models\PayrollRecordItem;
 use App\Models\Setting;
 use App\Services\CloudinaryService;
 use App\Services\DocumentStorageService;
+use App\Services\Employee\EmployeeDuplicateChecker;
 use App\Services\Payroll\PayrollEngineService;
 use App\Services\Payroll\PayrollInssComparisonService;
 use App\Services\Payroll\PayrollValidationService;
@@ -389,6 +390,25 @@ class PayrollController extends BaseController
             return $this->error('Seleccione pelo menos um funcionário para processar.', 422);
         }
 
+        $targetEmployees = Employee::query()
+            ->where('tenant_id', $period->tenant_id)
+            ->when(
+                is_array($employeeIds),
+                fn ($q) => $q->whereIn('id', $employeeIds),
+                fn ($q) => $q->where('status', 'active')->where('approval_status', 'approved')
+            )
+            ->get(['id', 'employee_code', 'first_name', 'last_name', 'id_document_number', 'tax_id', 'social_security_id', 'email']);
+
+        $duplicateChecker = app(EmployeeDuplicateChecker::class);
+        $duplicateReport = $duplicateChecker->detectDuplicatesInEmployees($targetEmployees);
+        if ($duplicateReport['has_duplicates']) {
+            return $this->error(
+                $duplicateChecker->formatBlockingMessage($duplicateReport['groups']),
+                422,
+                ['duplicates' => $duplicateReport['groups']]
+            );
+        }
+
         // Processamento síncrono com lock — o utilizador vê o progresso via polling
         // do endpoint /progress enquanto o pedido está em curso.
         try {
@@ -562,13 +582,14 @@ class PayrollController extends BaseController
             ->whereIn('employee_id', $employeeIds)
             ->get(['employee_id', 'apply_inss', 'apply_irt'])
             ->keyBy('employee_id');
+        $duplicateReport = app(EmployeeDuplicateChecker::class)->detectDuplicatesInEmployees($employees);
         $attendanceByEmployee = \App\Models\AttendanceRecord::query()
             ->whereIn('employee_id', $employeeIds)
             ->whereBetween('date', [$period->period_start, $period->period_end])
             ->get()
             ->groupBy('employee_id');
 
-        $mapped = $employees->map(function (Employee $employee) use ($canViewSalary, $periodMonth, $attendanceByEmployee, $existingRecordsByEmployee) {
+        $mapped = $employees->map(function (Employee $employee) use ($canViewSalary, $periodMonth, $attendanceByEmployee, $existingRecordsByEmployee, $duplicateReport) {
             $contract = $employee->activeContract;
             $isExpired = $contract?->end_date !== null
                 && $contract->end_date->lt(today());
@@ -693,6 +714,7 @@ class PayrollController extends BaseController
                 ];
             }
             $existingRec = $existingRecordsByEmployee->get($employee->id);
+            $duplicateReasons = $duplicateReport['by_employee_id'][$employee->id] ?? [];
 
             return [
                 'id' => $employee->id,
@@ -704,6 +726,8 @@ class PayrollController extends BaseController
                 'contract_end_date' => $contract?->end_date?->format('Y-m-d'),
                 'is_contract_expired' => $isExpired,
                 'eligible' => ! $isExpired,
+                'is_duplicate' => ! empty($duplicateReasons),
+                'duplicate_reasons' => $duplicateReasons,
                 'has_expired_documents' => count($expiredDocuments) > 0,
                 'expired_documents' => $expiredDocuments,
                 'apply_inss' => $existingRec ? (bool) $existingRec->apply_inss : true,

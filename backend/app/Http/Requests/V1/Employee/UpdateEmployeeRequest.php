@@ -2,8 +2,11 @@
 
 namespace App\Http\Requests\V1\Employee;
 
+use App\Models\Employee;
+use App\Services\Employee\EmployeeDuplicateChecker;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateEmployeeRequest extends FormRequest
 {
@@ -54,5 +57,42 @@ class UpdateEmployeeRequest extends FormRequest
             'position_id' => ['nullable', 'integer', Rule::exists('positions', 'id')->where('tenant_id', tenant_id())],
             'manager_id' => ['nullable', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            $routeEmployee = $this->route('employee');
+            $employee = $routeEmployee instanceof Employee
+                ? $routeEmployee
+                : Employee::query()->find($routeEmployee);
+
+            if (! $employee) {
+                return;
+            }
+
+            $tenantId = (int) ($employee->tenant_id ?: (tenant_id() ?? 0));
+            if ($tenantId <= 0) {
+                return;
+            }
+
+            $merged = [
+                'first_name' => $this->has('first_name') ? $this->input('first_name') : $employee->first_name,
+                'last_name' => $this->has('last_name') ? $this->input('last_name') : $employee->last_name,
+                'id_document_number' => $this->has('id_document_number') ? $this->input('id_document_number') : $employee->id_document_number,
+                'tax_id' => $this->has('tax_id') ? $this->input('tax_id') : $employee->tax_id,
+                'social_security_id' => $this->has('social_security_id') ? $this->input('social_security_id') : $employee->social_security_id,
+                'email' => $this->has('email') ? $this->input('email') : $employee->email,
+            ];
+
+            $conflicts = app(EmployeeDuplicateChecker::class)->findConflictsForPayload($tenantId, $merged, (int) $employee->id);
+            foreach ($conflicts as $conflict) {
+                $validator->errors()->add($conflict['error_field'], $conflict['message']);
+            }
+        });
     }
 }

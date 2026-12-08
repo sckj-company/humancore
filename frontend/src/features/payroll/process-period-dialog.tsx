@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Loader2,
@@ -80,6 +81,19 @@ export function ProcessPeriodDialog({
     () => manualSelection ?? new Set(eligible.map((e) => e.id)),
     [manualSelection, eligible],
   )
+
+  const selectedDuplicates = useMemo(() => {
+    const selectedList = (employees ?? []).filter((e) => selectedIds.has(e.id))
+    return selectedList.filter(
+      (emp) =>
+        emp.is_duplicate &&
+        (emp.duplicate_reasons ?? []).some((reason) =>
+          reason.peer_ids.some((peerId) => selectedIds.has(peerId)),
+        ),
+    )
+  }, [employees, selectedIds])
+
+  const hasBlockingDuplicates = selectedDuplicates.length > 0
 
   const fmtAmount = (value?: number | string | null) =>
     new Intl.NumberFormat('pt-AO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value ?? 0))
@@ -357,6 +371,44 @@ export function ProcessPeriodDialog({
                   )}
                 </div>
 
+                {hasBlockingDuplicates && (
+                  <div className="rounded-xl border border-destructive/50 bg-destructive/10 p-3.5 text-xs text-destructive">
+                    <div className="flex items-start gap-2">
+                      <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <p className="font-bold">
+                          Processamento bloqueado: {selectedDuplicates.length} funcionário(s) duplicado(s) selecionado(s)
+                        </p>
+                        <p className="text-[11px] opacity-90">
+                          Existem funcionários com os mesmos dados (nome completo, nº de documento, NIF ou INSS). Corrija ou remova os registos duplicados, ou desmarque o duplicado antes de processar.
+                        </p>
+                        <ul className="space-y-1 pt-0.5">
+                          {selectedDuplicates.map((dup) => (
+                            <li key={`dup-alert-${dup.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded bg-background/80 px-2.5 py-1.5 text-foreground">
+                              <span className="min-w-0">
+                                <span className="font-semibold">{dup.full_name}</span>{' '}
+                                <span className="font-mono text-muted-foreground">({dup.employee_code})</span>
+                                {' — '}
+                                <span className="text-destructive">
+                                  {(dup.duplicate_reasons ?? [])
+                                    .map((r) => `${r.label}: ${r.value}`)
+                                    .join(' · ')}
+                                </span>
+                              </span>
+                              <Link
+                                to={`/employees/${dup.id}`}
+                                className="shrink-0 font-medium text-primary underline hover:no-underline"
+                              >
+                                Ver ficha
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
@@ -387,7 +439,12 @@ export function ProcessPeriodDialog({
                       const advances = emp.advances_and_deductions ?? []
                       const impacts = emp.pending_impacts
                       return (
-                        <li key={emp.id} className="flex min-h-16 items-center gap-3 px-3 py-2.5">
+                        <li
+                          key={emp.id}
+                          className={`flex min-h-16 items-center gap-3 px-3 py-2.5 ${
+                            emp.is_duplicate ? 'bg-destructive/5' : ''
+                          }`}
+                        >
                           <Checkbox
                             checked={selectedIds.has(emp.id)}
                             disabled={!emp.eligible}
@@ -422,6 +479,17 @@ export function ProcessPeriodDialog({
                               {(impacts?.late_minutes ?? 0) > 0 && (
                                 <Badge variant="outline" className="text-[10px] h-4 px-1.5 border-amber-500/30 text-amber-700">
                                   {impacts!.late_minutes}m atraso
+                                </Badge>
+                              )}
+                              {emp.is_duplicate && (
+                                <Badge
+                                  variant="destructive"
+                                  className="text-[10px] h-4 px-1.5"
+                                  title={(emp.duplicate_reasons ?? [])
+                                    .map((r) => `${r.label} (${r.value}) igual a: ${r.peer_names.join(', ')}`)
+                                    .join(' | ')}
+                                >
+                                  Duplicado ({(emp.duplicate_reasons ?? []).map((r) => r.label).join(', ')})
                                 </Badge>
                               )}
                               {emp.has_expired_documents && (
@@ -563,7 +631,7 @@ export function ProcessPeriodDialog({
 
             {phase === 'error' && (
               <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                {t('payroll.processDialog.errorDescription')}
+                {getApiErrorMessage(processMutation.error, t('payroll.processDialog.errorDescription'))}
               </div>
             )}
           </div>
@@ -576,7 +644,7 @@ export function ProcessPeriodDialog({
                 {t('payroll.processDialog.cancel')}
               </Button>
               <Button
-                disabled={selectedIds.size === 0 || processMutation.isPending}
+                disabled={selectedIds.size === 0 || hasBlockingDuplicates || processMutation.isPending}
                 onClick={() => processMutation.mutate(Array.from(selectedIds))}
               >
                 {processMutation.isPending ? (
