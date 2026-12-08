@@ -30,6 +30,7 @@ import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/s
 import type { LeaveRequest, LeaveBalance, LeaveTypeSummary, Paginated } from '@/types'
 import { LeaveDocumentActions } from '@/features/leave/leave-document-actions'
 import { LeaveTypeCreateDialog } from '@/features/leave/leave-type-create-dialog'
+import { ContextualChatButton } from '@/features/chat/components/contextual-chat-button'
 
 const statusStyle: Record<string, string> = {
   pending: 'bg-warning/10 text-warning',
@@ -128,6 +129,16 @@ export function LeavePage() {
                       {canManageLeaveActions && (
                         <td className="px-6 py-3 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            <ContextualChatButton
+                              contextType="leave_request"
+                              contextId={r.id}
+                              contextLabel={`Pedido de Férias/Ausência #${r.id}${r.employee?.full_name ? ` — ${r.employee.full_name}` : ''}`}
+                              contextUrl="/leave"
+                              label=""
+                              variant="ghost"
+                              size="icon-sm"
+                              title="Abrir chat deste pedido"
+                            />
                             {canUpdateLeaves && <LeaveRequestDialog leave={r} />}
                             {isAdmin && r.status === 'pending' && (
                               <ApproveButton leave={r} />

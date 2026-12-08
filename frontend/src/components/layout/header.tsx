@@ -15,6 +15,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { api } from '@/lib/api'
 import { NotificationBell } from '@/components/layout/notification-bell'
+import { ChatHeaderButton } from '@/features/chat/components/chat-header-button'
 import { LanguageSwitcher } from '@/components/shared/language-switcher'
 import { UserSwitcher } from '@/components/layout/user-switcher'
 
@@ -132,6 +133,7 @@ export function Header() {
       <div className="flex items-center gap-2">
         <UserSwitcher />
         <LanguageSwitcher />
+        <ChatHeaderButton />
         <NotificationBell />
       </div>
 

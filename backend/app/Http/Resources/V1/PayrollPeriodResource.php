@@ -81,6 +81,14 @@ class PayrollPeriodResource extends JsonResource
             'events' => $this->whenLoaded('events'),
             'is_reportable' => $this->isReportable(),
             'can_attach_documents' => $this->canAttachDocuments(),
+            'has_attachment' => $this->hasAttachment(),
+            'attachment' => $this->hasAttachment() ? [
+                'name' => $this->attachment_name,
+                'mime' => $this->attachment_mime,
+                'size' => $this->attachment_size,
+                'uploaded_at' => $this->attachment_uploaded_at?->toIso8601String(),
+                'uploaded_by_name' => $this->whenLoaded('attachmentUploadedBy', fn () => $this->attachmentUploadedBy?->name),
+            ] : null,
             'require_payroll_documents' => filter_var(
                 \App\Models\Setting::query()
                     ->where('tenant_id', $this->tenant_id)

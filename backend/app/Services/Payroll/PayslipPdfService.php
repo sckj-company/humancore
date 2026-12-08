@@ -4,6 +4,7 @@ namespace App\Services\Payroll;
 
 use App\Models\PayrollPeriod;
 use App\Models\PayrollRecord;
+use App\Support\EmployeeNameSorter;
 use App\Support\PdfDocument;
 use App\Support\PdfMergerService;
 use Barryvdh\DomPDF\PDF as DomPdfDocument;
@@ -37,7 +38,8 @@ class PayslipPdfService
      */
     public function renderBulk(Collection $records, ?string $lang = null): DomPdfDocument
     {
-        $first = $records->first();
+        $sortedRecords = EmployeeNameSorter::sortPayrollRecords($records);
+        $first = $sortedRecords->first();
         $operatorName = auth()->user()?->name
             ?? $first?->period?->processedBy?->name
             ?? $first?->approvedBy?->name
@@ -46,7 +48,7 @@ class PayslipPdfService
         return PdfDocument::make(
             view: 'pdf.payslips-bulk',
             data: [
-                'records' => $records,
+                'records' => $sortedRecords,
                 'operatorName' => $operatorName,
             ],
             paper: 'a4',
@@ -62,14 +64,16 @@ class PayslipPdfService
      */
     public function renderBulkBinary(Collection $records, ?string $lang = null, int $chunkSize = 15): string
     {
-        if ($records->count() <= $chunkSize) {
-            return $this->renderBulk($records, $lang)->output();
+        $sortedRecords = EmployeeNameSorter::sortPayrollRecords($records);
+
+        if ($sortedRecords->count() <= $chunkSize) {
+            return $this->renderBulk($sortedRecords, $lang)->output();
         }
 
         $merger = $this->merger ?? app(PdfMergerService::class);
         $chunks = [];
 
-        foreach ($records->chunk(max(1, $chunkSize)) as $slice) {
+        foreach ($sortedRecords->chunk(max(1, $chunkSize)) as $slice) {
             $pdf = $this->renderBulk($slice->values(), $lang);
             $chunks[] = $pdf->output();
             unset($pdf);
@@ -81,6 +85,11 @@ class PayslipPdfService
 
     public function renderPeriod(PayrollPeriod $period, ?string $lang = null): DomPdfDocument
     {
+        $records = $period->relationLoaded('records')
+            ? $period->records
+            : $period->records()->with(['employee.department', 'employee.position', 'contract.position', 'items.deduction'])->get();
+        $period->setRelation('records', EmployeeNameSorter::sortPayrollRecords($records));
+
         $operatorName = auth()->user()?->name
             ?? $period->processedBy?->name
             ?? $period->approvedBy?->name

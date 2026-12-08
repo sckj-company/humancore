@@ -687,11 +687,11 @@ export function SettingsPage() {
           <Card className="mt-6">
             <CardHeader>
               <CardTitle>
-                {t('settingsPage.payrollDocumentsTitle', { defaultValue: 'Documentos da Folha Salarial Mensal' })}
+                {t('settingsPage.payrollDocumentsTitle', { defaultValue: 'Anexo da Folha Salarial Mensal' })}
               </CardTitle>
               <CardDescription>
                 {t('settingsPage.payrollDocumentsDescription', {
-                  defaultValue: 'Configure para esta empresa se é obrigatório anexar documentos (PDF, Excel, etc.) antes de fechar ou marcar a folha salarial como paga.',
+                  defaultValue: 'Configure para esta empresa se é obrigatório anexar o ficheiro único da folha salarial (PDF, Excel, etc., ex.: folha enviada pela empresa) antes de fechar ou marcar como paga.',
                 })}
               </CardDescription>
             </CardHeader>
@@ -700,16 +700,16 @@ export function SettingsPage() {
                 <div className="space-y-1">
                   <p className="text-sm font-medium">
                     {t('settingsPage.requirePayrollDocumentsLabel', {
-                      defaultValue: 'Exigir documento anexo obrigatório na folha salarial',
+                      defaultValue: 'Exigir anexo obrigatório na folha salarial mensal',
                     })}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {requirePayrollDocuments
                       ? t('settingsPage.requirePayrollDocumentsEnabledHint', {
-                          defaultValue: 'Ativo: a folha só pode ser fechada ou marcada como paga após anexar pelo menos um ficheiro (PDF, Excel, etc.).',
+                          defaultValue: 'Ativo: a folha só pode ser fechada ou marcada como paga após anexar o ficheiro único do mês (PDF, Excel, etc.).',
                         })
                       : t('settingsPage.requirePayrollDocumentsDisabledHint', {
-                          defaultValue: 'Opcional: a folha pode ser fechada e paga mesmo sem anexos, mas continua a permitir guardar PDF ou Excel por mês.',
+                          defaultValue: 'Opcional: a folha pode ser fechada e paga sem anexo, mas continua a permitir guardar um ficheiro (PDF ou Excel) por mês.',
                         })}
                   </p>
                 </div>
@@ -718,7 +718,7 @@ export function SettingsPage() {
                   disabled={toggleRequirePayrollDocuments.isPending}
                   onCheckedChange={(checked) => toggleRequirePayrollDocuments.mutate(checked)}
                   aria-label={t('settingsPage.requirePayrollDocumentsLabel', {
-                    defaultValue: 'Exigir documento anexo obrigatório na folha salarial',
+                    defaultValue: 'Exigir anexo obrigatório na folha salarial mensal',
                   })}
                 />
               </div>

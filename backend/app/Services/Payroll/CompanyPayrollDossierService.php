@@ -13,6 +13,7 @@ use App\Scopes\TenantScope;
 use App\Services\Attendance\AttendanceReportService;
 use App\Services\DocumentStorageService;
 use App\Services\Tenant\TenantManager;
+use App\Support\EmployeeNameSorter;
 use App\Support\PdfDocument;
 use App\Support\PdfMergerService;
 use Barryvdh\DomPDF\PDF as DomPdfDocument;
@@ -297,9 +298,7 @@ class CompanyPayrollDossierService
             'total_employer_cost' => 0.0,
         ];
 
-        $sorted = $records
-            ->sortBy(fn (PayrollRecord $r) => mb_strtolower((string) ($r->employee?->full_name ?? '')))
-            ->values();
+        $sorted = EmployeeNameSorter::sortPayrollRecords($records);
 
         foreach ($sorted as $record) {
             $items = $record->items;
@@ -535,9 +534,7 @@ class CompanyPayrollDossierService
         // 3. Employee Payslips (Portrait, mirrored)
         if (in_array('payslips', $normalizedSections, true)) {
             if ($period->records->isNotEmpty()) {
-                $sortedRecords = $period->records
-                    ->sortBy(fn (PayrollRecord $r) => mb_strtolower((string) ($r->employee?->full_name ?? '')))
-                    ->values();
+                $sortedRecords = EmployeeNameSorter::sortPayrollRecords($period->records);
                 $chunks[] = $this->payslipPdf->renderBulkBinary($sortedRecords, $lang);
             } else {
                 $uploadedPayslips = $this->extractUploadedPdfBinary($report, 'payslips_summary_pdf');
@@ -1664,9 +1661,7 @@ class CompanyPayrollDossierService
                 $fin = $this->extractPeriodFinancials($period, $period->records);
                 $report = $period->report;
                 $inssProof = $report?->inssPaymentProofDocument();
-                $sortedRecords = $period->records
-                    ->sortBy(fn (PayrollRecord $r) => mb_strtolower((string) ($r->employee?->full_name ?? '')))
-                    ->values();
+                $sortedRecords = EmployeeNameSorter::sortPayrollRecords($period->records);
 
                 $workers = [];
                 foreach ($sortedRecords as $idx => $record) {

@@ -53,6 +53,12 @@ class PayrollPeriod extends Model
         'progress_total',
         'progress_done',
         'progress_message',
+        'attachment_path',
+        'attachment_name',
+        'attachment_mime',
+        'attachment_size',
+        'attachment_uploaded_at',
+        'attachment_uploaded_by',
     ];
 
     protected function casts(): array
@@ -64,6 +70,8 @@ class PayrollPeriod extends Model
             'processed_at' => 'datetime',
             'approved_at' => 'datetime',
             'closed_at' => 'datetime',
+            'attachment_uploaded_at' => 'datetime',
+            'attachment_size' => 'integer',
             'totals_snapshot' => 'array',
             'progress_total' => 'integer',
             'progress_done' => 'integer',
@@ -83,6 +91,16 @@ class PayrollPeriod extends Model
     public function approvedBy()
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function attachmentUploadedBy()
+    {
+        return $this->belongsTo(User::class, 'attachment_uploaded_by');
+    }
+
+    public function hasAttachment(): bool
+    {
+        return ! empty($this->attachment_path);
     }
 
     public function records()

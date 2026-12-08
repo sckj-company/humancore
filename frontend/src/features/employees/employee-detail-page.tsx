@@ -35,6 +35,7 @@ import { EmployeePayrollTab } from '@/features/employees/employee-payroll-tab'
 import { EmployeeEducationTab } from '@/features/employees/components/employee-education-tab'
 import { EmployeeAssetsTab } from '@/features/employees/components/employee-assets-tab'
 import { ContractTerminationDialog } from '@/features/employees/components/contract-termination-dialog'
+import { ContextualChatButton } from '@/features/chat/components/contextual-chat-button'
 
 const statusColors: Record<string, string> = { active: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20', inactive: 'bg-muted text-muted-foreground border-border', on_leave: 'bg-blue-500/10 text-blue-600 border-blue-500/20', probation: 'bg-amber-500/10 text-amber-600 border-amber-500/20', suspended: 'bg-rose-500/10 text-rose-600 border-rose-500/20', terminated: 'bg-red-500/10 text-red-600 border-red-500/20' }
 const attendanceStatusColors: Record<string, string> = { present: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20', late: 'bg-amber-500/10 text-amber-600 border-amber-500/20', absent: 'bg-red-500/10 text-red-600 border-red-500/20', half_day: 'bg-blue-500/10 text-blue-600 border-blue-500/20', excused: 'bg-gray-500/10 text-gray-600 border-gray-500/20', justified: 'bg-gray-500/10 text-gray-600 border-gray-500/20', vacation: 'bg-sky-500/10 text-sky-600 border-sky-500/20', sick: 'bg-rose-500/10 text-rose-600 border-rose-500/20' }
@@ -876,6 +877,13 @@ export function EmployeeDetailPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2 shrink-0 [&>button]:h-auto [&>button]:min-h-9 [&>button]:whitespace-normal [&>button]:text-center">
+              <ContextualChatButton
+                contextType="employee"
+                contextId={data.id}
+                contextLabel={`Funcionário: ${data.full_name}`}
+                contextUrl={`/employees/${data.id}`}
+                label="Chat"
+              />
               {canApproveEmployee && (
                 data.approval_status === 'pending' ? (
                   <Button

@@ -15,7 +15,7 @@
         $period = $report['period'];
         $filters = $report['filters'];
         $totals = $report['totals'];
-        $employees = $report['employees'];
+        $employees = \App\Support\EmployeeNameSorter::sortArrayByName($report['employees'] ?? [], ['full_name', 'name', 'employee_name']);
         $entries = $report['entries'];
         [$periodTypePt, $periodTypeZh] = match ($period['type']) {
             'daily' => ['Diário', '日报'],

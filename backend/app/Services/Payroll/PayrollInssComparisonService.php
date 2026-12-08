@@ -145,14 +145,65 @@ class PayrollInssComparisonService
     {
         $payload = is_array($saved->report_payload) ? $saved->report_payload : [];
 
+        $aligned = (bool) $saved->aligned;
+        $totalIssues = (int) $saved->total_issues;
+
+        if (is_array($payload['rows'] ?? null)) {
+            $matchedAligned = 0;
+            $matchedWithDiff = 0;
+            $onlyInPdf = 0;
+            $onlyInSystem = 0;
+
+            $payload['rows'] = array_map(function ($row) use (&$matchedAligned, &$matchedWithDiff, &$onlyInPdf, &$onlyInSystem) {
+                if (! is_array($row)) {
+                    return $row;
+                }
+
+                $diffs = array_values(array_filter(
+                    is_array($row['differences'] ?? null) ? $row['differences'] : [],
+                    fn ($d): bool => is_array($d) && ($d['field'] ?? null) !== 'social_security_id',
+                ));
+                $row['differences'] = $diffs;
+
+                $status = $row['status'] ?? 'aligned';
+                if ($status === 'mismatch' && $diffs === []) {
+                    $status = 'aligned';
+                    $row['status'] = 'aligned';
+                }
+
+                if ($status === 'aligned') {
+                    $matchedAligned++;
+                } elseif ($status === 'mismatch') {
+                    $matchedWithDiff++;
+                } elseif ($status === 'only_in_pdf') {
+                    $onlyInPdf++;
+                } elseif ($status === 'only_in_system') {
+                    $onlyInSystem++;
+                }
+
+                return $row;
+            }, $payload['rows']);
+
+            $totalsDiffCount = count(is_array($payload['totals_differences'] ?? null) ? $payload['totals_differences'] : []);
+            $totalIssues = $matchedWithDiff + $onlyInPdf + $onlyInSystem + $totalsDiffCount;
+            $aligned = $totalIssues === 0;
+            $payload['summary'] = [
+                'matched_aligned' => $matchedAligned,
+                'matched_with_differences' => $matchedWithDiff,
+                'only_in_pdf' => $onlyInPdf,
+                'only_in_system' => $onlyInSystem,
+                'total_issues' => $totalIssues,
+            ];
+        }
+
         return array_merge($payload, [
             'id' => $saved->id,
             'pdf_url' => $saved->pdf_url,
             'pdf_filename' => $saved->pdf_filename,
             'pdf_total_inss' => (float) $saved->pdf_total_inss,
             'system_total_inss' => (float) $saved->system_total_inss,
-            'aligned' => (bool) $saved->aligned,
-            'total_issues' => (int) $saved->total_issues,
+            'aligned' => $aligned,
+            'total_issues' => $totalIssues,
             'compared_at' => $saved->compared_at?->toIso8601String(),
         ]);
     }
@@ -1013,28 +1064,6 @@ class PayrollInssComparisonService
     private function diffRow(array $sysRow, array $pdfRow): array
     {
         $diffs = [];
-
-        $sysNiss = $this->normalizeNiss($sysRow['social_security_id'] ?? null);
-        $pdfNiss = $this->normalizeNiss($pdfRow['social_security_id'] ?? null);
-        if ($sysNiss === '') {
-            $diffs[] = [
-                'field' => 'social_security_id',
-                'label' => 'NISS em falta no sistema',
-                'system_value' => null,
-                'pdf_value' => $pdfRow['social_security_id'],
-                'difference' => null,
-                'message' => "Funcionário sem Nº de Inscrição no INSS cadastrado no sistema (PDF: {$pdfRow['social_security_id']}).",
-            ];
-        } elseif ($pdfNiss !== '' && $sysNiss !== $pdfNiss) {
-            $diffs[] = [
-                'field' => 'social_security_id',
-                'label' => 'NISS divergente',
-                'system_value' => $sysRow['social_security_id'],
-                'pdf_value' => $pdfRow['social_security_id'],
-                'difference' => null,
-                'message' => "Nº INSS diferente: sistema ({$sysRow['social_security_id']}) vs PDF ({$pdfRow['social_security_id']}).",
-            ];
-        }
 
         $numericChecks = [
             ['field' => 'employee_rate', 'pdfKey' => 'employee_rate', 'label' => 'Taxa Segurado (%)'],

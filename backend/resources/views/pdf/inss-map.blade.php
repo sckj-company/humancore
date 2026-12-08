@@ -10,6 +10,7 @@
             : e($pt);
         $currency = $tenant->currency ?? 'AOA';
         $fmt = static fn (float|int|null $v): string => number_format((float) ($v ?? 0), 2, ',', '.');
+        $rows = \App\Support\EmployeeNameSorter::sortArrayByName($rows ?? [], ['full_name', 'employee_name', 'name']);
     @endphp
     <style>
         @page { size: A4 landscape; margin: 10mm 11mm; }

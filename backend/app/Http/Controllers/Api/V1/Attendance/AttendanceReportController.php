@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\AttendanceRecord;
 use App\Models\Employee;
 use App\Services\Attendance\AttendanceReportService;
+use App\Support\EmployeeNameSorter;
 use App\Support\PdfDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +19,7 @@ class AttendanceReportController extends BaseController
         $this->authorizeReportAccess($request);
 
         $report = $service->build($request, $request->user());
+        $report['employees'] = EmployeeNameSorter::sortArrayByName($report['employees'] ?? [], ['full_name', 'name', 'employee_name']);
         unset($report['tenant']);
 
         return $this->success($report, 'Relatório de presenças gerado com sucesso.');
@@ -28,6 +30,7 @@ class AttendanceReportController extends BaseController
         $this->authorizeReportAccess($request);
 
         $report = $service->build($request, $request->user());
+        $report['employees'] = EmployeeNameSorter::sortArrayByName($report['employees'] ?? [], ['full_name', 'name', 'employee_name']);
 
         $isSingleEmployee = count($report['employees']) === 1 || ! empty($report['filters']['employee_id']);
         $orientation = $isSingleEmployee ? 'portrait' : 'landscape';

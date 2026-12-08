@@ -924,6 +924,14 @@ export interface PayrollPeriod {
   total_net?: number
   is_reportable?: boolean
   can_attach_documents?: boolean
+  has_attachment?: boolean
+  attachment?: {
+    name: string
+    mime?: string | null
+    size?: number | null
+    uploaded_at?: string | null
+    uploaded_by_name?: string | null
+  } | null
   require_payroll_documents?: boolean
   report?: PayrollPeriodReport | null
   records?: PayrollRecord[]
@@ -1887,3 +1895,5 @@ export interface TenantRelationship {
   manager_tenant?: { id: number; name: string; slug: string; status: string }
   managed_tenant?: { id: number; name: string; slug: string; status: string; tax_id?: string | null }
 }
+
+export * from './chat'

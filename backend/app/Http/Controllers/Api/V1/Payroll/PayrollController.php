@@ -15,9 +15,11 @@ use App\Models\PayrollRecord;
 use App\Models\PayrollRecordItem;
 use App\Models\Setting;
 use App\Services\CloudinaryService;
+use App\Services\DocumentStorageService;
 use App\Services\Payroll\PayrollEngineService;
 use App\Services\Payroll\PayrollInssComparisonService;
 use App\Services\Payroll\PayrollValidationService;
+use App\Support\EmployeeNameSorter;
 use App\Support\PdfDocument;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -242,6 +244,7 @@ class PayrollController extends BaseController
             'events.actor:id,name',
             'processedBy:id,name',
             'approvedBy:id,name',
+            'attachmentUploadedBy:id,name',
             'report.documents.uploadedBy:id,name',
             'report.updatedBy:id,name',
         ])->loadCount('records');
@@ -354,6 +357,7 @@ class PayrollController extends BaseController
             'events.actor:id,name',
             'processedBy:id,name',
             'approvedBy:id,name',
+            'attachmentUploadedBy:id,name',
             'report.documents.uploadedBy:id,name',
             'report.updatedBy:id,name',
         ])
@@ -498,6 +502,7 @@ class PayrollController extends BaseController
             'events.actor:id,name',
             'processedBy:id,name',
             'approvedBy:id,name',
+            'attachmentUploadedBy:id,name',
             'report.documents.uploadedBy:id,name',
             'report.updatedBy:id,name',
         ])->loadCount('records');
@@ -751,6 +756,7 @@ class PayrollController extends BaseController
             'events.actor:id,name',
             'processedBy:id,name',
             'approvedBy:id,name',
+            'attachmentUploadedBy:id,name',
             'report.documents.uploadedBy:id,name',
             'report.updatedBy:id,name',
         ])->loadCount('records');
@@ -786,6 +792,7 @@ class PayrollController extends BaseController
             'events.actor:id,name',
             'processedBy:id,name',
             'approvedBy:id,name',
+            'attachmentUploadedBy:id,name',
             'report.documents.uploadedBy:id,name',
             'report.updatedBy:id,name',
         ])->loadCount('records');
@@ -858,6 +865,7 @@ class PayrollController extends BaseController
             'events.actor:id,name',
             'processedBy:id,name',
             'approvedBy:id,name',
+            'attachmentUploadedBy:id,name',
             'report.documents.uploadedBy:id,name',
             'report.updatedBy:id,name',
         ])->loadCount('records');
@@ -965,9 +973,9 @@ class PayrollController extends BaseController
     {
         $this->authorize('close', $period);
 
-        if ($this->requiresPayrollDocuments($period) && ! $period->report()->whereHas('documents')->exists()) {
+        if ($this->requiresPayrollDocuments($period) && ! $period->hasAttachment()) {
             return $this->error(
-                'Esta empresa exige pelo menos um documento anexo na folha salarial (PDF, Excel, etc.) antes de fechar ou marcar como paga.',
+                'Esta empresa exige o anexo da folha salarial (PDF, Excel, etc.) antes de fechar ou marcar como paga.',
                 422
             );
         }
@@ -1019,9 +1027,9 @@ class PayrollController extends BaseController
     {
         $this->authorize('pay', $period);
 
-        if ($this->requiresPayrollDocuments($period) && ! $period->report()->whereHas('documents')->exists()) {
+        if ($this->requiresPayrollDocuments($period) && ! $period->hasAttachment()) {
             return $this->error(
-                'Esta empresa exige pelo menos um documento anexo na folha salarial (PDF, Excel, etc.) antes de fechar ou marcar como paga.',
+                'Esta empresa exige o anexo da folha salarial (PDF, Excel, etc.) antes de fechar ou marcar como paga.',
                 422
             );
         }
@@ -1422,6 +1430,7 @@ class PayrollController extends BaseController
         }
 
         $report = $service->formatSavedComparison($saved);
+        $report['rows'] = EmployeeNameSorter::sortArrayByName($report['rows'] ?? [], ['employee_name', 'name']);
         $tenant = $saved->tenant ?? current_tenant();
 
         $pdf = PdfDocument::make(
@@ -1454,5 +1463,102 @@ class PayrollController extends BaseController
             ->value('value');
 
         return filter_var($val, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    public function uploadAttachment(Request $request, PayrollPeriod $period, DocumentStorageService $storage): JsonResponse
+    {
+        $this->authorize('manageDocuments', $period);
+
+        $stored = $storage->storeFromRequest(
+            request: $request,
+            fileField: 'file',
+            localDir: "payroll-attachments/tenant-{$period->tenant_id}/period-{$period->id}",
+            cloudinaryFolder: "hrms/tenant-{$period->tenant_id}/payroll-attachments",
+            prefix: 'payroll_',
+            mimes: 'pdf,xls,xlsx,csv,ods,doc,docx,jpg,jpeg,png,webp',
+            maxKb: 20480,
+        );
+
+        if (! $stored) {
+            return $this->error('Selecione um ficheiro válido (PDF, Excel, Word ou imagem) para anexar à folha salarial.', 422);
+        }
+
+        if ($period->attachment_path) {
+            $storage->delete($period->attachment_path);
+        }
+
+        $period->update([
+            'attachment_path' => $stored['path'],
+            'attachment_name' => $stored['name'],
+            'attachment_mime' => $stored['mime'],
+            'attachment_size' => $stored['size'] ?? null,
+            'attachment_uploaded_at' => now(),
+            'attachment_uploaded_by' => $request->user()?->id,
+        ]);
+
+        $period->recordEvent('attachment_uploaded', $request->user()?->id, "Anexo da folha salarial atualizado: {$stored['name']}");
+
+        $period->refresh()->load([
+            'records.employee.department',
+            'records.contract',
+            'records.items',
+            'events.actor:id,name',
+            'processedBy:id,name',
+            'approvedBy:id,name',
+            'attachmentUploadedBy:id,name',
+            'report.documents.uploadedBy:id,name',
+            'report.updatedBy:id,name',
+        ])->loadCount('records');
+
+        return $this->success(new PayrollPeriodResource($period), 'Anexo da folha salarial guardado com sucesso.');
+    }
+
+    public function downloadAttachment(Request $request, PayrollPeriod $period, DocumentStorageService $storage): SymfonyResponse
+    {
+        $this->authorize('view', $period);
+
+        if (! $period->hasAttachment()) {
+            abort(404, 'Esta folha salarial não possui documento anexo.');
+        }
+
+        return $storage->download(
+            $period->attachment_path,
+            $period->attachment_name ?: "folha-{$period->id}",
+            $request->boolean('inline'),
+        );
+    }
+
+    public function deleteAttachment(Request $request, PayrollPeriod $period, DocumentStorageService $storage): JsonResponse
+    {
+        $this->authorize('manageDocuments', $period);
+
+        if ($period->attachment_path) {
+            $storage->delete($period->attachment_path);
+        }
+
+        $period->update([
+            'attachment_path' => null,
+            'attachment_name' => null,
+            'attachment_mime' => null,
+            'attachment_size' => null,
+            'attachment_uploaded_at' => null,
+            'attachment_uploaded_by' => null,
+        ]);
+
+        $period->recordEvent('attachment_deleted', $request->user()?->id, 'Anexo da folha salarial removido.');
+
+        $period->refresh()->load([
+            'records.employee.department',
+            'records.contract',
+            'records.items',
+            'events.actor:id,name',
+            'processedBy:id,name',
+            'approvedBy:id,name',
+            'attachmentUploadedBy:id,name',
+            'report.documents.uploadedBy:id,name',
+            'report.updatedBy:id,name',
+        ])->loadCount('records');
+
+        return $this->success(new PayrollPeriodResource($period), 'Anexo da folha salarial removido.');
     }
 }

@@ -73,20 +73,32 @@ class PayrollEnhancementsTest extends TestCase
         $this->postJson("/api/v1/payroll/periods/{$period->id}/close")
             ->assertStatus(422);
 
-        // Mesmo no estado 'completed', deve aceitar upload de Excel (.xlsx)
+        // Mesmo no estado 'completed', deve aceitar upload de ficheiro único Excel (.xlsx) e depois substituir por PDF
         $xlsxFile = UploadedFile::fake()->create(
             'folha-dezembro.xlsx',
             120,
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         );
 
-        $this->post("/api/v1/payroll/periods/{$period->id}/report/documents", [
-            'document_type' => 'payroll_sheet',
-            'title' => 'Folha Excel Dezembro',
-            'is_paid' => '0',
-            'is_sent' => '1',
+        $this->post("/api/v1/payroll/periods/{$period->id}/attachment", [
             'file' => $xlsxFile,
-        ])->assertCreated();
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.has_attachment', true)
+            ->assertJsonPath('data.attachment.name', 'folha-dezembro.xlsx');
+
+        // Substituir por PDF (deve manter apenas um ficheiro por período)
+        $pdfFile = UploadedFile::fake()->create('folha-dezembro-corrigida.pdf', 150, 'application/pdf');
+        $this->post("/api/v1/payroll/periods/{$period->id}/attachment", [
+            'file' => $pdfFile,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.has_attachment', true)
+            ->assertJsonPath('data.attachment.name', 'folha-dezembro-corrigida.pdf');
+
+        // Descarregar o anexo único
+        $this->get("/api/v1/payroll/periods/{$period->id}/attachment/download")
+            ->assertOk();
 
         // Agora com documento anexo -> close e pay devem funcionar
         $this->postJson("/api/v1/payroll/periods/{$period->id}/close")
@@ -94,6 +106,12 @@ class PayrollEnhancementsTest extends TestCase
 
         $this->postJson("/api/v1/payroll/periods/{$period->id}/pay")
             ->assertOk();
+
+        // Remover o anexo limpa os campos
+        $this->deleteJson("/api/v1/payroll/periods/{$period->id}/attachment")
+            ->assertOk()
+            ->assertJsonPath('data.has_attachment', false)
+            ->assertJsonPath('data.attachment', null);
     }
 
     public function test_company_without_mandatory_documents_can_close_without_attachments(): void

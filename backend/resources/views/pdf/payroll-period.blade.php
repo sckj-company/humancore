@@ -196,7 +196,10 @@
                 <th>{!! $bilingualLabel('Outros desc.', '其他扣款') !!}</th>
                 <th class="subtotal-deductions">{!! $bilingualLabel('Total desc.', '扣款合计') !!}</th>
             </tr>
-            @foreach($period->records as $index => $record)
+            @php
+                $sortedPeriodRecords = \App\Support\EmployeeNameSorter::sortPayrollRecords($period->records);
+            @endphp
+            @foreach($sortedPeriodRecords as $index => $record)
                 @php
                     $items = $recordItems($record);
                     $value = static fn (string $group): float => $itemTotal($items, $group);

@@ -49,6 +49,7 @@ const PortfolioPage = lazy(() => import('@/features/saas/portfolio-page').then((
 const BillingPage = lazy(() => import('@/features/saas/billing-page').then((m) => ({ default: m.BillingPage })))
 const TeamPage = lazy(() => import('@/features/saas/team-page').then((m) => ({ default: m.TeamPage })))
 const AcceptInvitationPage = lazy(() => import('@/features/saas/accept-invitation-page').then((m) => ({ default: m.AcceptInvitationPage })))
+const ChatPage = lazy(() => import('@/features/chat/chat-page').then((m) => ({ default: m.ChatPage })))
 
 function PageLoader() {
   return (
@@ -147,6 +148,7 @@ export function AppRouter() {
           <Route path="/email-templates" element={<TenantRoute><EmailTemplatesPage /></TenantRoute>} />
 
           {/* Rotas partilhadas */}
+          <Route path="/chat" element={<TenantRoute><ChatPage /></TenantRoute>} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/audits" element={<AuditPage />} />
           <Route path="/profile" element={<ProfilePage />} />

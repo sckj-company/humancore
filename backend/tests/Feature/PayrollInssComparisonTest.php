@@ -446,4 +446,74 @@ TXT;
         $this->assertSame(2, $report['summary']['matched_aligned']);
         $this->assertSame(0, $report['summary']['total_issues']);
     }
+
+    public function test_inss_comparison_ignores_missing_or_mismatched_niss_warnings(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $empMissingNiss = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'António',
+            'last_name' => 'SemNiss',
+            'social_security_id' => null,
+        ]);
+        $empDifferentNiss = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Beatriz',
+            'last_name' => 'NissDiferente',
+            'social_security_id' => '999999999',
+        ]);
+
+        $period = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Dezembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'status' => 'completed',
+        ]);
+
+        foreach ([
+            [$empMissingNiss, 100000],
+            [$empDifferentNiss, 100000],
+        ] as [$emp, $salary]) {
+            PayrollRecord::query()->create([
+                'tenant_id' => $tenant->id,
+                'payroll_period_id' => $period->id,
+                'employee_id' => $emp->id,
+                'base_salary' => $salary,
+                'gross_salary' => $salary,
+                'inss_base' => $salary,
+                'employer_inss_base' => $salary,
+                'total_earnings' => $salary,
+                'total_deductions' => 3000,
+                'employer_inss' => 8000,
+                'total_taxes' => 0,
+                'net_salary' => 97000,
+                'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3000]]],
+                'status' => 'calculated',
+            ]);
+        }
+
+        $pdfText = <<<'TXT'
+E FOLHA DE REMUNERAÇÕES DO MÊS DE DEZEMBRO DE 2026
+Nome                       Inscrição no INSS   Taxa Segurado   Taxa Contribuinte   Salário Base   Remunerações Adicionais   Total
+ANTÓNIO SEMNISS            001234567           3%              8%                  100.000,00     0,00                      100.000,00
+BEATRIZ NISSDIFERENTE      007654321           3%              8%                  100.000,00     0,00                      100.000,00
+Total Remunerações                                                                 200.000,00     0,00                      200.000,00
+Total Parcela Segurado 3%                                                          6.000,00       0,00                      6.000,00
+Total Parcela Contribuinte 8%                                                      16.000,00      0,00                      16.000,00
+Total Contribuições                                                                                                         22.000,00
+TXT;
+
+        $service = app(PayrollInssComparisonService::class);
+        $parsed = $service->parseInssVirtualPdf($pdfText);
+        $report = $service->compareParsedPdfWithSystem($parsed, $period->id);
+
+        $this->assertTrue($report['aligned']);
+        $this->assertSame(2, $report['summary']['matched_aligned']);
+        $this->assertSame(0, $report['summary']['matched_with_differences']);
+        $this->assertSame(0, $report['summary']['total_issues']);
+    }
 }

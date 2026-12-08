@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Attendance\AttendanceReportService;
 use App\Services\DocumentStorageService;
 use App\Services\Tenant\TenantManager;
+use App\Support\EmployeeNameSorter;
 use App\Support\PdfDocument;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -223,7 +224,7 @@ class PayrollPeriodReportService
      */
     public function addDocument(PayrollPeriod $period, array $validated, Request $request, User $actor): PayrollPeriodReportDocument
     {
-        $this->assertAttachable($period);
+        $this->assertReportable($period);
 
         $stored = $this->storage->storeFromRequest(
             request: $request,
@@ -515,6 +516,7 @@ class PayrollPeriodReportService
             ]);
 
             $report = app(AttendanceReportService::class)->build($synthetic, null);
+            $report['employees'] = EmployeeNameSorter::sortArrayByName($report['employees'] ?? [], ['full_name', 'name', 'employee_name']);
             $report['tenant'] = $period->tenant;
 
             return PdfDocument::make(

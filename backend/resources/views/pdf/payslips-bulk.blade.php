@@ -130,7 +130,10 @@
     </style>
 </head>
 <body>
-    @foreach($records as $record)
+    @php
+        $sortedRecords = \App\Support\EmployeeNameSorter::sortPayrollRecords($records);
+    @endphp
+    @foreach($sortedRecords as $record)
         <div class="payslip-page @if(! $loop->last) page-break @endif">
             @include('pdf.partials.payslip-sheet', [
                 'record' => $record,

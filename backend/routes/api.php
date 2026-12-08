@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\Attendance\AttendanceReportController;
 use App\Http\Controllers\Api\V1\Audit\AuditController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\PasswordResetController;
+use App\Http\Controllers\Api\V1\Chat\ChatController;
 use App\Http\Controllers\Api\V1\Compensation\BenefitController;
 use App\Http\Controllers\Api\V1\Compensation\DeductionController;
 use App\Http\Controllers\Api\V1\Contract\ContractController;
@@ -88,6 +89,25 @@ Route::prefix('v1')->group(function () {
         Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
         Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
         Route::post('notifications/{notification}/read', [NotificationController::class, 'markRead']);
+
+        // Chat em tempo real
+        Route::prefix('chat')->group(function () {
+            Route::get('colleagues', [ChatController::class, 'colleagues']);
+            Route::get('unread-count', [ChatController::class, 'unreadCount']);
+            Route::get('sync', [ChatController::class, 'sync']);
+            Route::get('conversations', [ChatController::class, 'index']);
+            Route::post('conversations', [ChatController::class, 'store']);
+            Route::post('conversations/contextual', [ChatController::class, 'openContextual']);
+            Route::get('conversations/{conversation}', [ChatController::class, 'show']);
+            Route::patch('conversations/{conversation}', [ChatController::class, 'update']);
+            Route::get('conversations/{conversation}/messages', [ChatController::class, 'messages']);
+            Route::post('conversations/{conversation}/messages', [ChatController::class, 'sendMessage']);
+            Route::post('conversations/{conversation}/read', [ChatController::class, 'markAsRead']);
+            Route::post('conversations/{conversation}/participants', [ChatController::class, 'addParticipants']);
+            Route::delete('conversations/{conversation}/participants/{user}', [ChatController::class, 'removeParticipant']);
+            Route::get('attachments/{attachment}/download', [ChatController::class, 'downloadAttachment']);
+            Route::get('attachments/{attachment}/preview', [ChatController::class, 'previewAttachment']);
+        });
 
         // Super Admin — gestão global da plataforma
         Route::prefix('superadmin')->group(function () {
@@ -293,6 +313,9 @@ Route::prefix('v1')->group(function () {
                 Route::post('payroll/periods/{period}/reopen', [PayrollController::class, 'reopen']);
                 Route::post('payroll/periods/{period}/pay', [PayrollController::class, 'pay']);
                 Route::post('payroll/periods/{period}/mark-historical', [PayrollController::class, 'markHistorical']);
+                Route::post('payroll/periods/{period}/attachment', [PayrollController::class, 'uploadAttachment']);
+                Route::get('payroll/periods/{period}/attachment/download', [PayrollController::class, 'downloadAttachment']);
+                Route::delete('payroll/periods/{period}/attachment', [PayrollController::class, 'deleteAttachment']);
                 Route::get('payroll/periods/{period}/records', [PayrollController::class, 'records']);
                 Route::get('payroll/periods/{period}/events', [PayrollController::class, 'events']);
                 Route::get('payroll/periods/{period}/report', [PayrollPeriodReportController::class, 'show']);

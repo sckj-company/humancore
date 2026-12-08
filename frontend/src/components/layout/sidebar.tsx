@@ -30,6 +30,7 @@ import {
   CreditCard,
   Layers,
   UserCog,
+  MessageSquare,
 } from 'lucide-react'
 import { useUiStore } from '@/stores/ui-store'
 import {
@@ -96,6 +97,7 @@ const sections: NavSection[] = [
   {
     items: [
       { titleKey: 'nav.dashboard', href: '/dashboard', icon: LayoutDashboard, permission: 'view_any_employee' },
+      { titleKey: 'nav.chat', defaultTitle: 'Chat', href: '/chat', icon: MessageSquare },
     ],
   },
   {

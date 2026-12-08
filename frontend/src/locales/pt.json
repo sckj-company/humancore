@@ -130,6 +130,7 @@
   },
   "nav": {
     "dashboard": "Dashboard",
+    "chat": "Chat",
     "employees": "Funcionários",
     "educations": "Educação Geral",
     "attendance": "Presenças",

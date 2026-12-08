@@ -3,6 +3,7 @@ import { Sidebar } from './sidebar'
 import { Header } from './header'
 import { useUiStore } from '@/stores/ui-store'
 import { cn } from '@/lib/utils'
+import { ChatDrawer } from '@/features/chat/components/chat-drawer'
 
 export function AppLayout() {
   const sidebarOpen = useUiStore((s) => s.sidebarOpen)
@@ -31,6 +32,7 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
+      <ChatDrawer />
     </div>
   )
 }

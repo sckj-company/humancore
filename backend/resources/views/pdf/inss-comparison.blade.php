@@ -11,7 +11,7 @@
         $pdfTotals = $pdfMeta['totals'] ?? [];
         $sysTotals = $report['system_totals'] ?? [];
         $totalsDiffs = $report['totals_differences'] ?? [];
-        $rows = $report['rows'] ?? [];
+        $rows = \App\Support\EmployeeNameSorter::sortArrayByName($report['rows'] ?? [], ['employee_name', 'full_name', 'name']);
         $aligned = (bool) ($report['aligned'] ?? false);
         $statusMap = [
             'aligned' => ['Alinhado', 'b-ok'],

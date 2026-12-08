@@ -102,6 +102,7 @@
   },
   "nav": {
     "dashboard": "Dashboard",
+    "chat": "Chat",
     "employees": "Employees",
     "educations": "General Education",
     "attendance": "Attendance",
