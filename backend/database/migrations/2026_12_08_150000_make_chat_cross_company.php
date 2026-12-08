@@ -8,14 +8,21 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('chat_conversations', function (Blueprint $table) {
-            $table->dropUnique('chat_conv_tenant_direct_unique');
-        });
+        if (Schema::hasIndex('chat_conversations', 'chat_conv_tenant_direct_unique')) {
+            Schema::table('chat_conversations', function (Blueprint $table) {
+                $table->dropUnique('chat_conv_tenant_direct_unique');
+            });
+        }
 
         Schema::table('chat_conversations', function (Blueprint $table) {
             $table->unsignedBigInteger('tenant_id')->nullable()->change();
-            $table->unique('direct_key', 'chat_conv_direct_key_unique');
         });
+
+        if (! Schema::hasIndex('chat_conversations', 'chat_conv_direct_key_unique')) {
+            Schema::table('chat_conversations', function (Blueprint $table) {
+                $table->unique('direct_key', 'chat_conv_direct_key_unique');
+            });
+        }
 
         Schema::table('chat_messages', function (Blueprint $table) {
             $table->unsignedBigInteger('tenant_id')->nullable()->change();
@@ -28,9 +35,16 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('chat_conversations', function (Blueprint $table) {
-            $table->dropUnique('chat_conv_direct_key_unique');
-            $table->unique(['tenant_id', 'direct_key'], 'chat_conv_tenant_direct_unique');
-        });
+        if (Schema::hasIndex('chat_conversations', 'chat_conv_direct_key_unique')) {
+            Schema::table('chat_conversations', function (Blueprint $table) {
+                $table->dropUnique('chat_conv_direct_key_unique');
+            });
+        }
+
+        if (! Schema::hasIndex('chat_conversations', 'chat_conv_tenant_direct_unique')) {
+            Schema::table('chat_conversations', function (Blueprint $table) {
+                $table->unique(['tenant_id', 'direct_key'], 'chat_conv_tenant_direct_unique');
+            });
+        }
     }
 };
