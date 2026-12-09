@@ -421,4 +421,62 @@ TEXT;
         $this->assertSame('006576455', $parsed[1]['social_security_id']);
         $this->assertSame('0.00', $parsed[1]['base_salary']);
     }
+
+    public function test_excel_with_company_metadata_header_and_accented_names_matches_correctly(): void
+    {
+        $tenant = Tenant::factory()->create();
+        $admin = $this->makeSuperAdmin($tenant);
+
+        // System has unaccented or accented names without INSS yet
+        $emp1 = Employee::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'employee_code' => 'EMP-301',
+            'first_name' => 'Angelo',
+            'last_name' => 'Chinguli Chilombo Camunha',
+            'status' => 'active',
+        ]);
+        $emp2 = Employee::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'employee_code' => 'EMP-302',
+            'first_name' => 'Eduardo',
+            'last_name' => 'Domingos',
+            'status' => 'active',
+        ]);
+
+        $file = $this->makeExcelFile([
+            ['Folha de Remuneração Normal'],
+            ['Mês de referência: novembro/2026'],
+            [],
+            ['Informações do Contribuinte'],
+            ['Nome:', 'BINGNI-COMERCIO E SERVIÇOS, (SU), LDA'],
+            ['NIS:', '6377227'],
+            ['NIF:', '5000800970'],
+            [],
+            ['Informações dos Trabalhadores'],
+            ['Inscrição Inss', 'Nome', 'Categoria Profissional', 'Salário Base', 'Remunerações Adicionais', 'Total'],
+            ['6307497', 'ÂNGELO CHINGULI CHILOMBO CAMUNHA', 'OPERÁRIO NÃO QUALIFICADO', '100.000,00', '0,00', '100.000,00'],
+            ['7607764', 'EDUARDO DOMINGOS', 'OPERÁRIO NÃO QUALIFICADO', '0,00', '0,00', '0,00'],
+            [],
+            ['Total de Remunerações', '', '', '100.000,00', '0,00', '100.000,00'],
+            ['Total Parcela Segurado 3%', '', '', '3.000,00', '0,00', '3.000,00'],
+        ]);
+
+        $preview = $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/superadmin/tenants/{$tenant->id}/employees/reconciliation/preview", [
+                'file' => $file,
+            ])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame(2, $preview['summary']['total_document_rows']);
+        $this->assertSame(2, $preview['summary']['matched_total']);
+        $this->assertSame(0, $preview['summary']['unmatched_document_rows']);
+
+        $itemsById = collect($preview['items'])->keyBy('employee_id');
+        $this->assertSame('6307497', $itemsById->get($emp1->id)['after']['social_security_id']);
+        $this->assertSame('100000.00', $itemsById->get($emp1->id)['after']['base_salary']);
+        $this->assertSame('7607764', $itemsById->get($emp2->id)['after']['social_security_id']);
+        $this->assertSame('0.00', $itemsById->get($emp2->id)['after']['base_salary']);
+        $this->assertSame('inactive', $itemsById->get($emp2->id)['after']['status']);
+    }
 }

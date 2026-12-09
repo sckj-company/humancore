@@ -467,11 +467,13 @@ class EmployeeReconciliationService
 
         $rawRows = $sheet->rangeToArray("A1:{$highestColumn}{$highestRow}", null, true, false, false);
 
-        // Locate header row in the first 12 rows
+        // Locate header row in the first 25 rows (prefer rows with >= 2 recognized columns so metadata like "Nome: | Company" is skipped)
         $headerRowIndex = null;
         $columnMap = [];
+        $fallbackHeaderIndex = null;
+        $fallbackColumnMap = [];
 
-        for ($r = 0; $r < min(12, count($rawRows)); $r++) {
+        for ($r = 0; $r < min(25, count($rawRows)); $r++) {
             $candidateMap = [];
             $recognizedCount = 0;
             foreach ($rawRows[$r] as $colIdx => $cell) {
@@ -481,11 +483,20 @@ class EmployeeReconciliationService
                     $recognizedCount++;
                 }
             }
-            if ($recognizedCount >= 2 || ($recognizedCount === 1 && in_array('full_name', $candidateMap, true))) {
+            if ($recognizedCount >= 2) {
                 $headerRowIndex = $r;
                 $columnMap = $candidateMap;
                 break;
             }
+            if ($fallbackHeaderIndex === null && $recognizedCount === 1 && in_array('full_name', $candidateMap, true)) {
+                $fallbackHeaderIndex = $r;
+                $fallbackColumnMap = $candidateMap;
+            }
+        }
+
+        if ($headerRowIndex === null && $fallbackHeaderIndex !== null) {
+            $headerRowIndex = $fallbackHeaderIndex;
+            $columnMap = $fallbackColumnMap;
         }
 
         if ($headerRowIndex === null || $columnMap === []) {
@@ -510,6 +521,16 @@ class EmployeeReconciliationService
             }
 
             if (! $hasAnyValue) {
+                continue;
+            }
+
+            // Skip summary/footer rows such as "Total de Remunerações", "Total Parcela Segurado 3%", etc.
+            $rawNameCheck = mb_strtolower(trim((string) ($record['full_name'] ?? $record['first_name'] ?? '')));
+            $rawFirstCell = mb_strtolower(trim((string) ($rawRow[0] ?? '')));
+            if (
+                preg_match('/^(total|subtotal)\b/iu', $rawNameCheck)
+                || preg_match('/^(total|subtotal)\b/iu', $rawFirstCell)
+            ) {
                 continue;
             }
 
@@ -782,7 +803,7 @@ class EmployeeReconciliationService
             'id_document_number' => ['bi', 'n bi', 'no bi', 'numero bi', 'bilhete', 'bilhete de identidade', 'n documento', 'no documento', 'numero documento', 'documento', 'passaporte', 'id document', 'document number'],
             'id_document_expiry' => ['validade bi', 'validade doc', 'validade documento', 'data validade', 'document expiry'],
             'tax_id' => ['nif', 'n contribuinte', 'no contribuinte', 'numero contribuinte', 'tax id'],
-            'social_security_id' => ['inss', 'niss', 'n inss', 'no inss', 'numero inss', 'seguranca social', 'seg social', 'social security'],
+            'social_security_id' => ['inss', 'niss', 'n inss', 'no inss', 'numero inss', 'inscricao inss', 'seguranca social', 'seg social', 'social security'],
             'phone' => ['telefone', 'telemovel', 'contacto', 'celular', 'phone', 'mobile'],
             'alternative_phone' => ['telefone alternativo', 'tel alt', 'contacto alternativo', 'alternative phone'],
             'email' => ['email', 'e mail', 'correio', 'correio eletronico'],
