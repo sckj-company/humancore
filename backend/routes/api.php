@@ -126,6 +126,8 @@ Route::prefix('v1')->group(function () {
             Route::post('tenants/{tenant}/invoices', [PlatformBillingController::class, 'generateInvoice']);
             Route::post('tenants/{tenant}/employees/reconciliation/preview', [TenantEmployeeReconciliationController::class, 'preview']);
             Route::post('tenants/{tenant}/employees/reconciliation/apply', [TenantEmployeeReconciliationController::class, 'apply']);
+            Route::post('employees/reconciliation/batch-preview', [TenantEmployeeReconciliationController::class, 'batchPreview']);
+            Route::post('employees/reconciliation/batch-apply', [TenantEmployeeReconciliationController::class, 'batchApply']);
 
             // Planos customizados
             Route::get('plans/catalog', [PlanController::class, 'catalog']);

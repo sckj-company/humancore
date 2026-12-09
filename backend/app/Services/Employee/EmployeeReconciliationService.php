@@ -1384,4 +1384,128 @@ class EmployeeReconciliationService
     {
         return number_format($amount, 2, ',', '.');
     }
+
+    /**
+     * Tenta identificar automaticamente a empresa (Tenant) a partir do conteúdo do PDF/Excel ou do nome do ficheiro.
+     *
+     * @param  Collection<int, Tenant>  $tenants
+     */
+    public function detectTenantForFile(UploadedFile $file, Collection $tenants): ?Tenant
+    {
+        if ($tenants->isEmpty()) {
+            return null;
+        }
+
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: '');
+        $headerText = '';
+        $parsedRows = [];
+
+        if ($ext === 'pdf') {
+            try {
+                $headerText = $this->extractPdfText($file);
+                $parsedRows = $this->parsePdfText($headerText);
+            } catch (\Throwable) {
+                $headerText = '';
+            }
+        } elseif (in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
+            try {
+                $parsedRows = $this->parseSpreadsheet($file);
+                $realPath = $file->getRealPath();
+                if ($realPath && is_file($realPath)) {
+                    $sheet = IOFactory::load($realPath)->getActiveSheet();
+                    $maxR = min(15, $sheet->getHighestDataRow());
+                    $maxC = $sheet->getHighestDataColumn();
+                    $topRows = $sheet->rangeToArray("A1:{$maxC}{$maxR}", null, true, false, false);
+                    $headerText = implode("\n", array_map(
+                        static fn (array $r): string => implode(' ', array_map(static fn ($v): string => trim((string) ($v ?? '')), $r)),
+                        $topRows,
+                    ));
+                }
+            } catch (\Throwable) {
+                $headerText = '';
+            }
+        }
+
+        // 1. Tentar correspondência por NISS da empresa (ex.: "NISS: 6377227")
+        if ($headerText !== '' && preg_match('/NISS\s*[:\-]?\s*(\d{5,15})/iu', $headerText, $m)) {
+            $docNiss = ltrim($m[1], '0') ?: '0';
+            foreach ($tenants as $tenant) {
+                foreach ([$tenant->inss_number, $tenant->inss_portal_number] as $candidate) {
+                    $digits = preg_replace('/\D+/', '', (string) ($candidate ?? '')) ?? '';
+                    if ($digits !== '' && (ltrim($digits, '0') ?: '0') === $docNiss) {
+                        return $tenant;
+                    }
+                }
+            }
+        }
+
+        // 2. Tentar correspondência por NIF da empresa no cabeçalho
+        if ($headerText !== '' && preg_match('/NIF\s*[:\-]?\s*([A-Z0-9]{8,15})/iu', $headerText, $m)) {
+            $docNif = strtoupper(trim($m[1]));
+            foreach ($tenants as $tenant) {
+                $tenantNif = strtoupper(trim((string) ($tenant->tax_id ?? '')));
+                if ($tenantNif !== '' && $tenantNif === $docNif) {
+                    return $tenant;
+                }
+            }
+        }
+
+        // 3. Tentar correspondência pelo nome da empresa no cabeçalho ou no nome do ficheiro
+        $haystack = $this->normalizeText($headerText.' '.pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
+        if ($haystack !== '') {
+            $bestNameTenant = null;
+            $bestNameLen = 0;
+            foreach ($tenants as $tenant) {
+                $normName = $this->normalizeText($tenant->name);
+                if (strlen($normName) >= 4 && str_contains($haystack, $normName) && strlen($normName) > $bestNameLen) {
+                    $bestNameTenant = $tenant;
+                    $bestNameLen = strlen($normName);
+                }
+            }
+            if ($bestNameTenant !== null) {
+                return $bestNameTenant;
+            }
+        }
+
+        // 4. Tentar correspondência pela sobreposição de funcionários (NISS / BI / NIF)
+        if ($parsedRows !== []) {
+            $docNisses = [];
+            $docBis = [];
+            foreach ($parsedRows as $row) {
+                $n = $this->normalizeIdentifier($row['social_security_id'] ?? '');
+                if ($n !== '') {
+                    $docNisses[$n] = true;
+                }
+                $b = $this->normalizeIdentifier($row['id_document_number'] ?? '');
+                if ($b !== '') {
+                    $docBis[$b] = true;
+                }
+            }
+
+            if ($docNisses !== [] || $docBis !== []) {
+                $tenantIds = $tenants->pluck('id')->all();
+                $employees = Employee::withoutGlobalScopes()
+                    ->whereIn('tenant_id', $tenantIds)
+                    ->get(['tenant_id', 'social_security_id', 'id_document_number']);
+
+                $counts = [];
+                foreach ($employees as $emp) {
+                    $n = $this->normalizeIdentifier($emp->social_security_id);
+                    $b = $this->normalizeIdentifier($emp->id_document_number);
+                    if (($n !== '' && isset($docNisses[$n])) || ($b !== '' && isset($docBis[$b]))) {
+                        $counts[$emp->tenant_id] = ($counts[$emp->tenant_id] ?? 0) + 1;
+                    }
+                }
+
+                if ($counts !== []) {
+                    arsort($counts);
+                    $topTenantId = (int) array_key_first($counts);
+
+                    return $tenants->firstWhere('id', $topTenantId);
+                }
+            }
+        }
+
+        return null;
+    }
 }

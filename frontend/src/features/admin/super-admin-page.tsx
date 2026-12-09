@@ -65,6 +65,7 @@ import { PlansManagementTab } from '@/features/admin/plans-management-tab'
 import { PlatformBillingTab } from '@/features/admin/platform-billing-tab'
 import { RelationshipsAndSubscriptionsTab } from '@/features/admin/relationships-tab'
 import { EmployeeReconciliationModal } from '@/features/admin/employee-reconciliation-modal'
+import { BatchEmployeeReconciliationModal } from '@/features/admin/batch-employee-reconciliation-modal'
 import {
   CompanyDossierModal,
   CompanyPayrollReportsTab,
@@ -447,6 +448,7 @@ export function SuperAdminPage() {
   const [showFormInssPassword, setShowFormInssPassword] = useState(false)
   const [dossierTenantId, setDossierTenantId] = useState<number | null>(null)
   const [reconciliationTenant, setReconciliationTenant] = useState<Tenant | null>(null)
+  const [batchReconciliationOpen, setBatchReconciliationOpen] = useState(false)
   const [usersDialogOpen, setUsersDialogOpen] = useState(false)
   const [userDialogOpen, setUserDialogOpen] = useState(false)
   const [userForm, setUserForm] = useState<UserForm>(emptyUserForm)
@@ -1223,6 +1225,12 @@ export function SuperAdminPage() {
         description={t('superAdminPage.pageDescription')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {canUpdateTenant && (
+              <Button size="sm" variant="outline" onClick={() => setBatchReconciliationOpen(true)}>
+                <GitCompareArrows className="mr-1.5 h-4 w-4 text-emerald-600" />
+                {t('superAdminPage.batchReconciliation', { defaultValue: 'Conciliação em Lote' })}
+              </Button>
+            )}
             {canManagePlatformUsers && (
               <Button size="sm" variant="outline" onClick={openCreatePlatformUser}>
                 <UserPlus className="mr-1.5 h-4 w-4" />
@@ -3557,6 +3565,15 @@ export function SuperAdminPage() {
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setReconciliationTenant(null)
         }}
+        onSuccess={() => {
+          void qc.invalidateQueries({ queryKey: ['superadmin', 'tenants'] })
+        }}
+      />
+
+      <BatchEmployeeReconciliationModal
+        open={batchReconciliationOpen}
+        onOpenChange={setBatchReconciliationOpen}
+        tenants={allTenantsQuery.data?.data ?? tenants?.data ?? []}
         onSuccess={() => {
           void qc.invalidateQueries({ queryKey: ['superadmin', 'tenants'] })
         }}

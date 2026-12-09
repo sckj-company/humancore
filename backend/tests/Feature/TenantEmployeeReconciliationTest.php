@@ -479,4 +479,83 @@ TEXT;
         $this->assertSame('0.00', $itemsById->get($emp2->id)['after']['base_salary']);
         $this->assertSame('inactive', $itemsById->get($emp2->id)['after']['status']);
     }
+
+    public function test_superadmin_can_batch_preview_and_apply_reconciliation_for_multiple_companies(): void
+    {
+        $tenantA = Tenant::factory()->create(['name' => 'Empresa Alfa Lda', 'inss_number' => '6377227']);
+        $tenantB = Tenant::factory()->create(['name' => 'Empresa Beta Lda', 'inss_number' => '9988776']);
+
+        $admin = $this->makeSuperAdmin($tenantA);
+
+        $empA = Employee::factory()->create([
+            'tenant_id' => $tenantA->id,
+            'first_name' => 'João',
+            'last_name' => 'Manuel',
+            'social_security_id' => null,
+        ]);
+        $empB = Employee::factory()->create([
+            'tenant_id' => $tenantB->id,
+            'first_name' => 'Maria',
+            'last_name' => 'António',
+            'social_security_id' => null,
+        ]);
+
+        $fileA = $this->makeExcelFile([
+            ['NISS: 6377227'],
+            ['Nome', 'INSS', 'Salário Base'],
+            ['João Manuel', '001122334', '120000'],
+        ], 'empresa_alfa.xlsx');
+
+        $fileB = $this->makeExcelFile([
+            ['Empresa Beta Lda'],
+            ['Nome', 'INSS', 'Salário Base'],
+            ['Maria António', '005566778', '150000'],
+        ], 'empresa_beta.xlsx');
+
+        $batchPreview = $this->actingAs($admin, 'sanctum')
+            ->post('/api/v1/superadmin/employees/reconciliation/batch-preview', [
+                'files' => [$fileA, $fileB],
+                'tenant_ids' => ['', ''],
+            ])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertCount(2, $batchPreview['results']);
+        $this->assertSame('ready', $batchPreview['results'][0]['status']);
+        $this->assertSame($tenantA->id, $batchPreview['results'][0]['tenant']['id']);
+        $this->assertTrue($batchPreview['results'][0]['auto_detected']);
+
+        $this->assertSame('ready', $batchPreview['results'][1]['status']);
+        $this->assertSame($tenantB->id, $batchPreview['results'][1]['tenant']['id']);
+        $this->assertTrue($batchPreview['results'][1]['auto_detected']);
+
+        $batchApply = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/superadmin/employees/reconciliation/batch-apply', [
+                'companies' => [
+                    [
+                        'tenant_id' => $tenantA->id,
+                        'updates' => [[
+                            'employee_id' => $empA->id,
+                            'fields' => $batchPreview['results'][0]['items'][0]['after'],
+                        ]],
+                    ],
+                    [
+                        'tenant_id' => $tenantB->id,
+                        'updates' => [[
+                            'employee_id' => $empB->id,
+                            'fields' => $batchPreview['results'][1]['items'][0]['after'],
+                        ]],
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame(2, $batchApply['total_companies']);
+        $this->assertSame(2, $batchApply['total_updated_count']);
+        $this->assertSame(0, $batchApply['total_errors']);
+
+        $this->assertSame('001122334', $empA->fresh()->social_security_id);
+        $this->assertSame('005566778', $empB->fresh()->social_security_id);
+    }
 }
