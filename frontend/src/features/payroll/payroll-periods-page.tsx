@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   X,
+  XCircle,
   Calendar,
   CalendarDays,
   CalendarRange,
@@ -128,6 +129,8 @@ export function PayrollPeriodsPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [createHistoricalDefault, setCreateHistoricalDefault] = useState(false)
   const [reopenId, setReopenId] = useState<number | null>(null)
+  const [rejectTarget, setRejectTarget] = useState<{ id: number; name: string } | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
   const [processId, setProcessId] = useState<number | null>(null)
   const [reportPeriod, setReportPeriod] = useState<PayrollPeriod | null>(null)
   const [duplicatePeriod, setDuplicatePeriod] = useState<PayrollPeriod | null>(null)
@@ -183,6 +186,18 @@ export function PayrollPeriodsPage() {
       invalidate()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao aprovar')),
+  })
+
+  const rejectMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: number; reason: string }) =>
+      api.post(`payroll/periods/${id}/reject`, { reason }),
+    onSuccess: () => {
+      toast.success(t('payroll.detail.messages.rejected', { defaultValue: 'Folha rejeitada; devolvida para correções' }))
+      setRejectTarget(null)
+      setRejectReason('')
+      invalidate()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('payroll.detail.messages.rejectError', { defaultValue: 'Erro ao rejeitar' }))),
   })
 
   const closeMutation = useMutation({
@@ -522,14 +537,30 @@ export function PayrollPeriodsPage() {
                             )}
                           {(p.status === 'completed' || p.status === 'pending_approval') &&
                             hasPermission(user, 'approve_payroll') && (
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                title={t('payroll.periodsPage.approve')}
-                                onClick={() => approveMutation.mutate(p.id)}
-                              >
-                                <CheckCircle2 className="h-4 w-4" />
-                              </Button>
+                              <>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  title={t('payroll.periodsPage.approve')}
+                                  onClick={() => approveMutation.mutate(p.id)}
+                                  disabled={approveMutation.isPending}
+                                >
+                                  <CheckCircle2 className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  title={t('payroll.periodsPage.reject', { defaultValue: 'Rejeitar' })}
+                                  className="text-destructive hover:text-destructive"
+                                  onClick={() => {
+                                    setRejectTarget({ id: p.id, name: p.name })
+                                    setRejectReason('')
+                                  }}
+                                  disabled={rejectMutation.isPending}
+                                >
+                                  <XCircle className="h-4 w-4" />
+                                </Button>
+                              </>
                             )}
                           {(p.status === 'completed' || p.status === 'approved') &&
                             hasPermission(user, 'close_payroll') && (
@@ -677,6 +708,65 @@ export function PayrollPeriodsPage() {
         }}
         isPending={reopenMutation.isPending}
       />
+
+      <Dialog
+        open={rejectTarget != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRejectTarget(null)
+            setRejectReason('')
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('payroll.detail.dialogs.rejectTitle', { defaultValue: 'Rejeitar folha salarial' })}</DialogTitle>
+            <DialogDescription>
+              {t('payroll.detail.dialogs.rejectDescription', {
+                defaultValue: 'A folha será devolvida para validação/correções com o motivo indicado.',
+              })}
+              {rejectTarget ? ` (${rejectTarget.name})` : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="list-reject-reason">
+              {t('payroll.detail.dialogs.reasonRequired', { defaultValue: 'Motivo da rejeição *' })}
+            </Label>
+            <Textarea
+              id="list-reject-reason"
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder={t('payroll.detail.dialogs.rejectPlaceholder', {
+                defaultValue: 'Descreva o motivo da rejeição e o que precisa ser corrigido...',
+              })}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRejectTarget(null)
+                setRejectReason('')
+              }}
+            >
+              {t('common.cancel', { defaultValue: 'Cancelar' })}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={rejectReason.trim().length === 0 || rejectMutation.isPending || rejectTarget == null}
+              onClick={() => {
+                if (rejectTarget != null) {
+                  rejectMutation.mutate({ id: rejectTarget.id, reason: rejectReason.trim() })
+                }
+              }}
+            >
+              {rejectMutation.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              {t('payroll.detail.reject', { defaultValue: 'Rejeitar' })}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <PayrollPeriodReportDialog
         periodId={reportPeriod?.id ?? null}

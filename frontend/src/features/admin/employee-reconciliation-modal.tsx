@@ -663,7 +663,7 @@ export function EmployeeReconciliationModal({ tenant, open, onOpenChange, onSucc
                               <tr>
                                 <th className="w-56 px-3 py-2 font-medium">Campo</th>
                                 <th className="w-1/3 px-3 py-2 font-medium">Antes (Sistema)</th>
-                                <th className="px-3 py-2 font-medium">Depois (Editável antes de guardar)</th>
+                                <th className="px-3 py-2 font-medium">Depois (Documento — mandatório, editável)</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
