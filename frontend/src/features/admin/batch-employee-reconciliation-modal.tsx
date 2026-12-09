@@ -3,9 +3,11 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronsUpDown,
   FileSpreadsheet,
   FileText,
   GitCompareArrows,
@@ -16,9 +18,18 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command'
 import {
   Dialog,
   DialogContent,
@@ -28,7 +39,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 interface SimpleTenant {
   id: number
@@ -121,6 +132,97 @@ interface Props {
   onOpenChange: (open: boolean) => void
   tenants?: SimpleTenant[]
   onSuccess?: () => void
+}
+
+function TenantSearchSelect({
+  value,
+  onChange,
+  tenants,
+  allowAuto = false,
+  placeholder = 'Selecionar empresa...',
+  className,
+}: {
+  value: string
+  onChange: (val: string) => void
+  tenants: SimpleTenant[]
+  allowAuto?: boolean
+  placeholder?: string
+  className?: string
+}) {
+  const [open, setOpen] = useState(false)
+
+  const selectedLabel = useMemo(() => {
+    if (allowAuto && value === 'auto') {
+      return 'Automático (detetar do documento)'
+    }
+    const found = tenants.find((t) => String(t.id) === value)
+    return found ? found.name : placeholder
+  }, [allowAuto, value, tenants, placeholder])
+
+  return (
+    <Popover open={open} onOpenChange={setOpen} modal={true}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          className={cn('h-9 w-80 justify-between font-normal text-xs', className)}
+        >
+          <span className="truncate">{selectedLabel}</span>
+          <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80 p-0" align="end">
+        <Command>
+          <CommandInput placeholder="Pesquisar empresa, NIF ou NISS..." className="h-9 text-xs" />
+          <CommandList className="max-h-64">
+            <CommandEmpty>Nenhuma empresa encontrada.</CommandEmpty>
+            <CommandGroup>
+              {allowAuto && (
+                <CommandItem
+                  value="automatico detetar do documento"
+                  onSelect={() => {
+                    onChange('auto')
+                    setOpen(false)
+                  }}
+                >
+                  <Check className={cn('mr-2 h-3.5 w-3.5', value === 'auto' ? 'opacity-100' : 'opacity-0')} />
+                  <span className="text-xs font-medium">Automático (detetar do documento)</span>
+                </CommandItem>
+              )}
+              {tenants.map((t) => {
+                const searchText = [t.name, t.tax_id ?? '', t.inss_number ?? ''].filter(Boolean).join(' ')
+                const isSelected = value === String(t.id)
+                return (
+                  <CommandItem
+                    key={t.id}
+                    value={searchText}
+                    onSelect={() => {
+                      onChange(String(t.id))
+                      setOpen(false)
+                    }}
+                  >
+                    <Check className={cn('mr-2 h-3.5 w-3.5 shrink-0', isSelected ? 'opacity-100' : 'opacity-0')} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-medium">{t.name}</p>
+                      {(t.tax_id || t.inss_number) && (
+                        <p className="truncate text-[10px] text-muted-foreground">
+                          {[t.tax_id ? `NIF: ${t.tax_id}` : '', t.inss_number ? `INSS: ${t.inss_number}` : '']
+                            .filter(Boolean)
+                            .join(' • ')}
+                        </p>
+                      )}
+                    </div>
+                  </CommandItem>
+                )
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 export function BatchEmployeeReconciliationModal({ open, onOpenChange, tenants = [], onSuccess }: Props) {
@@ -398,7 +500,7 @@ export function BatchEmployeeReconciliationModal({ open, onOpenChange, tenants =
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col overflow-hidden p-0">
+      <DialogContent className="flex max-h-[92vh] w-[96vw] max-w-[96vw] flex-col overflow-hidden p-0 sm:max-w-[96vw] xl:max-w-[1400px]">
         <DialogHeader className="border-b px-6 py-4">
           <DialogTitle className="flex items-center gap-2 text-lg">
             <GitCompareArrows className="h-5 w-5 text-primary" />
@@ -484,26 +586,17 @@ export function BatchEmployeeReconciliationModal({ open, onOpenChange, tenants =
                           </div>
 
                           <div className="flex items-center gap-2">
-                            <Select
+                            <TenantSearchSelect
                               value={qf.tenantId}
-                              onValueChange={(val) =>
+                              onChange={(val) =>
                                 setQueuedFiles((prev) =>
                                   prev.map((item, i) => (i === idx ? { ...item, tenantId: val } : item)),
                                 )
                               }
-                            >
-                              <SelectTrigger className="h-8 w-64 text-xs">
-                                <SelectValue placeholder="Detetar empresa automaticamente" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="auto">Automático (detetar do documento)</SelectItem>
-                                {tenantListForSelect.map((t) => (
-                                  <SelectItem key={t.id} value={String(t.id)}>
-                                    {t.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              tenants={tenantListForSelect}
+                              allowAuto={true}
+                              className="w-80 sm:w-96"
+                            />
 
                             <Button
                               size="icon"
@@ -542,16 +635,32 @@ export function BatchEmployeeReconciliationModal({ open, onOpenChange, tenants =
                   </span>
                 </div>
 
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setStep('upload')
-                    setResults([])
-                  }}
-                >
-                  Carregar outros ficheiros
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const allExpanded = results.every((r) => expandedCompanies[r.file_index])
+                      const next: Record<number, boolean> = {}
+                      for (const r of results) {
+                        next[r.file_index] = !allExpanded
+                      }
+                      setExpandedCompanies(next)
+                    }}
+                  >
+                    {results.every((r) => expandedCompanies[r.file_index]) ? 'Recolher todas' : 'Expandir todas'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setStep('upload')
+                      setResults([])
+                    }}
+                  >
+                    Carregar outros ficheiros
+                  </Button>
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -660,24 +769,17 @@ export function BatchEmployeeReconciliationModal({ open, onOpenChange, tenants =
                               <span>{res.error}</span>
                             </div>
 
-                            <div className="flex items-center gap-2">
-                              <Select
+                            <div className="flex flex-wrap items-center gap-2">
+                              <TenantSearchSelect
                                 value={manualTenantSelection[res.file_index] ?? ''}
-                                onValueChange={(val) =>
+                                onChange={(val) =>
                                   setManualTenantSelection((prev) => ({ ...prev, [res.file_index]: val }))
                                 }
-                              >
-                                <SelectTrigger className="h-8 w-64 text-xs">
-                                  <SelectValue placeholder="Selecionar empresa..." />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {tenantListForSelect.map((t) => (
-                                    <SelectItem key={t.id} value={String(t.id)}>
-                                      {t.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                                tenants={tenantListForSelect}
+                                allowAuto={false}
+                                placeholder="Pesquisar e selecionar empresa..."
+                                className="w-80 sm:w-96"
+                              />
                               <Button
                                 size="sm"
                                 disabled={!manualTenantSelection[res.file_index] || retryingFileIdx === res.file_index}
