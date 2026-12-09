@@ -1754,4 +1754,197 @@ class CompanyPayrollDossierService
 
         return $slug !== '' ? $slug : 'doc';
     }
+
+    /**
+     * Constrói os dados do Relatório de Aprovação do INSS apenas para empresas com funcionários que pagam INSS no mês.
+     *
+     * @param  Collection<int, Tenant>  $tenants
+     * @return array<string, mixed>
+     */
+    public function buildInssApprovalReport(Collection $tenants, int $year, int $month): array
+    {
+        $range = $this->resolvePeriodRange('monthly', $year, $month);
+        $tenantIds = $tenants->pluck('id')->all();
+
+        $periodsByTenant = empty($tenantIds)
+            ? collect()
+            : PayrollPeriod::withoutGlobalScope(TenantScope::class)
+                ->whereIn('tenant_id', $tenantIds)
+                ->whereIn('status', PayrollInssComparisonService::ELIGIBLE_STATUSES)
+                ->whereDate('period_start', '<=', $range['end_date'])
+                ->whereDate('period_end', '>=', $range['start_date'])
+                ->with([
+                    'records' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                    'records.items' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                ])
+                ->orderBy('period_start')
+                ->orderBy('id')
+                ->get()
+                ->groupBy('tenant_id');
+
+        $comparisonsByTenant = empty($tenantIds)
+            ? collect()
+            : PayrollInssComparison::withoutGlobalScope(TenantScope::class)
+                ->whereIn('tenant_id', $tenantIds)
+                ->where('year', $year)
+                ->where('month', $month)
+                ->orderByDesc('compared_at')
+                ->orderByDesc('id')
+                ->get()
+                ->unique('tenant_id')
+                ->keyBy('tenant_id');
+
+        $rows = [];
+        $totals = [
+            'companies_count' => 0,
+            'compared_count' => 0,
+            'aligned_count' => 0,
+            'divergent_count' => 0,
+            'not_compared_count' => 0,
+            'paying_employees' => 0,
+            'non_paying_employees' => 0,
+            'system_inss_3' => 0.0,
+            'system_inss_8' => 0.0,
+            'system_inss_11' => 0.0,
+            'file_inss_11' => 0.0,
+        ];
+
+        foreach ($tenants as $tenant) {
+            $tPeriods = $periodsByTenant->get($tenant->id, collect());
+            $period = $this->selectBestPeriodForMonth($tPeriods, $year, $month);
+            if (! $period) {
+                continue;
+            }
+
+            $payingCount = 0;
+            $nonPayingCount = 0;
+            $sysInss3 = 0.0;
+            $sysInss8 = 0.0;
+
+            foreach ($period->records as $record) {
+                $items = $record->items;
+                $inssItem = $items->firstWhere('code', 'inss');
+                $employerInssItem = $items->firstWhere('code', 'employer_inss');
+                $breakdown = collect($record->details['breakdown'] ?? []);
+                $applyInss = $record->apply_inss !== false;
+
+                $empAmount = $applyInss
+                    ? ($inssItem
+                        ? abs((float) $inssItem->amount)
+                        : abs((float) ($breakdown->firstWhere('code', 'inss')['amount'] ?? 0)))
+                    : 0.0;
+                $employerAmount = $applyInss
+                    ? ($employerInssItem
+                        ? abs((float) $employerInssItem->amount)
+                        : (float) ($record->employer_inss ?? 0))
+                    : 0.0;
+
+                if ($applyInss && ($empAmount > 0.005 || $employerAmount > 0.005)) {
+                    $payingCount++;
+                    $sysInss3 += $empAmount;
+                    $sysInss8 += $employerAmount;
+                } else {
+                    $nonPayingCount++;
+                }
+            }
+
+            // Apenas empresas que têm funcionários que pagam INSS
+            if ($payingCount === 0) {
+                continue;
+            }
+
+            $sysInss3 = round($sysInss3, 2);
+            $sysInss8 = round($sysInss8, 2);
+            $sysInss11 = round($sysInss3 + $sysInss8, 2);
+
+            /** @var PayrollInssComparison|null $comparison */
+            $comparison = $comparisonsByTenant->get($tenant->id);
+            $hasComparison = $comparison !== null;
+            $fileInss11 = $hasComparison ? round((float) $comparison->pdf_total_inss, 2) : null;
+            $fileTotals = $hasComparison && is_array($comparison->report_payload['pdf_meta']['totals'] ?? null)
+                ? $comparison->report_payload['pdf_meta']['totals']
+                : [];
+            $fileInss3 = isset($fileTotals['total_employee_inss']) ? round((float) $fileTotals['total_employee_inss'], 2) : null;
+            $fileInss8 = isset($fileTotals['total_employer_inss']) ? round((float) $fileTotals['total_employer_inss'], 2) : null;
+            $diff11 = $fileInss11 !== null ? round($sysInss11 - $fileInss11, 2) : null;
+
+            $comparisonState = 'not_compared';
+            if ($hasComparison) {
+                $comparisonState = $comparison->aligned ? 'aligned' : 'divergent';
+                $totals['compared_count']++;
+                if ($comparison->aligned) {
+                    $totals['aligned_count']++;
+                } else {
+                    $totals['divergent_count']++;
+                }
+                $totals['file_inss_11'] = round($totals['file_inss_11'] + (float) $fileInss11, 2);
+            } else {
+                $totals['not_compared_count']++;
+            }
+
+            $totals['companies_count']++;
+            $totals['paying_employees'] += $payingCount;
+            $totals['non_paying_employees'] += $nonPayingCount;
+            $totals['system_inss_3'] = round($totals['system_inss_3'] + $sysInss3, 2);
+            $totals['system_inss_8'] = round($totals['system_inss_8'] + $sysInss8, 2);
+            $totals['system_inss_11'] = round($totals['system_inss_11'] + $sysInss11, 2);
+
+            $rows[] = [
+                'tenant_id' => $tenant->id,
+                'name' => $tenant->name,
+                'tax_id' => $tenant->tax_id,
+                'inss_number' => $tenant->inss_number,
+                'period_name' => $period->displayName(),
+                'period_status' => $period->status,
+                'has_comparison' => $hasComparison,
+                'comparison_state' => $comparisonState,
+                'total_issues' => $hasComparison ? (int) $comparison->total_issues : null,
+                'pdf_filename' => $hasComparison ? $comparison->pdf_filename : null,
+                'compared_at' => $hasComparison ? $comparison->compared_at?->format('d/m/Y H:i') : null,
+                'paying_employees' => $payingCount,
+                'non_paying_employees' => $nonPayingCount,
+                'system_inss_3' => $sysInss3,
+                'system_inss_8' => $sysInss8,
+                'system_inss_11' => $sysInss11,
+                'file_inss_3' => $fileInss3,
+                'file_inss_8' => $fileInss8,
+                'file_inss_11' => $fileInss11,
+                'difference_11' => $diff11,
+            ];
+        }
+
+        return [
+            'range' => $range,
+            'rows' => $rows,
+            'totals' => $totals,
+        ];
+    }
+
+    /**
+     * Renderiza o PDF do Relatório de Aprovação do INSS.
+     *
+     * @param  Collection<int, Tenant>  $tenants
+     */
+    public function renderInssApprovalPdf(
+        Collection $tenants,
+        int $year,
+        int $month,
+        string $scopeLabel,
+        ?string $lang,
+        User $actor,
+    ): DomPdfDocument {
+        $report = $this->buildInssApprovalReport($tenants, $year, $month);
+
+        return PdfDocument::make(
+            view: 'pdf.companies-inss-approval',
+            data: [
+                'report' => $report,
+                'scopeLabel' => $scopeLabel,
+                'operatorName' => $actor->name ?: 'Sistema',
+            ],
+            paper: 'a4',
+            orientation: 'landscape',
+            lang: $lang,
+        );
+    }
 }

@@ -261,6 +261,45 @@ class CompanyPayrollReportController extends BaseController
         return $pdf->download($filename);
     }
 
+    public function downloadInssApprovalPdf(Request $request): SymfonyResponse
+    {
+        $validated = $request->validate([
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['nullable', 'integer', 'min:1', 'max:12'],
+            'tenant_ids' => ['nullable', 'array'],
+            'tenant_ids.*' => ['integer'],
+            'lang' => ['nullable', 'string'],
+            'disposition' => ['nullable', Rule::in(['inline', 'attachment'])],
+        ]);
+
+        $tenantIds = ! empty($validated['tenant_ids']) ? array_map('intval', $validated['tenant_ids']) : null;
+        $tenants = $this->accessibleTenants($request->user(), $tenantIds);
+
+        if ($tenants->isEmpty()) {
+            return $this->error('Nenhuma empresa selecionada para gerar o relatório de aprovação do INSS.', 422);
+        }
+
+        $year = (int) ($validated['year'] ?? now()->year);
+        $month = (int) ($validated['month'] ?? now()->month);
+        $scopeLabel = $this->resolveScopeLabel($tenants, $tenantIds);
+
+        $pdf = $this->dossierService->renderInssApprovalPdf(
+            tenants: $tenants,
+            year: $year,
+            month: $month,
+            scopeLabel: $scopeLabel,
+            lang: $validated['lang'] ?? null,
+            actor: $request->user(),
+        );
+
+        $filename = sprintf('relatorio-aprovacao-inss-%04d-%02d.pdf', $year, $month);
+        if (($validated['disposition'] ?? 'attachment') === 'inline') {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
+    }
+
     public function saveMonthlyCompanies(Request $request): JsonResponse
     {
         $validated = $request->validate([

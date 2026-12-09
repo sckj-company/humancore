@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Employee;
+use App\Models\PayrollInssComparison;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollRecord;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Payroll\CompanyPayrollDossierService;
 use App\Services\Payroll\PayrollInssComparisonService;
 use App\Services\Tenant\TenantManager;
 use Database\Seeders\PermissionSeeder;
@@ -710,5 +712,162 @@ TXT;
         } finally {
             @unlink($tmpPath);
         }
+    }
+
+    public function test_inss_approval_report_excludes_non_inss_companies_and_includes_comparison_and_totals(): void
+    {
+        $tenantA = Tenant::factory()->create(['name' => 'Empresa Com Comparacao']);
+        $tenantB = Tenant::factory()->create(['name' => 'Empresa Sem Comparacao']);
+        $tenantC = Tenant::factory()->create(['name' => 'Empresa Sem Contribuintes']);
+
+        $admin = User::factory()->create(['tenant_id' => $tenantA->id]);
+        $admin->assignRole('super-admin');
+
+        $periodA = PayrollPeriod::query()->create([
+            'tenant_id' => $tenantA->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'approved',
+        ]);
+        $empA1 = Employee::factory()->create(['tenant_id' => $tenantA->id]);
+        $empA2 = Employee::factory()->create(['tenant_id' => $tenantA->id]);
+        $empA3 = Employee::factory()->create(['tenant_id' => $tenantA->id]);
+
+        foreach ([$empA1, $empA2] as $emp) {
+            PayrollRecord::query()->create([
+                'tenant_id' => $tenantA->id,
+                'payroll_period_id' => $periodA->id,
+                'employee_id' => $emp->id,
+                'apply_inss' => true,
+                'base_salary' => 100000,
+                'gross_salary' => 100000,
+                'inss_base' => 100000,
+                'employer_inss_base' => 100000,
+                'total_earnings' => 100000,
+                'total_deductions' => 3000,
+                'employer_inss' => 8000,
+                'total_taxes' => 0,
+                'net_salary' => 97000,
+                'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3000]]],
+                'status' => 'approved',
+            ]);
+        }
+        PayrollRecord::query()->create([
+            'tenant_id' => $tenantA->id,
+            'payroll_period_id' => $periodA->id,
+            'employee_id' => $empA3->id,
+            'apply_inss' => false,
+            'base_salary' => 50000,
+            'gross_salary' => 50000,
+            'inss_base' => 0,
+            'employer_inss_base' => 0,
+            'total_earnings' => 50000,
+            'total_deductions' => 0,
+            'employer_inss' => 0,
+            'total_taxes' => 0,
+            'net_salary' => 50000,
+            'status' => 'approved',
+        ]);
+
+        PayrollInssComparison::query()->create([
+            'tenant_id' => $tenantA->id,
+            'payroll_period_id' => $periodA->id,
+            'year' => 2026,
+            'month' => 11,
+            'pdf_url' => 'https://example.com/inss.pdf',
+            'pdf_filename' => 'inss-nov.pdf',
+            'pdf_total_inss' => 22000.00,
+            'system_total_inss' => 22000.00,
+            'aligned' => true,
+            'total_issues' => 0,
+            'compared_at' => now(),
+        ]);
+
+        $periodB = PayrollPeriod::query()->create([
+            'tenant_id' => $tenantB->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'completed',
+        ]);
+        $empB1 = Employee::factory()->create(['tenant_id' => $tenantB->id]);
+        PayrollRecord::query()->create([
+            'tenant_id' => $tenantB->id,
+            'payroll_period_id' => $periodB->id,
+            'employee_id' => $empB1->id,
+            'apply_inss' => true,
+            'base_salary' => 100000,
+            'gross_salary' => 100000,
+            'inss_base' => 100000,
+            'employer_inss_base' => 100000,
+            'total_earnings' => 100000,
+            'total_deductions' => 3000,
+            'employer_inss' => 8000,
+            'total_taxes' => 0,
+            'net_salary' => 97000,
+            'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3000]]],
+            'status' => 'calculated',
+        ]);
+
+        $periodC = PayrollPeriod::query()->create([
+            'tenant_id' => $tenantC->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'approved',
+        ]);
+        $empC1 = Employee::factory()->create(['tenant_id' => $tenantC->id]);
+        PayrollRecord::query()->create([
+            'tenant_id' => $tenantC->id,
+            'payroll_period_id' => $periodC->id,
+            'employee_id' => $empC1->id,
+            'apply_inss' => false,
+            'base_salary' => 80000,
+            'gross_salary' => 80000,
+            'inss_base' => 0,
+            'employer_inss_base' => 0,
+            'total_earnings' => 80000,
+            'total_deductions' => 0,
+            'employer_inss' => 0,
+            'total_taxes' => 0,
+            'net_salary' => 80000,
+            'status' => 'approved',
+        ]);
+
+        $dossierService = app(CompanyPayrollDossierService::class);
+        $report = $dossierService->buildInssApprovalReport(collect([$tenantA, $tenantB, $tenantC]), 2026, 11);
+
+        $this->assertCount(2, $report['rows']);
+        $rowsByTenant = collect($report['rows'])->keyBy('tenant_id');
+        $this->assertFalse($rowsByTenant->has($tenantC->id));
+
+        $rowA = $rowsByTenant->get($tenantA->id);
+        $this->assertSame('aligned', $rowA['comparison_state']);
+        $this->assertSame(2, $rowA['paying_employees']);
+        $this->assertSame(1, $rowA['non_paying_employees']);
+        $this->assertSame(6000.0, $rowA['system_inss_3']);
+        $this->assertSame(16000.0, $rowA['system_inss_8']);
+        $this->assertSame(22000.0, $rowA['system_inss_11']);
+        $this->assertSame(22000.0, $rowA['file_inss_11']);
+
+        $rowB = $rowsByTenant->get($tenantB->id);
+        $this->assertSame('not_compared', $rowB['comparison_state']);
+        $this->assertSame(1, $rowB['paying_employees']);
+        $this->assertSame(0, $rowB['non_paying_employees']);
+        $this->assertNull($rowB['file_inss_11']);
+
+        $pdfResponse = $this->actingAs($admin, 'sanctum')
+            ->post('/api/v1/superadmin/payroll-reports/inss-approval.pdf', [
+                'year' => 2026,
+                'month' => 11,
+                'tenant_ids' => [$tenantA->id, $tenantB->id, $tenantC->id],
+            ]);
+
+        $pdfResponse->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfResponse->headers->get('content-type'));
     }
 }

@@ -16,6 +16,7 @@ import {
   Loader2,
   Save,
   Search,
+  ShieldCheck,
   Wallet,
   XCircle,
 } from 'lucide-react'
@@ -1019,6 +1020,34 @@ export function CompanyPayrollReportsTab({
     }
   }
 
+  const handleDownloadInssApprovalPdf = async () => {
+    setBusyAction('inss-approval')
+    try {
+      const payload = {
+        year: effectiveYear,
+        month: effectiveMonth,
+        tenant_ids: exportTenantIds,
+        lang: effectiveLang,
+        disposition: 'attachment' as const,
+      }
+      await api.downloadFilePost(
+        'superadmin/payroll-reports/inss-approval.pdf',
+        payload,
+        `relatorio-aprovacao-inss-${effectiveYear}-${String(effectiveMonth).padStart(2, '0')}.pdf`,
+      )
+      toast.success(t('common.success'))
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(
+          error,
+          t('companyReports.inssApprovalError', { defaultValue: 'Erro ao gerar relatório de aprovação do INSS.' }),
+        ),
+      )
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   const handleBulkZipDownload = async () => {
     if (bulkSections.length === 0) {
       toast.error(t('companyReports.selectAtLeastOneSection', { defaultValue: 'Selecione pelo menos uma secção para incluir.' }))
@@ -1108,6 +1137,20 @@ export function CompanyPayrollReportsTab({
           <Button
             type="button"
             size="sm"
+            variant="outline"
+            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+            onClick={() => void handleDownloadInssApprovalPdf()}
+          >
+            {busyAction === 'inss-approval' ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+            )}
+            {t('companyReports.downloadInssApprovalPdf', { defaultValue: 'Relatório Aprovação INSS' })}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
             disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
             onClick={() => void handleDownloadMonthlyCompaniesPdf()}
           >
@@ -1121,6 +1164,20 @@ export function CompanyPayrollReportsTab({
         </>
       ) : (
         <>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
+            onClick={() => void handleDownloadInssApprovalPdf()}
+          >
+            {busyAction === 'inss-approval' ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+            )}
+            {t('companyReports.downloadInssApprovalPdf', { defaultValue: 'Relatório Aprovação INSS' })}
+          </Button>
           <Button
             type="button"
             size="sm"
