@@ -26,6 +26,7 @@ class EmployeeListResource extends JsonResource
             'phone' => $canContact ? $this->phone : null,
             'photo_path' => $this->photo_path,
             'status' => $this->status,
+            'hide_from_listing' => (bool) $this->hide_from_listing,
             'foreign_residency_type' => $this->foreign_residency_type,
             'is_foreign' => $this->isForeign(),
             'approval_status' => $this->approval_status ?? 'approved',

@@ -32,6 +32,7 @@ class StorePeriodRequest extends FormRequest
             'total_net' => ['nullable', 'numeric', 'min:0'],
             'total_inss' => ['nullable', 'numeric', 'min:0'],
             'total_irt' => ['nullable', 'numeric', 'min:0'],
+            'attachment' => ['nullable', 'file', 'mimes:pdf,xls,xlsx,csv,ods,doc,docx,jpg,jpeg,png,webp', 'max:20480'],
         ];
     }
 

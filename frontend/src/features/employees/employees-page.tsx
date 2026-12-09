@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, Search, Eye, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical } from 'lucide-react'
+import { Plus, Search, Eye, EyeOff, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { hasFieldPermission, hasPermission, useAuthStore } from '@/stores/auth-store'
@@ -55,11 +55,30 @@ export function EmployeesPage() {
   const qc = useQueryClient()
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [reportEmployeeId, setReportEmployeeId] = useState<number | null>(null)
+  const [visibility, setVisibility] = useState<'visible' | 'hidden' | 'all'>('visible')
   const [reactivateTarget, setReactivateTarget] = useState<EmployeeSummary | null>(null)
   const [draggedId, setDraggedId] = useState<number | null>(null)
   const [dragOverId, setDragOverId] = useState<number | null>(null)
   const [dropPosition, setDropPosition] = useState<'before' | 'after'>('before')
   const urlStatus = searchParams.get('status')
+  const urlNationalityScope = searchParams.get('nationality_scope')
+  const [nationalityScope, setNationalityScope] = useState<'all' | 'national' | 'foreign'>(
+    urlNationalityScope === 'national' || urlNationalityScope === 'foreign' ? urlNationalityScope : 'all',
+  )
+
+  const toggleVisibilityMutation = useMutation({
+    mutationFn: ({ employeeId, hide }: { employeeId: number; hide: boolean }) =>
+      api.patch(`employees/${employeeId}/listing-visibility`, { hide_from_listing: hide }),
+    onSuccess: (_res, vars) => {
+      toast.success(
+        vars.hide
+          ? t('employeesPage.hiddenFromListing', { defaultValue: 'Funcionário ocultado da listagem.' })
+          : t('employeesPage.restoredToListing', { defaultValue: 'Funcionário restaurado na listagem.' }),
+      )
+      qc.invalidateQueries({ queryKey: ['employees'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, t('common.error'))),
+  })
 
   const reactivateMutation = useMutation({
     mutationFn: (employeeId: number) => api.patch(`employees/${employeeId}/reactivate`),
@@ -85,6 +104,14 @@ export function EmployeesPage() {
     }
   }, [urlStatus, setStatus])
 
+  useEffect(() => {
+    if (urlNationalityScope === 'national' || urlNationalityScope === 'foreign') {
+      setNationalityScope(urlNationalityScope)
+    } else if (urlNationalityScope === null) {
+      setNationalityScope('all')
+    }
+  }, [urlNationalityScope])
+
   const handleStatusChange = (value: string) => {
     setStatus(value)
     if (searchParams.has('status')) {
@@ -96,14 +123,17 @@ export function EmployeesPage() {
 
   const handleResetFilters = () => {
     resetFilters()
-    if (searchParams.has('status')) {
+    setNationalityScope('all')
+    setVisibility('visible')
+    if (searchParams.has('status') || searchParams.has('nationality_scope')) {
       const next = new URLSearchParams(searchParams)
       next.delete('status')
+      next.delete('nationality_scope')
       setSearchParams(next, { replace: true })
     }
   }
 
-  const hasActiveFilters = search.trim() !== '' || status !== 'all'
+  const hasActiveFilters = search.trim() !== '' || status !== 'all' || nationalityScope !== 'all' || visibility !== 'visible'
   const canViewSalary =
     hasFieldPermission(user, 'employee', 'salary', 'view')
     || hasFieldPermission(user, 'contract', 'base_salary', 'view')
@@ -112,6 +142,8 @@ export function EmployeesPage() {
   const params: Record<string, string | number> = { page, per_page: 12 }
   if (search) params.search = search
   if (status && status !== 'all') params.status = status
+  if (nationalityScope !== 'all') params.nationality_scope = nationalityScope
+  if (visibility !== 'visible') params.visibility = visibility
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['employees', tenantKey, params],
@@ -211,13 +243,19 @@ export function EmployeesPage() {
       />
 
       {data?.summary && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Card className="p-4">
             <p className="text-xs font-medium text-muted-foreground">
               {t('employeesPage.summary.withContract', { defaultValue: 'Com contrato ativo' })}
             </p>
             <p className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
               {data.summary.with_contract}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('employeesPage.summary.nationalsLabel', { defaultValue: 'Nacionais' })}:{' '}
+              <span className="font-semibold text-foreground">{data.summary.with_contract_nationals ?? 0}</span> ·{' '}
+              {t('employeesPage.summary.foreignersLabel', { defaultValue: 'Estrangeiros' })}:{' '}
+              <span className="font-semibold text-foreground">{data.summary.with_contract_foreigners ?? 0}</span>
             </p>
           </Card>
           <Card className="p-4">
@@ -227,6 +265,12 @@ export function EmployeesPage() {
             <p className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
               {data.summary.without_contract}
             </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('employeesPage.summary.nationalsLabel', { defaultValue: 'Nacionais' })}:{' '}
+              <span className="font-semibold text-foreground">{data.summary.without_contract_nationals ?? 0}</span> ·{' '}
+              {t('employeesPage.summary.foreignersLabel', { defaultValue: 'Estrangeiros' })}:{' '}
+              <span className="font-semibold text-foreground">{data.summary.without_contract_foreigners ?? 0}</span>
+            </p>
           </Card>
           <Card className="p-4">
             <p className="text-xs font-medium text-muted-foreground">
@@ -234,6 +278,12 @@ export function EmployeesPage() {
             </p>
             <p className="mt-1 text-2xl font-bold text-destructive">
               {data.summary.terminated}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('employeesPage.summary.nationalsLabel', { defaultValue: 'Nacionais' })}:{' '}
+              <span className="font-semibold text-foreground">{data.summary.terminated_nationals ?? 0}</span> ·{' '}
+              {t('employeesPage.summary.foreignersLabel', { defaultValue: 'Estrangeiros' })}:{' '}
+              <span className="font-semibold text-foreground">{data.summary.terminated_foreigners ?? 0}</span>
             </p>
           </Card>
           <Card className="p-4">
@@ -254,6 +304,58 @@ export function EmployeesPage() {
               <span className="text-xs text-muted-foreground">
                 {t('employeesPage.summary.nonHomologatedLabel', { defaultValue: 'não homologados' })}
               </span>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t('employeesPage.summary.homologatedShort', { defaultValue: 'Homol.' })}:{' '}
+              <span className="font-medium text-foreground">
+                {data.summary.homologated_nationals ?? 0} N / {data.summary.homologated_foreigners ?? 0} E
+              </span>{' '}
+              · {t('employeesPage.summary.nonHomologatedShort', { defaultValue: 'Não homol.' })}:{' '}
+              <span className="font-medium text-foreground">
+                {data.summary.non_homologated_nationals ?? 0} N / {data.summary.non_homologated_foreigners ?? 0} E
+              </span>
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('employeesPage.summary.nationalitySegmentation', { defaultValue: 'Nacionais vs Estrangeiros' })}
+            </p>
+            <div className="mt-1 flex flex-wrap items-baseline gap-2 text-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  setPage(1)
+                  setNationalityScope((prev) => (prev === 'national' ? 'all' : 'national'))
+                }}
+                className={`inline-flex items-baseline gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted ${
+                  nationalityScope === 'national' ? 'bg-primary/10 ring-1 ring-primary/40' : ''
+                }`}
+              >
+                <span className="text-xl font-bold text-sky-600 dark:text-sky-400">
+                  {data.summary.nationals ?? 0}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {t('employeesPage.summary.nationalsLabel', { defaultValue: 'nacionais' })}
+                </span>
+              </button>
+              <span className="text-muted-foreground">·</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPage(1)
+                  setNationalityScope((prev) => (prev === 'foreign' ? 'all' : 'foreign'))
+                }}
+                className={`inline-flex items-baseline gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted ${
+                  nationalityScope === 'foreign' ? 'bg-primary/10 ring-1 ring-primary/40' : ''
+                }`}
+              >
+                <span className="text-xl font-bold text-amber-600 dark:text-amber-400">
+                  {data.summary.foreigners ?? 0}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {t('employeesPage.summary.foreignersLabel', { defaultValue: 'estrangeiros' })}
+                </span>
+              </button>
             </div>
           </Card>
         </div>
@@ -284,6 +386,27 @@ export function EmployeesPage() {
                   <SelectItem value="inactive">{t('employeesPage.status.inactive')}</SelectItem>
                   <SelectItem value="terminated">{t('employeesPage.status.terminated')}</SelectItem>
                   <SelectItem value="suspended">{t('employeesPage.status.suspended')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:w-44">
+              <Select
+                value={visibility}
+                onValueChange={(v) => {
+                  setPage(1)
+                  setVisibility(v as 'visible' | 'hidden' | 'all')
+                }}
+              >
+                <SelectTrigger>
+                  <EyeOff className="mr-2 h-4 w-4" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="visible">{t('employeesPage.visibility.visible', { defaultValue: 'Visíveis na lista' })}</SelectItem>
+                  <SelectItem value="hidden">
+                    {t('employeesPage.visibility.hidden', { defaultValue: 'Ocultos' })} ({data?.summary?.hidden ?? 0})
+                  </SelectItem>
+                  <SelectItem value="all">{t('employeesPage.visibility.all', { defaultValue: 'Todos (incl. ocultos)' })}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -457,6 +580,26 @@ export function EmployeesPage() {
                               <Eye className="h-4 w-4" />
                             </Link>
                           </Button>
+                          {canUpdateEmployee && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={toggleVisibilityMutation.isPending}
+                              title={
+                                e.hide_from_listing
+                                  ? t('employeesPage.showInListing', { defaultValue: 'Mostrar na listagem' })
+                                  : t('employeesPage.hideFromListing', { defaultValue: 'Ocultar da listagem' })
+                              }
+                              onClick={() =>
+                                toggleVisibilityMutation.mutate({
+                                  employeeId: e.id,
+                                  hide: !e.hide_from_listing,
+                                })
+                              }
+                            >
+                              <EyeOff className={`h-4 w-4 ${e.hide_from_listing ? 'text-amber-600' : 'text-muted-foreground'}`} />
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>

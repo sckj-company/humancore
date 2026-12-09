@@ -52,6 +52,7 @@ class EmployeeResource extends JsonResource
             'photo_path' => $this->photo_path,
             'photo_url' => $this->photo_path ? (str_starts_with($this->photo_path, 'http') ? $this->photo_path : url($this->photo_path)) : null,
             'status' => $this->status,
+            'hide_from_listing' => (bool) $this->hide_from_listing,
             'approval_status' => $this->approval_status ?? 'approved',
             'approved_at' => $this->approved_at?->toIso8601String(),
             'unverified_documents_count' => $this->documents()->where('is_verified', false)->count(),

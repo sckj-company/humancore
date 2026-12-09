@@ -43,17 +43,49 @@ class EmployeeController extends BaseController
             })
             ->when($request->filled('position_id'), fn ($q) => $q->where('position_id', $request->integer('position_id')));
 
+        $hiddenCount = (clone $baseQuery)->where('hide_from_listing', true)->count();
+
+        $visibility = $request->string('visibility', 'visible')->toString();
+        if ($visibility === 'hidden') {
+            $baseQuery->where('hide_from_listing', true);
+        } elseif ($visibility !== 'all') {
+            $baseQuery->where('hide_from_listing', false);
+        }
+
         $summary = [
             'total' => (clone $baseQuery)->count(),
+            'hidden' => $hiddenCount,
             'with_contract' => (clone $baseQuery)->whereHas('activeContract')->count(),
+            'with_contract_nationals' => (clone $baseQuery)->whereHas('activeContract')->national()->count(),
+            'with_contract_foreigners' => (clone $baseQuery)->whereHas('activeContract')->foreign()->count(),
             'without_contract' => (clone $baseQuery)->whereDoesntHave('activeContract')->count(),
+            'without_contract_nationals' => (clone $baseQuery)->whereDoesntHave('activeContract')->national()->count(),
+            'without_contract_foreigners' => (clone $baseQuery)->whereDoesntHave('activeContract')->foreign()->count(),
             'terminated' => (clone $baseQuery)->where('status', 'terminated')->count(),
+            'terminated_nationals' => (clone $baseQuery)->where('status', 'terminated')->national()->count(),
+            'terminated_foreigners' => (clone $baseQuery)->where('status', 'terminated')->foreign()->count(),
             'homologated_contracts' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', true))->count(),
             'non_homologated_contracts' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', false))->count(),
+            'homologated_nationals' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', true))->national()->count(),
+            'homologated_foreigners' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', true))->foreign()->count(),
+            'non_homologated_nationals' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', false))->national()->count(),
+            'non_homologated_foreigners' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', false))->foreign()->count(),
+            'nationals' => (clone $baseQuery)->national()->count(),
+            'foreigners' => (clone $baseQuery)->foreign()->count(),
+            'active_nationals' => (clone $baseQuery)->where('status', 'active')->national()->count(),
+            'active_foreigners' => (clone $baseQuery)->where('status', 'active')->foreign()->count(),
         ];
 
         $employees = (clone $baseQuery)
             ->with(['department', 'departments:id,name', 'position', 'activeContract', 'latestContract'])
+            ->when($request->filled('nationality_scope'), function ($q) use ($request): void {
+                $scope = $request->string('nationality_scope')->toString();
+                if ($scope === 'national') {
+                    $q->national();
+                } elseif ($scope === 'foreign') {
+                    $q->foreign();
+                }
+            })
             ->when($request->filled('approval_status'), fn ($q) => $q->where('approval_status', $request->string('approval_status')))
             ->when($request->filled('status'), function ($q) use ($request) {
                 $statusFilter = $request->string('status')->toString();
@@ -345,6 +377,28 @@ class EmployeeController extends BaseController
         return $this->success(
             new EmployeeResource($employee->fresh()->load('department', 'departments:id,name', 'position', 'manager', 'activeContract', 'latestContract', 'activeSchedule.shift')),
             'Funcionário reativado com sucesso.',
+        );
+    }
+
+    public function toggleListingVisibility(Request $request, Employee $employee): JsonResponse
+    {
+        $this->authorize('update', $employee);
+
+        $validated = $request->validate([
+            'hide_from_listing' => ['required', 'boolean'],
+        ]);
+
+        $employee->update([
+            'hide_from_listing' => (bool) $validated['hide_from_listing'],
+        ]);
+
+        $msg = $employee->hide_from_listing
+            ? 'Funcionário ocultado da listagem.'
+            : 'Funcionário restaurado na listagem.';
+
+        return $this->success(
+            new EmployeeListResource($employee->fresh(['department', 'departments:id,name', 'position', 'activeContract', 'latestContract'])),
+            $msg,
         );
     }
 

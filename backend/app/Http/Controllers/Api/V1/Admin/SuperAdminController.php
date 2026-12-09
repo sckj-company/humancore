@@ -90,6 +90,24 @@ class SuperAdminController extends BaseController
             ->when($scopedFilter !== null, fn ($q) => $q->whereIn('tenant_id', $scopedFilter))
             ->where('status', 'active')
             ->count();
+        $totalNationals = Employee::withoutGlobalScope(TenantScope::class)
+            ->when($scopedFilter !== null, fn ($q) => $q->whereIn('tenant_id', $scopedFilter))
+            ->national()
+            ->count();
+        $totalForeigners = Employee::withoutGlobalScope(TenantScope::class)
+            ->when($scopedFilter !== null, fn ($q) => $q->whereIn('tenant_id', $scopedFilter))
+            ->foreign()
+            ->count();
+        $activeNationals = Employee::withoutGlobalScope(TenantScope::class)
+            ->when($scopedFilter !== null, fn ($q) => $q->whereIn('tenant_id', $scopedFilter))
+            ->where('status', 'active')
+            ->national()
+            ->count();
+        $activeForeigners = Employee::withoutGlobalScope(TenantScope::class)
+            ->when($scopedFilter !== null, fn ($q) => $q->whereIn('tenant_id', $scopedFilter))
+            ->where('status', 'active')
+            ->foreign()
+            ->count();
         $totalUsers = User::query()
             ->when($scopedFilter !== null, fn ($q) => $q->where(function ($uq) use ($scopedFilter): void {
                 $uq->whereIn('tenant_id', $scopedFilter)
@@ -152,6 +170,10 @@ class SuperAdminController extends BaseController
                 'inactive_or_suspended_tenants' => $inactiveTenants + $suspendedTenants,
                 'total_employees' => $totalEmployees,
                 'active_employees' => $activeEmployees,
+                'total_nationals' => $totalNationals,
+                'total_foreigners' => $totalForeigners,
+                'active_nationals' => $activeNationals,
+                'active_foreigners' => $activeForeigners,
                 'total_users' => $totalUsers,
                 'super_admins' => $superAdmins,
             ],

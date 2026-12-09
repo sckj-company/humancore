@@ -40,6 +40,7 @@ import {
   Calendar,
   Eye,
   EyeOff,
+  GitCompareArrows,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -63,6 +64,7 @@ import {
 import { PlansManagementTab } from '@/features/admin/plans-management-tab'
 import { PlatformBillingTab } from '@/features/admin/platform-billing-tab'
 import { RelationshipsAndSubscriptionsTab } from '@/features/admin/relationships-tab'
+import { EmployeeReconciliationModal } from '@/features/admin/employee-reconciliation-modal'
 import {
   CompanyDossierModal,
   CompanyPayrollReportsTab,
@@ -444,6 +446,7 @@ export function SuperAdminPage() {
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null)
   const [showFormInssPassword, setShowFormInssPassword] = useState(false)
   const [dossierTenantId, setDossierTenantId] = useState<number | null>(null)
+  const [reconciliationTenant, setReconciliationTenant] = useState<Tenant | null>(null)
   const [usersDialogOpen, setUsersDialogOpen] = useState(false)
   const [userDialogOpen, setUserDialogOpen] = useState(false)
   const [userForm, setUserForm] = useState<UserForm>(emptyUserForm)
@@ -1877,6 +1880,17 @@ export function SuperAdminPage() {
                                   >
                                     <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />
                                   </Button>
+                                  {canUpdateTenant && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      title={t('superAdminPage.reconcileEmployees', { defaultValue: 'Conciliar / Corrigir dados de funcionários' })}
+                                      aria-label={t('superAdminPage.reconcileEmployees', { defaultValue: 'Conciliar / Corrigir dados de funcionários' })}
+                                      onClick={() => setReconciliationTenant(tenantItem)}
+                                    >
+                                      <GitCompareArrows className="h-3.5 w-3.5 text-emerald-600" />
+                                    </Button>
+                                  )}
                                   {canViewTenantUsers && (
                                     <Button
                                       size="sm"
@@ -3534,6 +3548,17 @@ export function SuperAdminPage() {
         open={dossierTenantId != null}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setDossierTenantId(null)
+        }}
+      />
+
+      <EmployeeReconciliationModal
+        tenant={reconciliationTenant}
+        open={reconciliationTenant != null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setReconciliationTenant(null)
+        }}
+        onSuccess={() => {
+          void qc.invalidateQueries({ queryKey: ['superadmin', 'tenants'] })
         }}
       />
     </div>

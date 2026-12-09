@@ -66,6 +66,7 @@ class Employee extends Model
         'overtime_hourly_rate',
         'photo_path',
         'status',
+        'hide_from_listing',
         'approval_status',
         'approved_by',
         'approved_at',
@@ -86,6 +87,7 @@ class Employee extends Model
             'approved_at' => 'datetime',
             'overtime_hourly_rate' => 'decimal:2',
             'sort_order' => 'integer',
+            'hide_from_listing' => 'boolean',
         ];
     }
 
@@ -310,6 +312,32 @@ class Employee extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('status', 'active');
+    }
+
+    public function scopeForeign(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q): void {
+            $q->where(function (Builder $fq): void {
+                $fq->whereNotNull('foreign_residency_type')
+                    ->where('foreign_residency_type', '!=', '');
+            })->orWhere(function (Builder $nq): void {
+                $nq->whereNotNull('nationality')
+                    ->whereRaw("TRIM(nationality) != ''")
+                    ->whereRaw("LOWER(TRIM(nationality)) NOT IN ('angolana', 'angolano', 'angola', 'ao')");
+            });
+        });
+    }
+
+    public function scopeNational(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q): void {
+            $q->whereNull('foreign_residency_type')
+                ->orWhere('foreign_residency_type', '');
+        })->where(function (Builder $nq): void {
+            $nq->whereNull('nationality')
+                ->orWhereRaw("TRIM(nationality) = ''")
+                ->orWhereRaw("LOWER(TRIM(nationality)) IN ('angolana', 'angolano', 'angola', 'ao')");
+        });
     }
 
     public function scopeSearch(Builder $query, string $term): Builder

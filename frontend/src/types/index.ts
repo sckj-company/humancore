@@ -93,6 +93,7 @@ export interface EmployeeSummary {
   email?: string
   phone?: string
   photo_path?: string
+  hide_from_listing?: boolean
   position?: string
   department?: string
   department_ids?: number[]
@@ -466,10 +467,25 @@ export interface DocxPreviewResponse {
 export interface EmployeeListSummary {
   total: number
   with_contract: number
+  with_contract_nationals?: number
+  with_contract_foreigners?: number
   without_contract: number
+  without_contract_nationals?: number
+  without_contract_foreigners?: number
   terminated: number
+  terminated_nationals?: number
+  terminated_foreigners?: number
   homologated_contracts: number
   non_homologated_contracts: number
+  homologated_nationals?: number
+  homologated_foreigners?: number
+  non_homologated_nationals?: number
+  non_homologated_foreigners?: number
+  hidden?: number
+  nationals?: number
+  foreigners?: number
+  active_nationals?: number
+  active_foreigners?: number
 }
 
 export interface Paginated<T> {

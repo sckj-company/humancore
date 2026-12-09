@@ -31,6 +31,10 @@ interface SuperAdminDashboardData {
     suspended_tenants: number
     total_employees: number
     active_employees: number
+    total_nationals?: number
+    total_foreigners?: number
+    active_nationals?: number
+    active_foreigners?: number
     total_users: number
     super_admins: number
   }
@@ -292,8 +296,22 @@ export function SuperAdminDashboardPage() {
         <KpiCard label={t('superAdminDashboard.tenants')} value={data.kpis.total_tenants} icon={Building2} accent="primary" to="/admin/tenants?status=all" />
         <KpiCard label={t('superAdminDashboard.active')} value={data.kpis.active_tenants} icon={Activity} accent="success" to="/admin/tenants?status=active" />
         <KpiCard label={t('superAdminDashboard.suspended')} value={data.kpis.suspended_tenants} icon={AlertTriangle} accent="destructive" to="/admin/tenants?status=suspended" />
-        <KpiCard label={t('superAdminDashboard.employees')} value={data.kpis.total_employees} icon={Users} accent="info" to="/admin/tenants" />
-        <KpiCard label={t('superAdminDashboard.activeEmployees')} value={data.kpis.active_employees} icon={Users} accent="success" to="/admin/tenants" />
+        <KpiCard
+          label={t('superAdminDashboard.employees')}
+          value={data.kpis.total_employees}
+          subtitle={`${t('employeesPage.summary.nationalsLabel', { defaultValue: 'Nacionais' })}: ${data.kpis.total_nationals ?? 0} · ${t('employeesPage.summary.foreignersLabel', { defaultValue: 'Estrangeiros' })}: ${data.kpis.total_foreigners ?? 0}`}
+          icon={Users}
+          accent="info"
+          to="/admin/tenants"
+        />
+        <KpiCard
+          label={t('superAdminDashboard.activeEmployees')}
+          value={data.kpis.active_employees}
+          subtitle={`${t('employeesPage.summary.nationalsLabel', { defaultValue: 'Nacionais' })}: ${data.kpis.active_nationals ?? 0} · ${t('employeesPage.summary.foreignersLabel', { defaultValue: 'Estrangeiros' })}: ${data.kpis.active_foreigners ?? 0}`}
+          icon={Users}
+          accent="success"
+          to="/admin/tenants"
+        />
         <KpiCard label={t('superAdminDashboard.users')} value={data.kpis.total_users} icon={UserCog} accent="warning" to="/admin/tenants" />
         <KpiCard label={t('superAdminDashboard.superAdmins')} value={data.kpis.super_admins} icon={ShieldCheck} accent="neutral" to="/admin/tenants" />
       </div>

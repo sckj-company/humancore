@@ -36,6 +36,10 @@ class DashboardController extends BaseController
 
         $totalActive = $scopeEmployees(Employee::query())->where('status', 'active')->count();
         $totalEmployees = $scopeEmployees(Employee::query())->count();
+        $totalNationals = $scopeEmployees(Employee::query())->national()->count();
+        $totalForeigners = $scopeEmployees(Employee::query())->foreign()->count();
+        $activeNationals = $scopeEmployees(Employee::query())->where('status', 'active')->national()->count();
+        $activeForeigners = $scopeEmployees(Employee::query())->where('status', 'active')->foreign()->count();
 
         $hiredThisMonth = $scopeEmployees(Employee::query())
             ->whereBetween('hired_at', [$monthStart, $today])
@@ -242,6 +246,10 @@ class DashboardController extends BaseController
             'kpis' => [
                 'total_employees' => $totalEmployees,
                 'total_active' => $totalActive,
+                'total_nationals' => $totalNationals,
+                'total_foreigners' => $totalForeigners,
+                'active_nationals' => $activeNationals,
+                'active_foreigners' => $activeForeigners,
                 'hired_this_month' => $hiredThisMonth,
                 'terminated_this_month' => $terminatedThisMonth,
                 'turnover_rate' => $turnoverRate,

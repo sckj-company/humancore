@@ -46,6 +46,10 @@ interface HrDashboardData {
   kpis: {
     total_employees: number
     total_active: number
+    total_nationals?: number
+    total_foreigners?: number
+    active_nationals?: number
+    active_foreigners?: number
     hired_this_month: number
     terminated_this_month: number
     turnover_rate: number
@@ -353,6 +357,7 @@ export function HrDashboardPage() {
         <KpiCard
           label={t('dashboard.hr.total_employees')}
           value={data.kpis.total_employees}
+          subtitle={`${t('employeesPage.summary.nationalsLabel', { defaultValue: 'Nacionais' })}: ${data.kpis.total_nationals ?? 0} · ${t('employeesPage.summary.foreignersLabel', { defaultValue: 'Estrangeiros' })}: ${data.kpis.total_foreigners ?? 0}`}
           icon={Users}
           accent="primary"
           to="/employees?status=all"
@@ -360,9 +365,26 @@ export function HrDashboardPage() {
         <KpiCard
           label={t('dashboard.hr.active_employees')}
           value={data.kpis.total_active}
+          subtitle={`${t('employeesPage.summary.nationalsLabel', { defaultValue: 'Nacionais' })}: ${data.kpis.active_nationals ?? 0} · ${t('employeesPage.summary.foreignersLabel', { defaultValue: 'Estrangeiros' })}: ${data.kpis.active_foreigners ?? 0}`}
           icon={Activity}
           accent="success"
           to="/employees?status=active"
+        />
+        <KpiCard
+          label={t('dashboard.hr.national_employees', { defaultValue: 'Funcionários Nacionais' })}
+          value={data.kpis.total_nationals ?? 0}
+          subtitle={`${t('employeesPage.summary.activeShort', { defaultValue: 'Ativos' })}: ${data.kpis.active_nationals ?? 0}`}
+          icon={Users}
+          accent="info"
+          to="/employees?nationality_scope=national"
+        />
+        <KpiCard
+          label={t('dashboard.hr.foreign_employees', { defaultValue: 'Estrangeiros / Internacionais' })}
+          value={data.kpis.total_foreigners ?? 0}
+          subtitle={`${t('employeesPage.summary.activeShort', { defaultValue: 'Ativos' })}: ${data.kpis.active_foreigners ?? 0}`}
+          icon={Users}
+          accent="warning"
+          to="/employees?nationality_scope=foreign"
         />
         {canViewSalaryCost && (
           <KpiCard

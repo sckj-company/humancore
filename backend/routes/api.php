@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Admin\ExecutiveDashboardController;
 use App\Http\Controllers\Api\V1\Admin\PlanController;
 use App\Http\Controllers\Api\V1\Admin\PlatformBillingController;
 use App\Http\Controllers\Api\V1\Admin\SuperAdminController;
+use App\Http\Controllers\Api\V1\Admin\TenantEmployeeReconciliationController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceQrController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceReportController;
@@ -123,6 +124,8 @@ Route::prefix('v1')->group(function () {
             Route::get('tenants/{tenant}/subscription', [PlanController::class, 'tenantSubscription']);
             Route::put('tenants/{tenant}/subscription', [PlanController::class, 'updateTenantSubscription']);
             Route::post('tenants/{tenant}/invoices', [PlatformBillingController::class, 'generateInvoice']);
+            Route::post('tenants/{tenant}/employees/reconciliation/preview', [TenantEmployeeReconciliationController::class, 'preview']);
+            Route::post('tenants/{tenant}/employees/reconciliation/apply', [TenantEmployeeReconciliationController::class, 'apply']);
 
             // Planos customizados
             Route::get('plans/catalog', [PlanController::class, 'catalog']);
@@ -241,6 +244,7 @@ Route::prefix('v1')->group(function () {
                 Route::patch('employees/{employee}/approval', [EmployeeController::class, 'updateApproval'])
                     ->middleware('plan.feature:employee_approvals');
                 Route::patch('employees/{employee}/reactivate', [EmployeeController::class, 'reactivate']);
+                Route::patch('employees/{employee}/listing-visibility', [EmployeeController::class, 'toggleListingVisibility']);
                 Route::get('employees/{employee}/contracts', [EmployeeController::class, 'contracts']);
                 Route::get('employees/{employee}/timeline', [EmployeeController::class, 'timeline']);
                 Route::post('employees/{employee}/contracts', [EmployeeController::class, 'storeContract']);

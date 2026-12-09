@@ -64,10 +64,12 @@ class PayrollController extends BaseController
             ->orderByDesc('period_start')
             ->paginate($request->integer('per_page', 15));
 
-        return $this->paginated(PayrollPeriodResource::collection($periods));
+        return $this->paginated(PayrollPeriodResource::collection($periods), 'Operação realizada com sucesso', [
+            'require_payroll_documents' => $this->requiresPayrollDocumentsForTenant(tenant_id()),
+        ]);
     }
 
-    public function store(StorePeriodRequest $request): JsonResponse
+    public function store(StorePeriodRequest $request, DocumentStorageService $storage): JsonResponse
     {
         $this->authorize('create', PayrollPeriod::class);
 
@@ -92,10 +94,15 @@ class PayrollController extends BaseController
             $data['total_net'],
             $data['total_inss'],
             $data['total_irt'],
+            $data['attachment'],
         );
 
         if ($isExternal) {
             $this->authorize('createHistorical', PayrollPeriod::class);
+        }
+
+        if ($this->requiresPayrollDocumentsForTenant(tenant_id()) && ! $request->hasFile('attachment')) {
+            return $this->error('É obrigatório anexar o documento da folha salarial para criar este período.', 422);
         }
 
         if (empty($data['name'])) {
@@ -118,6 +125,29 @@ class PayrollController extends BaseController
         }
 
         $period = PayrollPeriod::query()->create($data);
+
+        if ($request->hasFile('attachment')) {
+            $stored = $storage->storeFromRequest(
+                request: $request,
+                fileField: 'attachment',
+                localDir: "payroll-attachments/tenant-{$period->tenant_id}/period-{$period->id}",
+                cloudinaryFolder: "hrms/tenant-{$period->tenant_id}/payroll-attachments",
+                prefix: 'payroll_',
+                mimes: 'pdf,xls,xlsx,csv,ods,doc,docx,jpg,jpeg,png,webp',
+                maxKb: 20480,
+            );
+            if ($stored) {
+                $period->update([
+                    'attachment_path' => $stored['path'],
+                    'attachment_name' => $stored['name'],
+                    'attachment_mime' => $stored['mime'],
+                    'attachment_size' => $stored['size'] ?? null,
+                    'attachment_uploaded_at' => now(),
+                    'attachment_uploaded_by' => $request->user()?->id,
+                ]);
+                $period->recordEvent('attachment_uploaded', $request->user()?->id, "Anexo da folha salarial enviado na criação: {$stored['name']}");
+            }
+        }
 
         if ($isExternal) {
             $period->recordEvent(
@@ -1480,8 +1510,17 @@ class PayrollController extends BaseController
 
     private function requiresPayrollDocuments(PayrollPeriod $period): bool
     {
+        return $this->requiresPayrollDocumentsForTenant((int) $period->tenant_id);
+    }
+
+    private function requiresPayrollDocumentsForTenant(?int $tenantId): bool
+    {
+        if (! $tenantId) {
+            return false;
+        }
+
         $val = Setting::query()
-            ->where('tenant_id', $period->tenant_id)
+            ->where('tenant_id', $tenantId)
             ->where('group', 'payroll')
             ->where('key', 'documents.require_attachments')
             ->value('value');

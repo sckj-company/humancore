@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -21,6 +21,7 @@ import {
   Save,
   FileCheck2,
   FileUp,
+  Paperclip,
   Trash2,
   Copy,
   ShieldCheck,
@@ -288,6 +289,9 @@ export function PayrollPeriodsPage() {
         }}
         initialHistorical={createHistoricalDefault}
         canCreateHistorical={canCreateHistorical}
+        requirePayrollDocuments={Boolean(
+          (data as (Paginated<PayrollPeriod> & { require_payroll_documents?: boolean }) | undefined)?.require_payroll_documents,
+        )}
         onDone={(created, isHistorical) => {
           invalidate()
           if (isHistorical && created) {
@@ -804,12 +808,14 @@ function CreatePeriodDialog({
   onOpenChange,
   initialHistorical,
   canCreateHistorical,
+  requirePayrollDocuments,
   onDone,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   initialHistorical: boolean
   canCreateHistorical: boolean
+  requirePayrollDocuments: boolean
   onDone: (created: PayrollPeriod, isHistorical: boolean) => void
 }) {
   return (
@@ -819,6 +825,7 @@ function CreatePeriodDialog({
           key={initialHistorical ? 'historical' : 'normal'}
           initialHistorical={initialHistorical && canCreateHistorical}
           canCreateHistorical={canCreateHistorical}
+          requirePayrollDocuments={requirePayrollDocuments}
           onClose={() => onOpenChange(false)}
           onDone={onDone}
         />
@@ -830,11 +837,13 @@ function CreatePeriodDialog({
 function CreatePeriodDialogBody({
   initialHistorical,
   canCreateHistorical,
+  requirePayrollDocuments,
   onClose,
   onDone,
 }: {
   initialHistorical: boolean
   canCreateHistorical: boolean
+  requirePayrollDocuments: boolean
   onClose: () => void
   onDone: (created: PayrollPeriod, isHistorical: boolean) => void
 }) {
@@ -855,6 +864,8 @@ function CreatePeriodDialogBody({
   const [histNet, setHistNet] = useState('')
   const [histInss, setHistInss] = useState('')
   const [histIrt, setHistIrt] = useState('')
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null)
+  const attachmentInputRef = useRef<HTMLInputElement>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
 
   const parsedYear = /^\d{4}$/.test(yearText.trim()) ? Number(yearText.trim()) : NaN
@@ -945,7 +956,19 @@ function CreatePeriodDialogBody({
       total_net?: number
       total_inss?: number
       total_irt?: number
-    }) => api.post<PayrollPeriod>('payroll/periods', payload),
+    }) => {
+      if (attachmentFile) {
+        const formData = new FormData()
+        Object.entries(payload).forEach(([k, v]) => {
+          if (v !== undefined && v !== null) {
+            formData.append(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v))
+          }
+        })
+        formData.append('attachment', attachmentFile)
+        return api.upload<PayrollPeriod>('payroll/periods', formData)
+      }
+      return api.post<PayrollPeriod>('payroll/periods', payload)
+    },
     onSuccess: (created) => {
       toast.success(t('payroll.periodsPage.createdSuccess', { defaultValue: 'Período criado com sucesso' }))
       onClose()
@@ -979,6 +1002,15 @@ function CreatePeriodDialogBody({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setValidationError(null)
+
+    if (requirePayrollDocuments && !attachmentFile) {
+      setValidationError(
+        t('payroll.periodsPage.attachmentRequiredError', {
+          defaultValue: 'É obrigatório anexar o documento da folha salarial (PDF, Excel ou imagem) para criar o período.',
+        }),
+      )
+      return
+    }
 
     if (periodType === 'monthly') {
       if (!isYearValid) {
@@ -1459,6 +1491,70 @@ function CreatePeriodDialogBody({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {requirePayrollDocuments && (
+              <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/[0.04] p-4">
+                <input
+                  ref={attachmentInputRef}
+                  type="file"
+                  className="hidden"
+                  accept=".pdf,.xls,.xlsx,.csv,.ods,.doc,.docx,image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null
+                    setAttachmentFile(file)
+                    if (file) setValidationError(null)
+                  }}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <Paperclip className="h-4 w-4 text-primary" />
+                      <span className="text-xs font-semibold text-foreground">
+                        {t('payroll.detail.attachmentTitle', { defaultValue: 'Anexo da Folha Salarial (PDF / Excel)' })}
+                      </span>
+                      <Badge variant={attachmentFile ? 'default' : 'destructive'} className="text-[10px]">
+                        {attachmentFile
+                          ? t('payroll.detail.attachmentAttachedBadge', { defaultValue: 'Selecionado' })
+                          : t('common.required', { defaultValue: 'Obrigatório' })}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {attachmentFile
+                        ? `${attachmentFile.name} (${Math.max(1, Math.round(attachmentFile.size / 1024))} KB)`
+                        : t('payroll.periodsPage.attachmentRequiredHint', {
+                            defaultValue: 'Anexe o documento da folha salarial (PDF, Excel, Word ou imagem) antes de guardar o período.',
+                          })}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={attachmentFile ? 'outline' : 'default'}
+                      onClick={() => attachmentInputRef.current?.click()}
+                    >
+                      <FileUp className="mr-1.5 h-3.5 w-3.5" />
+                      {attachmentFile
+                        ? t('common.replace', { defaultValue: 'Substituir' })
+                        : t('payroll.detail.attachFile', { defaultValue: 'Anexar Ficheiro' })}
+                    </Button>
+                    {attachmentFile && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setAttachmentFile(null)
+                          if (attachmentInputRef.current) attachmentInputRef.current.value = ''
+                        }}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 

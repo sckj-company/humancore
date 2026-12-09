@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { Card, CardContent } from '@/components/ui/card'
@@ -7,6 +8,7 @@ import { type LucideIcon, TrendingUp, TrendingDown } from 'lucide-react'
 interface KpiCardProps {
   label: string
   value: string | number
+  subtitle?: ReactNode
   icon: LucideIcon
   trend?: { value: number; direction: 'up' | 'down' | 'flat' }
   currency?: string
@@ -26,7 +28,7 @@ const accentMap = {
   neutral: 'bg-muted text-muted-foreground',
 }
 
-export function KpiCard({ label, value, icon: Icon, trend, currency, accent = 'primary', sparkline, className, to, onClick }: KpiCardProps) {
+export function KpiCard({ label, value, subtitle, icon: Icon, trend, currency, accent = 'primary', sparkline, className, to, onClick }: KpiCardProps) {
   const { i18n } = useTranslation()
   const formatted = typeof value === 'number'
     ? new Intl.NumberFormat(i18n.language, {
@@ -63,6 +65,9 @@ export function KpiCard({ label, value, icon: Icon, trend, currency, accent = 'p
           <div className="min-w-0 flex-1 space-y-1">
             <p className="truncate text-sm text-muted-foreground" title={label}>{label}</p>
             <p className="text-2xl font-semibold tracking-tight tabular-nums">{formatted}</p>
+            {subtitle && (
+              <div className="text-xs text-muted-foreground">{subtitle}</div>
+            )}
             {trend && (
               <p className={cn('flex items-center gap-1 text-xs', trendColor)}>
                 <TrendIcon className="h-3 w-3" />
