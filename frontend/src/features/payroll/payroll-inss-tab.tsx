@@ -268,7 +268,7 @@ export function PayrollInssTab() {
       toast.error(
         getApiErrorMessage(
           err,
-          t('payroll.inssTab.compareError', { defaultValue: 'Não foi possível analisar o PDF do INSS.' }),
+          t('payroll.inssTab.compareError', { defaultValue: 'Não foi possível analisar o ficheiro do INSS.' }),
         ),
       )
     },
@@ -276,8 +276,16 @@ export function PayrollInssTab() {
 
   const handleFileSelected = (file: File | undefined) => {
     if (!file) return
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      toast.error(t('payroll.inssTab.pdfOnly', { defaultValue: 'Por favor, selecione um ficheiro PDF exportado do portal INSS Virtual.' }))
+    const lowerName = file.name.toLowerCase()
+    const allowedExt = ['.pdf', '.xlsx', '.xls', '.csv'].some((ext) => lowerName.endsWith(ext))
+    const allowedMime = [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.ms-excel',
+      'text/csv',
+    ].includes(file.type)
+    if (!allowedExt && !allowedMime) {
+      toast.error(t('payroll.inssTab.pdfOnly', { defaultValue: 'Por favor, selecione um ficheiro PDF ou Excel (.xlsx, .xls, .csv) exportado do portal INSS Virtual.' }))
       return
     }
     setUploadedFileName(file.name)
@@ -364,7 +372,7 @@ export function PayrollInssTab() {
             </div>
             <p className="text-xs text-muted-foreground">
               {t('payroll.inssTab.subtitle', {
-                defaultValue: 'Lista dos funcionários da última folha no estado Calculado ou posterior e comparação direta com o PDF do INSS Virtual.',
+                defaultValue: 'Lista dos funcionários da última folha no estado Calculado ou posterior e comparação direta com o PDF ou Excel do INSS Virtual.',
               })}
             </p>
           </div>
@@ -410,7 +418,7 @@ export function PayrollInssTab() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,application/pdf"
+              accept=".pdf,.xlsx,.xls,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
               className="hidden"
               onChange={(e) => {
                 handleFileSelected(e.target.files?.[0])
@@ -428,7 +436,7 @@ export function PayrollInssTab() {
               ) : (
                 <Upload className="mr-2 h-4 w-4" />
               )}
-              {t('payroll.inssTab.uploadButton', { defaultValue: 'Comparar com PDF do INSS' })}
+              {t('payroll.inssTab.uploadButton', { defaultValue: 'Comparar com PDF / Excel' })}
             </Button>
 
             {comparison && (
@@ -452,7 +460,7 @@ export function PayrollInssTab() {
                   <Button type="button" variant="outline" asChild>
                     <a href={comparison.pdf_url} target="_blank" rel="noopener noreferrer">
                       <Download className="mr-2 h-4 w-4" />
-                      {t('payroll.inssTab.viewInssPdf', { defaultValue: 'PDF INSS' })}
+                      {t('payroll.inssTab.viewInssPdf', { defaultValue: 'Ficheiro INSS' })}
                     </a>
                   </Button>
                 )}

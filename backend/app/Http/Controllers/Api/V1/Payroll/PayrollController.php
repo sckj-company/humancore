@@ -1433,7 +1433,7 @@ class PayrollController extends BaseController
         $this->authorize('viewAny', PayrollPeriod::class);
 
         $validated = $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf', 'max:10240'],
+            'file' => ['required', 'file', 'mimes:pdf,xlsx,xls,csv', 'max:10240'],
             'period_id' => ['nullable', 'integer'],
             'month' => ['nullable', 'integer', 'min:1', 'max:12'],
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
@@ -1466,7 +1466,7 @@ class PayrollController extends BaseController
                 'month_mismatch' => false,
                 'month_mismatch_warning' => null,
             ]),
-            'Comparação com o PDF do INSS concluída.',
+            'Comparação com o ficheiro do INSS concluída.',
         );
     }
 

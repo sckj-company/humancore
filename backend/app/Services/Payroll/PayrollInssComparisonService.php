@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 
@@ -390,11 +391,28 @@ class PayrollInssComparisonService
      * @param  array<int, int>|null  $allowedDeptIds
      * @return array<string, mixed>
      */
-    public function compareWithPdf(UploadedFile $pdfFile, ?int $periodId = null, ?array $allowedDeptIds = null): array
+    public function compareWithPdf(UploadedFile $file, ?int $periodId = null, ?array $allowedDeptIds = null): array
     {
+        return $this->compareWithFile($file, $periodId, $allowedDeptIds);
+    }
+
+    /**
+     * @param  array<int, int>|null  $allowedDeptIds
+     * @return array<string, mixed>
+     */
+    public function compareWithFile(UploadedFile $file, ?int $periodId = null, ?array $allowedDeptIds = null): array
+    {
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: '');
+
+        if (in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
+            $parsed = $this->parseInssSpreadsheet($file);
+
+            return $this->compareParsedPdfWithSystem($parsed, $periodId, $allowedDeptIds);
+        }
+
         $text = '';
         try {
-            $text = $this->extractPdfText($pdfFile);
+            $text = $this->extractPdfText($file);
         } catch (RuntimeException $e) {
             if (! filled(config('services.groq.key'))) {
                 throw $e;
@@ -402,9 +420,16 @@ class PayrollInssComparisonService
         }
 
         $parsed = null;
-        if (filled(config('services.groq.key'))) {
+        if ($text !== '') {
+            $regexParsed = $this->parseInssVirtualPdf($text);
+            if (! empty($regexParsed['rows'])) {
+                $parsed = $regexParsed;
+            }
+        }
+
+        if ($parsed === null && filled(config('services.groq.key'))) {
             try {
-                $aiParsed = $this->parseInssPdfWithAi($pdfFile, $text !== '' ? $text : null);
+                $aiParsed = $this->parseInssPdfWithAi($file, $text !== '' ? $text : null);
                 if (! empty($aiParsed['rows'])) {
                     $parsed = $aiParsed;
                 }
@@ -417,12 +442,220 @@ class PayrollInssComparisonService
 
         if ($parsed === null) {
             if ($text === '') {
-                $text = $this->extractPdfText($pdfFile);
+                $text = $this->extractPdfText($file);
             }
             $parsed = $this->parseInssVirtualPdf($text);
         }
 
         return $this->compareParsedPdfWithSystem($parsed, $periodId, $allowedDeptIds);
+    }
+
+    /**
+     * Faz o parsing de um ficheiro Excel/CSV exportado do portal INSS Virtual.
+     *
+     * @return array{month_label: ?string, rows: array<int, array<string, mixed>>, footer_totals: array<string, float>}
+     */
+    public function parseInssSpreadsheet(UploadedFile $file): array
+    {
+        $realPath = $file->getRealPath();
+        if (! $realPath || ! is_file($realPath)) {
+            throw new RuntimeException('Ficheiro Excel/CSV inválido ou inacessível.');
+        }
+
+        $spreadsheet = IOFactory::load($realPath);
+        $sheet = $spreadsheet->getActiveSheet();
+        $highestRow = $sheet->getHighestDataRow();
+        $highestColumn = $sheet->getHighestDataColumn();
+
+        if ($highestRow < 2) {
+            return [
+                'month_label' => null,
+                'rows' => [],
+                'footer_totals' => [],
+            ];
+        }
+
+        $rawRows = $sheet->rangeToArray("A1:{$highestColumn}{$highestRow}", null, true, false, false);
+
+        $monthLabel = null;
+        $headerRowIndex = null;
+        $columnMap = [];
+
+        $scanLimit = min(25, count($rawRows));
+        for ($r = 0; $r < $scanLimit; $r++) {
+            $rowText = trim(implode(' ', array_map(static fn ($v): string => trim((string) ($v ?? '')), $rawRows[$r])));
+            if ($monthLabel === null && $rowText !== '' && preg_match('/FOLHA\s+DE\s+REMUNERA[ÇC][ÕO]ES\s+DO\s+M[ÊE]S\s+DE\s+([^\r\n]+)/iu', $rowText, $m)) {
+                $monthLabel = trim($m[1]);
+            }
+
+            $candidateMap = [];
+            foreach ($rawRows[$r] as $colIdx => $cell) {
+                $canonical = $this->mapInssSpreadsheetHeader((string) ($cell ?? ''));
+                if ($canonical !== null && ! in_array($canonical, $candidateMap, true)) {
+                    $candidateMap[$colIdx] = $canonical;
+                }
+            }
+
+            if (count($candidateMap) >= 2 && in_array('name', $candidateMap, true)) {
+                $headerRowIndex = $r;
+                $columnMap = $candidateMap;
+                break;
+            }
+        }
+
+        if ($headerRowIndex === null || $columnMap === []) {
+            return [
+                'month_label' => $monthLabel,
+                'rows' => [],
+                'footer_totals' => [],
+            ];
+        }
+
+        $rows = [];
+        $footerTotals = [];
+
+        $colByField = array_flip($columnMap);
+
+        for ($r = $headerRowIndex + 1; $r < count($rawRows); $r++) {
+            $rawRow = $rawRows[$r];
+            $joinedText = trim(implode(' ', array_map(static fn ($v): string => trim((string) ($v ?? '')), $rawRow)));
+            if ($joinedText === '') {
+                continue;
+            }
+
+            // Captura totais de rodapé se existirem na folha Excel
+            if (preg_match('/Total\s+Remunera[çc][õo]es/iu', $joinedText)) {
+                $baseCell = isset($colByField['base_salary']) ? $rawRow[$colByField['base_salary']] : null;
+                $addCell = isset($colByField['additional_remunerations']) ? $rawRow[$colByField['additional_remunerations']] : null;
+                $totCell = isset($colByField['total']) ? $rawRow[$colByField['total']] : null;
+                if ($baseCell !== null && $baseCell !== '') {
+                    $footerTotals['total_base_salary'] = $this->parseFlexibleNumber($baseCell);
+                }
+                if ($addCell !== null && $addCell !== '') {
+                    $footerTotals['total_additional_remunerations'] = $this->parseFlexibleNumber($addCell);
+                }
+                if ($totCell !== null && $totCell !== '') {
+                    $footerTotals['total_inss_base'] = $this->parseFlexibleNumber($totCell);
+                }
+                continue;
+            }
+
+            if (preg_match('/Total\s+Parcela\s+Segurado/iu', $joinedText)) {
+                $totCell = isset($colByField['total']) ? $rawRow[$colByField['total']] : null;
+                if ($totCell !== null && $totCell !== '') {
+                    $footerTotals['total_employee_inss'] = $this->parseFlexibleNumber($totCell);
+                }
+                continue;
+            }
+
+            if (preg_match('/Total\s+Parcela\s+Contribuinte/iu', $joinedText)) {
+                $totCell = isset($colByField['total']) ? $rawRow[$colByField['total']] : null;
+                if ($totCell !== null && $totCell !== '') {
+                    $footerTotals['total_employer_inss'] = $this->parseFlexibleNumber($totCell);
+                }
+                continue;
+            }
+
+            if (preg_match('/Total\s+Contribui[çc][õo]es/iu', $joinedText)) {
+                $totCell = isset($colByField['total']) ? $rawRow[$colByField['total']] : null;
+                if ($totCell !== null && $totCell !== '') {
+                    $footerTotals['total_inss'] = $this->parseFlexibleNumber($totCell);
+                }
+                continue;
+            }
+
+            $nameRaw = isset($colByField['name']) ? (string) ($rawRow[$colByField['name']] ?? '') : '';
+            $name = trim((string) preg_replace('/\s+/u', ' ', $nameRaw));
+            $nissRaw = isset($colByField['social_security_id']) ? (string) ($rawRow[$colByField['social_security_id']] ?? '') : '';
+            $niss = trim((string) preg_replace('/\D+/', '', $nissRaw));
+
+            if ($name === '' && $niss === '') {
+                continue;
+            }
+            if (preg_match('/^(total|subtotal|mostrando|exportar|guia)\b/iu', $name)) {
+                continue;
+            }
+
+            $employeeRate = isset($colByField['employee_rate']) ? $this->parseExcelRate($rawRow[$colByField['employee_rate']] ?? null, 3.0) : 3.0;
+            $employerRate = isset($colByField['employer_rate']) ? $this->parseExcelRate($rawRow[$colByField['employer_rate']] ?? null, 8.0) : 8.0;
+
+            $hasBase = isset($colByField['base_salary']) && trim((string) ($rawRow[$colByField['base_salary']] ?? '')) !== '';
+            $hasAdd = isset($colByField['additional_remunerations']) && trim((string) ($rawRow[$colByField['additional_remunerations']] ?? '')) !== '';
+            $hasTotal = isset($colByField['total']) && trim((string) ($rawRow[$colByField['total']] ?? '')) !== '';
+
+            $baseSalary = $hasBase ? $this->parseFlexibleNumber($rawRow[$colByField['base_salary']]) : 0.0;
+            $additional = $hasAdd ? $this->parseFlexibleNumber($rawRow[$colByField['additional_remunerations']]) : 0.0;
+            $total = $hasTotal ? $this->parseFlexibleNumber($rawRow[$colByField['total']]) : round($baseSalary + $additional, 2);
+
+            if (! $hasBase && $total > 0) {
+                $baseSalary = max(0.0, round($total - $additional, 2));
+            }
+
+            $rows[] = [
+                'name' => $name,
+                'social_security_id' => $niss,
+                'employee_rate' => $employeeRate,
+                'employer_rate' => $employerRate,
+                'base_salary' => $baseSalary,
+                'additional_remunerations' => $additional,
+                'total' => $total,
+                'employee_inss' => round($total * ($employeeRate / 100), 2),
+                'employer_inss' => round($total * ($employerRate / 100), 2),
+            ];
+        }
+
+        return [
+            'month_label' => $monthLabel,
+            'rows' => $rows,
+            'footer_totals' => $footerTotals,
+        ];
+    }
+
+    private function parseExcelRate(mixed $raw, float $default): float
+    {
+        if ($raw === null || trim((string) $raw) === '') {
+            return $default;
+        }
+
+        $str = trim((string) $raw);
+        $hasPercentSign = str_contains($str, '%');
+        $val = $this->parseFlexibleNumber($str);
+        if ($val <= 0) {
+            return $default;
+        }
+        // Excel guarda células percentuais (ex.: 3%) como 0.03
+        if (! $hasPercentSign && $val > 0 && $val < 1) {
+            return round($val * 100, 2);
+        }
+
+        return $val;
+    }
+
+    private function mapInssSpreadsheetHeader(string $header): ?string
+    {
+        $norm = trim(Str::ascii(mb_strtolower($header)));
+        $norm = trim((string) preg_replace('/[^a-z0-9]+/', ' ', $norm));
+        if ($norm === '') {
+            return null;
+        }
+
+        $map = [
+            'name' => ['nome', 'nome completo', 'nome do funcionario', 'nome funcionario', 'funcionario', 'trabalhador', 'colaborador', 'segurado', 'full name', 'name', 'employee'],
+            'social_security_id' => ['inscricao no inss', 'inscricao inss', 'n inss', 'no inss', 'inss', 'niss', 'seguranca social', 'n seg social', 'social security', 'social security id'],
+            'employee_rate' => ['taxa segurado', 'taxa trabalhador', 'employee rate'],
+            'employer_rate' => ['taxa contribuinte', 'taxa entidade', 'taxa empregador', 'employer rate'],
+            'base_salary' => ['salario base', 'vencimento base', 'remuneracao base', 'base salary', 'salario'],
+            'additional_remunerations' => ['remuneracoes adicionais', 'adicionais', 'remuneracao adicional', 'additional remunerations'],
+            'total' => ['total', 'total remuneracoes', 'base inss', 'remuneracao total'],
+        ];
+
+        foreach ($map as $field => $aliases) {
+            if (in_array($norm, $aliases, true)) {
+                return $field;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -531,7 +764,7 @@ class PayrollInssComparisonService
             ->post($baseUrl.'/chat/completions', [
                 'model' => config('services.groq.model'),
                 'temperature' => 0,
-                'max_completion_tokens' => 4096,
+                'max_completion_tokens' => 8192,
                 'response_format' => ['type' => 'json_object'],
                 'messages' => [[
                     'role' => 'user',
@@ -674,7 +907,7 @@ class PayrollInssComparisonService
         $pdfRows = collect($parsed['rows'] ?? []);
 
         if ($pdfRows->isEmpty()) {
-            throw new RuntimeException('Não foi possível identificar linhas de funcionários no PDF enviado. Certifique-se de que é o PDF exportado do portal INSS Virtual (texto selecionável).');
+            throw new RuntimeException('Não foi possível identificar linhas de funcionários no ficheiro enviado. Certifique-se de que é um PDF ou Excel/CSV exportado do portal INSS Virtual.');
         }
 
         $systemByNiss = [];
@@ -884,9 +1117,11 @@ class PayrollInssComparisonService
         $rows = [];
         $footerTotals = [];
 
-        $rowRegex = '/^(.*?)\s+(\d{6,15})\s+(\d+(?:[.,]\d+)?)\s*%\s+(\d+(?:[.,]\d+)?)\s*%\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s*$/u';
+        $rowRegex = '/^(?:(.*?)\s+)?(\d{6,15})\s+(\d+(?:[.,]\d+)?)\s*%\s+(\d+(?:[.,]\d+)?)\s*%\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s*$/u';
 
         $count = count($lines);
+        $lastConsumedLineIdx = -1;
+
         for ($i = 0; $i < $count; $i++) {
             $line = trim($lines[$i]);
             if ($line === '') {
@@ -897,39 +1132,83 @@ class PayrollInssComparisonService
                 $footerTotals['total_base_salary'] = $this->parsePtNumber($tm[1]);
                 $footerTotals['total_additional_remunerations'] = $this->parsePtNumber($tm[2]);
                 $footerTotals['total_inss_base'] = $this->parsePtNumber($tm[3]);
+                $lastConsumedLineIdx = $i;
 
                 continue;
             }
 
             if (preg_match('/^Total\s+Parcela\s+Segurado(?:\s+\d+(?:[.,]\d+)?%)?\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/iu', $line, $sm)) {
                 $footerTotals['total_employee_inss'] = $this->parsePtNumber($sm[3]);
+                $lastConsumedLineIdx = $i;
 
                 continue;
             }
 
             if (preg_match('/^Total\s+Parcela\s+Contribuinte(?:\s+\d+(?:[.,]\d+)?%)?\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/iu', $line, $cm)) {
                 $footerTotals['total_employer_inss'] = $this->parsePtNumber($cm[3]);
+                $lastConsumedLineIdx = $i;
 
                 continue;
             }
 
             if (preg_match('/^Total\s+Contribui[çc][õo]es\s+([\d.]+,\d{2})/iu', $line, $totm)) {
                 $footerTotals['total_inss'] = $this->parsePtNumber($totm[1]);
+                $lastConsumedLineIdx = $i;
+
+                continue;
+            }
+
+            if ($this->isInssHeaderOrNoiseLine($line)) {
+                $lastConsumedLineIdx = $i;
 
                 continue;
             }
 
             if (preg_match($rowRegex, $line, $rm)) {
-                $name = trim(preg_replace('/\s+/', ' ', $rm[1]) ?? '');
+                $inlineName = trim(preg_replace('/\s+/', ' ', (string) ($rm[1] ?? '')) ?? '');
 
-                // Verifica se a linha seguinte é continuação do nome (ex: "MODESTO MUATXINGUENJI\nXAMULENGO")
-                if ($i + 1 < $count) {
-                    $nextLine = trim($lines[$i + 1]);
-                    if ($this->isNameContinuationLine($nextLine)) {
-                        $name = trim($name.' '.$nextLine);
-                        $i++;
+                // Recolhe linhas de continuação do nome imediatamente acima (ex: quando pdftotext coloca o NISS na linha do meio)
+                $beforeParts = [];
+                for ($j = $i - 1; $j > $lastConsumedLineIdx && ($i - $j) <= 3; $j--) {
+                    $prevLine = trim($lines[$j]);
+                    if ($prevLine === '' || ! $this->isNameContinuationLine($prevLine)) {
+                        break;
                     }
+                    array_unshift($beforeParts, $prevLine);
                 }
+
+                // Recolhe linhas de continuação do nome imediatamente abaixo (suporta nomes em 2 ou 3 linhas)
+                $afterParts = [];
+                for ($k = $i + 1; $k < $count && count($afterParts) < 3; $k++) {
+                    $nextLine = trim($lines[$k]);
+                    if ($nextLine === '' || preg_match($rowRegex, $nextLine) || ! $this->isNameContinuationLine($nextLine)) {
+                        break;
+                    }
+
+                    // Se a linha seguinte a $k for uma linha de dados que precisa de prefixo de nome, não consumir $lines[$k]
+                    if ($k + 1 < $count && preg_match($rowRegex, trim($lines[$k + 1]), $nextRowMatch)) {
+                        $nextRowInline = trim(preg_replace('/\s+/', ' ', (string) ($nextRowMatch[1] ?? '')) ?? '');
+                        if ($nextRowInline === '') {
+                            break;
+                        }
+                        $collectedSoFar = trim(implode(' ', array_filter(array_merge($beforeParts, [$inlineName], $afterParts))));
+                        $collectedWordCount = $collectedSoFar !== '' ? count(preg_split('/\s+/u', $collectedSoFar) ?: []) : 0;
+                        $nextWordCount = count(preg_split('/\s+/u', $nextRowInline) ?: []);
+                        if ($collectedWordCount >= 2 && $nextWordCount <= 1) {
+                            break;
+                        }
+                    }
+
+                    $afterParts[] = $nextLine;
+                    $i = $k;
+                }
+
+                $nameParts = array_values(array_filter(
+                    array_merge($beforeParts, [$inlineName], $afterParts),
+                    static fn (string $part): bool => $part !== '',
+                ));
+                $name = trim(preg_replace('/\s+/', ' ', implode(' ', $nameParts)) ?? '');
+                $lastConsumedLineIdx = $i;
 
                 $employeeRate = $this->parsePtNumber($rm[3]);
                 $employerRate = $this->parsePtNumber($rm[4]);
@@ -1152,16 +1431,39 @@ class PayrollInssComparisonService
         return $diffs;
     }
 
+    private function isInssHeaderOrNoiseLine(string $line): bool
+    {
+        if (preg_match('/^(Total|Mostrando|EXPORTAR|Guia\s|GUIA\s|CANCELAR\s+GUIA|IMPRIMIR\s+GUIA|©|https?:\/\/|Vers[aã]o\b|GOVERNO\s+DE\s+ANGOLA|FOLHA\s+DE\s+REMUNERA|E\s+FOLHA\s+DE\s+REMUNERA|GERIR\s+FOLHAS|CONTA\s+DE\s+OUTREM|INSSVIRTUAL|VINCULAR\s+SEGURADO|NISS:)/iu', $line)) {
+            return true;
+        }
+
+        if (preg_match('/^(Nome|Inscri[çc][aã]o(?:\s+no)?|INSS|Taxa|Segurado|Contribuinte|Sal[aá]rio\s+Base|Remunera[çc][õo]es|Adicionais|Total|ANO|PESQUISAR|Menu|PDF|Excel|Comprovativo\s+em\s+valida[çc][aã]o|Folha\s+em\s+digita[çc][aã]o)$/iu', $line)) {
+            return true;
+        }
+
+        if (preg_match('/\b(Inscri[çc][aã]o\s+no|Sal[aá]rio\s+Base|Remunera[çc][õo]es\s+Adicionais|Taxa\s+Segurado|Taxa\s+Contribuinte)\b/iu', $line)) {
+            return true;
+        }
+
+        // Linha de separadores de meses (2 ou mais meses na mesma linha)
+        $monthsPattern = '(?:Janeiro|Fevereiro|Mar[çc]o|Abril|Maio|Junho|Julho|Agosto|Setembro|Outubro|Novembro|Dezembro)';
+        if (preg_match('/\b'.$monthsPattern.'\b.*\b'.$monthsPattern.'\b/iu', $line)) {
+            return true;
+        }
+
+        return false;
+    }
+
     private function isNameContinuationLine(string $line): bool
     {
         if ($line === '' || preg_match('/\d/', $line)) {
             return false;
         }
-        if (preg_match('/^(Total|Mostrando|EXPORTAR|Guia|©|Janeiro|Fevereiro|Março|Abril|Maio|Junho|Julho|Agosto|Setembro|Outubro|Novembro|Dezembro)/iu', $line)) {
+        if ($this->isInssHeaderOrNoiseLine($line)) {
             return false;
         }
 
-        return (bool) preg_match('/^[\p{Lu}\s.\'-]{2,60}$/u', $line);
+        return (bool) preg_match('/^[\p{L}\s.\'-]{2,80}$/u', $line);
     }
 
     private function parsePtNumber(string $raw): float

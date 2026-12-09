@@ -14,6 +14,8 @@ use Database\Seeders\SettingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
 
 class PayrollInssComparisonTest extends TestCase
@@ -515,5 +517,198 @@ TXT;
         $this->assertSame(2, $report['summary']['matched_aligned']);
         $this->assertSame(0, $report['summary']['matched_with_differences']);
         $this->assertSame(0, $report['summary']['total_issues']);
+    }
+
+    public function test_inss_multipage_pdf_parses_vertically_centered_multiline_names_across_all_pages(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $employees = [
+            ['first_name' => 'Adao Feleciano', 'last_name' => 'Gunza', 'niss' => '000794497'],
+            ['first_name' => 'Agostinho Sachingongo', 'last_name' => 'Cutala Ndjilendjile', 'niss' => '007607801'],
+            ['first_name' => 'Dionísio Bunguso Mundadi', 'last_name' => 'Ndungula', 'niss' => '007586009'],
+            ['first_name' => 'Edson Patrício Ferreira', 'last_name' => 'Moreira', 'niss' => '004243842'],
+            ['first_name' => 'Vitorino Sambumbua Catima', 'last_name' => 'Camongo', 'niss' => '007607774'],
+        ];
+
+        $period = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'completed',
+        ]);
+
+        foreach ($employees as $data) {
+            $emp = Employee::factory()->create([
+                'tenant_id' => $tenant->id,
+                'first_name' => $data['first_name'],
+                'last_name' => $data['last_name'],
+                'social_security_id' => $data['niss'],
+            ]);
+
+            PayrollRecord::query()->create([
+                'tenant_id' => $tenant->id,
+                'payroll_period_id' => $period->id,
+                'employee_id' => $emp->id,
+                'base_salary' => 100000,
+                'gross_salary' => 100000,
+                'inss_base' => 100000,
+                'employer_inss_base' => 100000,
+                'total_earnings' => 100000,
+                'total_deductions' => 3000,
+                'employer_inss' => 8000,
+                'total_taxes' => 0,
+                'net_salary' => 97000,
+                'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3000]]],
+                'status' => 'calculated',
+            ]);
+        }
+
+        $pdfText = <<<'TXT'
+09/12/26, 09:20                     Gerir folhas de remunerações - INSS Virtual
+E FOLHA DE REMUNERAÇÕES DO MÊS DE NOVEMBRO DE 2026
+                           Inscrição no   Taxa       Taxa                           Remunerações
+Nome                       INSS           Segurado   Contribuinte   Salário Base    Adicionais    Total
+ADAO FELECIANO GUNZA       000794497      3%         8%             100.000,00      0,00          100.000,00
+AGOSTINHO SACHINGONGO
+CUTALA                     007607801      3%         8%             100.000,00      0,00          100.000,00
+NDJILENDJILE
+Total Remunerações                                                  500.000,00      0,00          500.000,00
+Total Parcela Segurado 3%                                           15.000,00       0,00          15.000,00
+Total Parcela Contribuinte 8%                                       40.000,00       0,00          40.000,00
+Total Contribuições                                                                               55.000,00
+https://virtual.inss.gov.ao/FolhaDeRemuneracao                                                    1/3
+09/12/26, 09:20                     Gerir folhas de remunerações - INSS Virtual
+                           Inscrição no   Taxa       Taxa                           Remunerações
+Nome                       INSS           Segurado   Contribuinte   Salário Base    Adicionais    Total
+DIONÍSIO BUNGUSO MUNDADI
+                           007586009      3%         8%             100.000,00      0,00          100.000,00
+NDUNGULA
+EDSON PATRÍCIO FERREIRA
+MOREIRA                    004243842      3%         8%             100.000,00      0,00          100.000,00
+Total Remunerações                                                  500.000,00      0,00          500.000,00
+Total Parcela Segurado 3%                                           15.000,00       0,00          15.000,00
+Total Parcela Contribuinte 8%                                       40.000,00       0,00          40.000,00
+Total Contribuições                                                                               55.000,00
+https://virtual.inss.gov.ao/FolhaDeRemuneracao                                                    2/3
+09/12/26, 09:20                     Gerir folhas de remunerações - INSS Virtual
+                           Inscrição no   Taxa       Taxa                           Remunerações
+Nome                       INSS           Segurado   Contribuinte   Salário Base    Adicionais    Total
+VITORINO SAMBUMBUA CATIMA
+                           007607774      3%         8%             100.000,00      0,00          100.000,00
+CAMONGO
+Total Remunerações                                                  500.000,00      0,00          500.000,00
+Total Parcela Segurado 3%                                           15.000,00       0,00          15.000,00
+Total Parcela Contribuinte 8%                                       40.000,00       0,00          40.000,00
+Total Contribuições                                                                               55.000,00
+Mostrando de 1 até 5 de 5 registos
+https://virtual.inss.gov.ao/FolhaDeRemuneracao                                                    3/3
+TXT;
+
+        $service = app(PayrollInssComparisonService::class);
+        $parsed = $service->parseInssVirtualPdf($pdfText);
+
+        $this->assertSame('NOVEMBRO DE 2026', $parsed['month_label']);
+        $this->assertCount(5, $parsed['rows']);
+        $this->assertSame('ADAO FELECIANO GUNZA', $parsed['rows'][0]['name']);
+        $this->assertSame('AGOSTINHO SACHINGONGO CUTALA NDJILENDJILE', $parsed['rows'][1]['name']);
+        $this->assertSame('DIONÍSIO BUNGUSO MUNDADI NDUNGULA', $parsed['rows'][2]['name']);
+        $this->assertSame('EDSON PATRÍCIO FERREIRA MOREIRA', $parsed['rows'][3]['name']);
+        $this->assertSame('VITORINO SAMBUMBUA CATIMA CAMONGO', $parsed['rows'][4]['name']);
+
+        $report = $service->compareParsedPdfWithSystem($parsed, $period->id);
+
+        $this->assertTrue($report['aligned']);
+        $this->assertSame(5, $report['summary']['matched_aligned']);
+        $this->assertSame(0, $report['summary']['only_in_system']);
+        $this->assertSame(0, $report['summary']['only_in_pdf']);
+        $this->assertSame(0, $report['summary']['total_issues']);
+    }
+
+    public function test_inss_comparison_supports_excel_spreadsheet_upload(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $emp1 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Dionísio Bunguso Mundadi',
+            'last_name' => 'Ndungula',
+            'social_security_id' => '007586009',
+        ]);
+        $emp2 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Adao Feleciano',
+            'last_name' => 'Gunza',
+            'social_security_id' => '000794497',
+        ]);
+
+        $period = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'completed',
+        ]);
+
+        foreach ([$emp1, $emp2] as $emp) {
+            PayrollRecord::query()->create([
+                'tenant_id' => $tenant->id,
+                'payroll_period_id' => $period->id,
+                'employee_id' => $emp->id,
+                'base_salary' => 100000,
+                'gross_salary' => 100000,
+                'inss_base' => 100000,
+                'employer_inss_base' => 100000,
+                'total_earnings' => 100000,
+                'total_deductions' => 3000,
+                'employer_inss' => 8000,
+                'total_taxes' => 0,
+                'net_salary' => 97000,
+                'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3000]]],
+                'status' => 'calculated',
+            ]);
+        }
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->fromArray([
+            ['FOLHA DE REMUNERAÇÕES DO MÊS DE NOVEMBRO DE 2026'],
+            ['Nome', 'Inscrição no INSS', 'Taxa Segurado', 'Taxa Contribuinte', 'Salário Base', 'Remunerações Adicionais', 'Total'],
+            ['DIONÍSIO BUNGUSO MUNDADI NDUNGULA', '007586009', 0.03, 0.08, 100000, 0, 100000],
+            ['ADAO FELECIANO GUNZA', '000794497', '3%', '8%', '100.000,00', '0,00', '100.000,00'],
+            ['Total Remunerações', '', '', '', 200000, 0, 200000],
+            ['Total Parcela Segurado 3%', '', '', '', 6000, 0, 6000],
+            ['Total Parcela Contribuinte 8%', '', '', '', 16000, 0, 16000],
+            ['Total Contribuições', '', '', '', '', '', 22000],
+        ]);
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'inss_').'.xlsx';
+        (new Xlsx($spreadsheet))->save($tmpPath);
+
+        try {
+            $uploaded = new UploadedFile(
+                $tmpPath,
+                'folha-inss.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                null,
+                true,
+            );
+
+            $service = app(PayrollInssComparisonService::class);
+            $report = $service->compareWithFile($uploaded, $period->id);
+
+            $this->assertTrue($report['aligned']);
+            $this->assertSame('NOVEMBRO DE 2026', $report['pdf_meta']['month_label']);
+            $this->assertSame(2, $report['summary']['matched_aligned']);
+            $this->assertSame(0, $report['summary']['total_issues']);
+            $this->assertSame(22000.0, $report['pdf_meta']['totals']['total_inss']);
+        } finally {
+            @unlink($tmpPath);
+        }
     }
 }
