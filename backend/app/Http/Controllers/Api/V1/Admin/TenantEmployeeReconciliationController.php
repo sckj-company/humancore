@@ -25,13 +25,21 @@ class TenantEmployeeReconciliationController extends BaseController
         }
 
         $request->validate([
-            'file' => ['required', 'file', 'mimes:xlsx,xls,csv,pdf', 'max:51200'],
+            'file' => ['required_without:files', 'nullable', 'file', 'mimes:xlsx,xls,csv,pdf', 'max:51200'],
+            'files' => ['required_without:file', 'nullable', 'array', 'min:1', 'max:20'],
+            'files.*' => ['required', 'file', 'mimes:xlsx,xls,csv,pdf', 'max:51200'],
         ]);
 
-        try {
-            $result = $this->reconciliationService->preview($tenant, $request->file('file'));
+        $uploadedFiles = $request->file('files');
+        if (! is_array($uploadedFiles) || $uploadedFiles === []) {
+            $single = $request->file('file');
+            $uploadedFiles = $single ? [$single] : [];
+        }
 
-            return $this->success($result, 'Ficheiro analisado e comparado com sucesso.');
+        try {
+            $result = $this->reconciliationService->previewFiles($tenant, $uploadedFiles);
+
+            return $this->success($result, 'Ficheiro(s) analisado(s) e comparado(s) com sucesso.');
         } catch (\Throwable $e) {
             return $this->error('Erro ao analisar o ficheiro: '.$e->getMessage(), 422);
         }
@@ -88,6 +96,7 @@ class TenantEmployeeReconciliationController extends BaseController
         $files = $request->file('files', []);
         $explicitTenantIds = $validated['tenant_ids'] ?? [];
         $results = [];
+        $groupedByTenant = [];
 
         foreach ($files as $idx => $file) {
             $filename = $file->getClientOriginalName();
@@ -130,13 +139,20 @@ class TenantEmployeeReconciliationController extends BaseController
                     continue;
                 }
 
-                $preview = $this->reconciliationService->preview($tenant, $file);
-                $results[] = array_merge($preview, [
-                    'file_index' => $idx,
-                    'filename' => $filename,
-                    'status' => 'ready',
-                    'auto_detected' => $autoDetected,
-                ]);
+                if (! isset($groupedByTenant[$tenant->id])) {
+                    $groupedByTenant[$tenant->id] = [
+                        'first_idx' => $idx,
+                        'tenant' => $tenant,
+                        'files' => [],
+                        'filenames' => [],
+                        'auto_detected' => $autoDetected,
+                    ];
+                }
+                $groupedByTenant[$tenant->id]['files'][] = $file;
+                $groupedByTenant[$tenant->id]['filenames'][] = $filename;
+                if (! $autoDetected) {
+                    $groupedByTenant[$tenant->id]['auto_detected'] = false;
+                }
             } catch (\Throwable $e) {
                 $results[] = [
                     'file_index' => $idx,
@@ -147,6 +163,28 @@ class TenantEmployeeReconciliationController extends BaseController
                 ];
             }
         }
+
+        foreach ($groupedByTenant as $group) {
+            try {
+                $preview = $this->reconciliationService->previewFiles($group['tenant'], $group['files']);
+                $results[] = array_merge($preview, [
+                    'file_index' => $group['first_idx'],
+                    'filename' => implode(' + ', $group['filenames']),
+                    'status' => 'ready',
+                    'auto_detected' => $group['auto_detected'],
+                ]);
+            } catch (\Throwable $e) {
+                $results[] = [
+                    'file_index' => $group['first_idx'],
+                    'filename' => implode(' + ', $group['filenames']),
+                    'status' => 'error',
+                    'auto_detected' => false,
+                    'error' => $e->getMessage(),
+                ];
+            }
+        }
+
+        usort($results, static fn (array $a, array $b): int => ($a['file_index'] ?? 0) <=> ($b['file_index'] ?? 0));
 
         return $this->success([
             'results' => $results,

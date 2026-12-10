@@ -227,9 +227,9 @@ export function PayrollInssTab() {
   }, [data])
 
   const compareMutation = useMutation({
-    mutationFn: (file: File) => {
+    mutationFn: (files: File[]) => {
       const formData = new FormData()
-      formData.append('file', file)
+      files.forEach((f) => formData.append('files[]', f))
       if (data?.period?.id) {
         formData.append('period_id', String(data.period.id))
       }
@@ -274,22 +274,30 @@ export function PayrollInssTab() {
     },
   })
 
-  const handleFileSelected = (file: File | undefined) => {
-    if (!file) return
-    const lowerName = file.name.toLowerCase()
-    const allowedExt = ['.pdf', '.xlsx', '.xls', '.csv'].some((ext) => lowerName.endsWith(ext))
-    const allowedMime = [
+  const handleFilesSelected = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return
+    const selectedFiles = Array.from(fileList)
+    const allowedMimes = [
       'application/pdf',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'application/vnd.ms-excel',
       'text/csv',
-    ].includes(file.type)
-    if (!allowedExt && !allowedMime) {
-      toast.error(t('payroll.inssTab.pdfOnly', { defaultValue: 'Por favor, selecione um ficheiro PDF ou Excel (.xlsx, .xls, .csv) exportado do portal INSS Virtual.' }))
-      return
+    ]
+    for (const file of selectedFiles) {
+      const lowerName = file.name.toLowerCase()
+      const allowedExt = ['.pdf', '.xlsx', '.xls', '.csv'].some((ext) => lowerName.endsWith(ext))
+      const allowedMime = allowedMimes.includes(file.type)
+      if (!allowedExt && !allowedMime) {
+        toast.error(t('payroll.inssTab.pdfOnly', { defaultValue: 'Por favor, selecione apenas ficheiros PDF ou Excel (.xlsx, .xls, .csv) exportados do portal INSS Virtual.' }))
+        return
+      }
     }
-    setUploadedFileName(file.name)
-    compareMutation.mutate(file)
+    setUploadedFileName(
+      selectedFiles.length > 1
+        ? `${selectedFiles.length} ficheiros: ${selectedFiles.map((f) => f.name).join(', ')}`
+        : selectedFiles[0].name,
+    )
+    compareMutation.mutate(selectedFiles)
   }
 
   const handleDownloadComparisonPdf = async () => {
@@ -418,10 +426,11 @@ export function PayrollInssTab() {
             <input
               ref={fileInputRef}
               type="file"
+              multiple
               accept=".pdf,.xlsx,.xls,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
               className="hidden"
               onChange={(e) => {
-                handleFileSelected(e.target.files?.[0])
+                handleFilesSelected(e.target.files)
                 e.target.value = ''
               }}
             />

@@ -558,4 +558,46 @@ TEXT;
         $this->assertSame('001122334', $empA->fresh()->social_security_id);
         $this->assertSame('005566778', $empB->fresh()->social_security_id);
     }
+
+    public function test_superadmin_can_preview_reconciliation_with_multiple_files_for_same_tenant(): void
+    {
+        $tenant = Tenant::factory()->create();
+        $admin = $this->makeSuperAdmin($tenant);
+
+        $emp1 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Adao',
+            'last_name' => 'Gunza',
+            'social_security_id' => null,
+        ]);
+        $emp2 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Dionísio',
+            'last_name' => 'Ndungula',
+            'social_security_id' => null,
+        ]);
+
+        $file1 = $this->makeExcelFile([
+            ['Nome', 'INSS', 'Salário Base'],
+            ['Adao Gunza', '000794497', '100000'],
+        ], 'parte1.xlsx');
+
+        $file2 = $this->makeExcelFile([
+            ['Nome', 'INSS', 'Salário Base'],
+            ['Dionísio Ndungula', '007586009', '120000'],
+        ], 'parte2.xlsx');
+
+        $preview = $this->actingAs($admin, 'sanctum')
+            ->post("/api/v1/superadmin/tenants/{$tenant->id}/employees/reconciliation/preview", [
+                'files' => [$file1, $file2],
+            ])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame(2, $preview['summary']['total_document_rows']);
+        $this->assertSame(2, $preview['summary']['matched_total']);
+        $itemsById = collect($preview['items'])->keyBy('employee_id');
+        $this->assertSame('000794497', $itemsById->get($emp1->id)['after']['social_security_id']);
+        $this->assertSame('007586009', $itemsById->get($emp2->id)['after']['social_security_id']);
+    }
 }

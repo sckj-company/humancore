@@ -177,14 +177,17 @@ export function EmployeeReconciliationModal({ tenant, open, onOpenChange, onSucc
     onOpenChange(nextOpen)
   }
 
-  const handleFileSelected = async (file: File) => {
+  const handleFilesSelected = async (fileList: FileList | File[]) => {
     if (!tenant) return
+    const files = Array.from(fileList)
+    if (files.length === 0) return
+
     setLoading(true)
     setErrorMessage(null)
 
     try {
       const formData = new FormData()
-      formData.append('file', file)
+      files.forEach((f) => formData.append('files[]', f))
 
       const data = await api.upload<PreviewResponse>(
         `superadmin/tenants/${tenant.id}/employees/reconciliation/preview`,
@@ -396,8 +399,7 @@ export function EmployeeReconciliationModal({ tenant, open, onOpenChange, onSucc
               onDrop={(e) => {
                 e.preventDefault()
                 setIsDragging(false)
-                const dropped = e.dataTransfer.files?.[0]
-                if (dropped) void handleFileSelected(dropped)
+                if (e.dataTransfer.files?.length) void handleFilesSelected(e.dataTransfer.files)
               }}
               onClick={() => !loading && fileInputRef.current?.click()}
               className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-10 text-center transition-colors ${
@@ -407,11 +409,12 @@ export function EmployeeReconciliationModal({ tenant, open, onOpenChange, onSucc
               <input
                 ref={fileInputRef}
                 type="file"
+                multiple
                 accept=".pdf,.xlsx,.xls,.csv"
                 className="hidden"
                 onChange={(e) => {
-                  const selected = e.target.files?.[0]
-                  if (selected) void handleFileSelected(selected)
+                  if (e.target.files?.length) void handleFilesSelected(e.target.files)
+                  e.target.value = ''
                 }}
               />
               {loading ? (
@@ -423,8 +426,8 @@ export function EmployeeReconciliationModal({ tenant, open, onOpenChange, onSucc
               ) : (
                 <>
                   <UploadCloud className="mb-3 h-10 w-10 text-primary" />
-                  <p className="text-sm font-medium">Arraste e largue o ficheiro PDF ou Excel aqui, ou clique para selecionar</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Formatos suportados: .pdf, .xlsx, .xls, .csv (máx. 50MB)</p>
+                  <p className="text-sm font-medium">Arraste e largue um ou mais ficheiros PDF ou Excel aqui, ou clique para selecionar</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Formatos suportados: .pdf, .xlsx, .xls, .csv (pode selecionar vários ficheiros em simultâneo)</p>
                   <div className="mt-4 flex items-center gap-3 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1"><FileText className="h-3.5 w-3.5" /> PDF tabular</span>
                     <span className="inline-flex items-center gap-1"><FileSpreadsheet className="h-3.5 w-3.5" /> Excel / CSV</span>

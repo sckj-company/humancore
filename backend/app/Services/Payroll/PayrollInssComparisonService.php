@@ -217,6 +217,7 @@ class PayrollInssComparisonService
         UploadedFile $pdfFile,
         CloudinaryService $cloudinary,
         ?User $actor = null,
+        ?string $displayFilename = null,
     ): PayrollInssComparison {
         $periodId = (int) ($report['period']['id'] ?? 0);
         $period = PayrollPeriod::query()->findOrFail($periodId);
@@ -258,7 +259,7 @@ class PayrollInssComparisonService
                 'month' => $month,
                 'pdf_url' => $upload['url'],
                 'pdf_public_id' => $upload['public_id'] ?: null,
-                'pdf_filename' => $pdfFile->getClientOriginalName(),
+                'pdf_filename' => Str::limit($displayFilename ?: $pdfFile->getClientOriginalName(), 255, ''),
                 'pdf_total_inss' => round($pdfTotalInss, 2),
                 'system_total_inss' => round($systemTotalInss, 2),
                 'aligned' => (bool) ($report['aligned'] ?? false),
@@ -402,12 +403,66 @@ class PayrollInssComparisonService
      */
     public function compareWithFile(UploadedFile $file, ?int $periodId = null, ?array $allowedDeptIds = null): array
     {
+        return $this->compareWithFiles([$file], $periodId, $allowedDeptIds);
+    }
+
+    /**
+     * Compara um ou mais ficheiros (PDF, Excel ou CSV) com a folha salarial do sistema.
+     *
+     * @param  array<int, UploadedFile>  $files
+     * @param  array<int, int>|null  $allowedDeptIds
+     * @return array<string, mixed>
+     */
+    public function compareWithFiles(array $files, ?int $periodId = null, ?array $allowedDeptIds = null): array
+    {
+        if ($files === []) {
+            throw new RuntimeException('Nenhum ficheiro enviado para comparação.');
+        }
+
+        $mergedRows = [];
+        $monthLabel = null;
+        $allFilesHaveFooterTotals = true;
+        $summedFooterTotals = [];
+
+        foreach ($files as $file) {
+            $parsed = $this->parseFileToInssStructure($file);
+
+            if ($monthLabel === null && ! empty($parsed['month_label'])) {
+                $monthLabel = $parsed['month_label'];
+            }
+
+            foreach (($parsed['rows'] ?? []) as $row) {
+                $mergedRows[] = $row;
+            }
+
+            $ft = $parsed['footer_totals'] ?? [];
+            if (empty($ft) || ! isset($ft['total_inss'])) {
+                $allFilesHaveFooterTotals = false;
+            } else {
+                foreach ($ft as $k => $v) {
+                    $summedFooterTotals[$k] = round(($summedFooterTotals[$k] ?? 0.0) + (float) $v, 2);
+                }
+            }
+        }
+
+        $mergedParsed = [
+            'month_label' => $monthLabel,
+            'rows' => $mergedRows,
+            'footer_totals' => $allFilesHaveFooterTotals ? $summedFooterTotals : [],
+        ];
+
+        return $this->compareParsedPdfWithSystem($mergedParsed, $periodId, $allowedDeptIds);
+    }
+
+    /**
+     * @return array{month_label: ?string, rows: array<int, array<string, mixed>>, footer_totals: array<string, float>}
+     */
+    public function parseFileToInssStructure(UploadedFile $file): array
+    {
         $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: '');
 
         if (in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
-            $parsed = $this->parseInssSpreadsheet($file);
-
-            return $this->compareParsedPdfWithSystem($parsed, $periodId, $allowedDeptIds);
+            return $this->parseInssSpreadsheet($file);
         }
 
         $text = '';
@@ -447,7 +502,7 @@ class PayrollInssComparisonService
             $parsed = $this->parseInssVirtualPdf($text);
         }
 
-        return $this->compareParsedPdfWithSystem($parsed, $periodId, $allowedDeptIds);
+        return $parsed;
     }
 
     /**
@@ -708,7 +763,7 @@ class PayrollInssComparisonService
             try {
                 $prefix = $tempDir.'/page';
                 $render = new Process(['pdftoppm', '-jpeg', '-scale-to', '1800', $realPath, $prefix]);
-                $render->setTimeout(60);
+                $render->setTimeout(120);
                 $render->run();
                 if (! $render->isSuccessful()) {
                     throw new RuntimeException('Não foi possível converter as páginas do PDF para leitura por IA.');
@@ -720,7 +775,7 @@ class PayrollInssComparisonService
                     throw new RuntimeException('Nenhuma página foi gerada a partir do PDF.');
                 }
 
-                foreach (array_chunk($pagePaths, 3) as $chunkPaths) {
+                foreach (array_chunk($pagePaths, 2) as $chunkPaths) {
                     $content = [['type' => 'text', 'text' => $this->inssAiPrompt()]];
                     foreach ($chunkPaths as $pagePath) {
                         $bytes = file_get_contents($pagePath);
@@ -760,6 +815,7 @@ class PayrollInssComparisonService
         $baseUrl = rtrim((string) config('services.groq.base_url'), '/');
         $response = Http::timeout(90)
             ->connectTimeout(10)
+            ->retry(2, 600, null, false)
             ->withToken((string) config('services.groq.key'))
             ->post($baseUrl.'/chat/completions', [
                 'model' => config('services.groq.model'),
@@ -1089,7 +1145,7 @@ class PayrollInssComparisonService
         }
 
         $process = new Process(['pdftotext', '-layout', $realPath, '-']);
-        $process->setTimeout(15);
+        $process->setTimeout(60);
         $process->run();
 
         if (! $process->isSuccessful()) {
@@ -1433,7 +1489,11 @@ class PayrollInssComparisonService
 
     private function isInssHeaderOrNoiseLine(string $line): bool
     {
-        if (preg_match('/^(Total|Mostrando|EXPORTAR|Guia\s|GUIA\s|CANCELAR\s+GUIA|IMPRIMIR\s+GUIA|©|https?:\/\/|Vers[aã]o\b|GOVERNO\s+DE\s+ANGOLA|FOLHA\s+DE\s+REMUNERA|E\s+FOLHA\s+DE\s+REMUNERA|GERIR\s+FOLHAS|CONTA\s+DE\s+OUTREM|INSSVIRTUAL|VINCULAR\s+SEGURADO|NISS:)/iu', $line)) {
+        if (preg_match('/^(Total|Mostrando|EXPORTAR|Guia\s|GUIA\s|CANCELAR\s+GUIA|IMPRIMIR\s+GUIA|©|https?:\/\/|Vers[aã]o\b|GOVERNO\s+DE\s+ANGOLA|FOLHA\s+DE\s+REMUNERA|E\s+FOLHA\s+DE\s+REMUNERA|GERIR\s+FOLHAS|CONTA\s+DE\s+OUTREM|INSSVIRTUAL|VINCULAR\s+SEGURADO|NISS:|P[aá]gina\s+\d+)/iu', $line)) {
+            return true;
+        }
+
+        if (preg_match('/^(?:\d{2}\/\d{2}\/\d{2,4},?\s+\d{2}:\d{2}|\d+\/\d+)$/u', $line)) {
             return true;
         }
 

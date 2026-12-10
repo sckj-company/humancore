@@ -870,4 +870,94 @@ TXT;
         $pdfResponse->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $pdfResponse->headers->get('content-type'));
     }
+
+    public function test_inss_comparison_combines_multiple_uploaded_files(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $emp1 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Adao Feleciano',
+            'last_name' => 'Gunza',
+            'social_security_id' => '000794497',
+        ]);
+        $emp2 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Dionísio Bunguso Mundadi',
+            'last_name' => 'Ndungula',
+            'social_security_id' => '007586009',
+        ]);
+
+        $period = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'completed',
+        ]);
+
+        foreach ([$emp1, $emp2] as $emp) {
+            PayrollRecord::query()->create([
+                'tenant_id' => $tenant->id,
+                'payroll_period_id' => $period->id,
+                'employee_id' => $emp->id,
+                'base_salary' => 100000,
+                'gross_salary' => 100000,
+                'inss_base' => 100000,
+                'employer_inss_base' => 100000,
+                'total_earnings' => 100000,
+                'total_deductions' => 3000,
+                'employer_inss' => 8000,
+                'total_taxes' => 0,
+                'net_salary' => 97000,
+                'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3000]]],
+                'status' => 'calculated',
+            ]);
+        }
+
+        $makeXlsx = function (array $rows, string $prefix): array {
+            $spreadsheet = new Spreadsheet();
+            $spreadsheet->getActiveSheet()->fromArray($rows);
+            $path = tempnam(sys_get_temp_dir(), $prefix).'.xlsx';
+            (new Xlsx($spreadsheet))->save($path);
+
+            return [
+                $path,
+                new UploadedFile(
+                    $path,
+                    "{$prefix}.xlsx",
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    null,
+                    true,
+                ),
+            ];
+        };
+
+        [$path1, $file1] = $makeXlsx([
+            ['FOLHA DE REMUNERAÇÕES DO MÊS DE NOVEMBRO DE 2026'],
+            ['Nome', 'Inscrição no INSS', 'Taxa Segurado', 'Taxa Contribuinte', 'Salário Base', 'Remunerações Adicionais', 'Total'],
+            ['ADAO FELECIANO GUNZA', '000794497', 0.03, 0.08, 100000, 0, 100000],
+        ], 'inss_part1');
+
+        [$path2, $file2] = $makeXlsx([
+            ['FOLHA DE REMUNERAÇÕES DO MÊS DE NOVEMBRO DE 2026'],
+            ['Nome', 'Inscrição no INSS', 'Taxa Segurado', 'Taxa Contribuinte', 'Salário Base', 'Remunerações Adicionais', 'Total'],
+            ['DIONÍSIO BUNGUSO MUNDADI NDUNGULA', '007586009', 0.03, 0.08, 100000, 0, 100000],
+        ], 'inss_part2');
+
+        try {
+            $service = app(PayrollInssComparisonService::class);
+            $report = $service->compareWithFiles([$file1, $file2], $period->id);
+
+            $this->assertTrue($report['aligned']);
+            $this->assertSame(2, $report['pdf_meta']['total_rows']);
+            $this->assertSame(2, $report['summary']['matched_aligned']);
+            $this->assertSame(0, $report['summary']['total_issues']);
+        } finally {
+            @unlink($path1);
+            @unlink($path2);
+        }
+    }
 }

@@ -23,7 +23,9 @@ use App\Http\Controllers\Api\V1\Employee\EmployeeController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeEducationController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeIdentityOcrController;
 use App\Http\Controllers\Api\V1\Import\EmployeeImportController;
+use App\Http\Controllers\Api\V1\Integration\BiometricDeviceController;
 use App\Http\Controllers\Api\V1\Integration\BiometricIntegrationController;
+use App\Http\Controllers\Api\V1\Integration\DeliUploadController;
 use App\Http\Controllers\Api\V1\Leave\LeaveController;
 use App\Http\Controllers\Api\V1\Notification\NotificationController;
 use App\Http\Controllers\Api\V1\Onboarding\OnboardingTaskController;
@@ -66,6 +68,7 @@ Route::prefix('v1')->group(function () {
     Route::post('auth/password-reset/reset', [PasswordResetController::class, 'resetPassword'])->middleware('throttle:password-reset');
     Route::get('invitations/{token}', [TeamController::class, 'showPublicInvitation']);
     Route::post('invitations/{token}/accept', [TeamController::class, 'acceptPublicInvitation']);
+    Route::post('integrations/deli/upload/{token}', [DeliUploadController::class, 'upload']);
 
     // Rotas autenticadas (acessíveis mesmo se subscrição estiver suspensa para permitir pagamento/consulta)
     Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
@@ -412,6 +415,18 @@ Route::prefix('v1')->group(function () {
                 Route::post('employees/sync', [BiometricIntegrationController::class, 'syncEmployees']);
                 Route::post('attendance', [BiometricIntegrationController::class, 'attendance']);
                 Route::post('attendance/close-day', [BiometricIntegrationController::class, 'closeDay']);
+
+                Route::get('devices', [BiometricDeviceController::class, 'index']);
+                Route::post('devices', [BiometricDeviceController::class, 'store']);
+                Route::get('devices/{device}', [BiometricDeviceController::class, 'show']);
+                Route::put('devices/{device}', [BiometricDeviceController::class, 'update']);
+                Route::delete('devices/{device}', [BiometricDeviceController::class, 'destroy']);
+                Route::post('devices/{device}/provision', [BiometricDeviceController::class, 'provision']);
+                Route::get('devices/{device}/status', [BiometricDeviceController::class, 'status']);
+                Route::post('devices/{device}/pull', [BiometricDeviceController::class, 'pull']);
+                Route::post('devices/{device}/sync-time', [BiometricDeviceController::class, 'syncTime']);
+                Route::post('devices/{device}/sync-employees', [BiometricDeviceController::class, 'syncEmployees']);
+                Route::get('devices/{device}/logs', [BiometricDeviceController::class, 'logs']);
             });
 
             // Recrutamento

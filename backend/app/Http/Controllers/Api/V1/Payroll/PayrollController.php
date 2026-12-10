@@ -1433,19 +1433,31 @@ class PayrollController extends BaseController
         $this->authorize('viewAny', PayrollPeriod::class);
 
         $validated = $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf,xlsx,xls,csv', 'max:10240'],
+            'file' => ['required_without:files', 'nullable', 'file', 'mimes:pdf,xlsx,xls,csv', 'max:20480'],
+            'files' => ['required_without:file', 'nullable', 'array', 'min:1', 'max:20'],
+            'files.*' => ['required', 'file', 'mimes:pdf,xlsx,xls,csv', 'max:20480'],
             'period_id' => ['nullable', 'integer'],
             'month' => ['nullable', 'integer', 'min:1', 'max:12'],
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
         ]);
+
+        $uploadedFiles = $request->file('files');
+        if (! is_array($uploadedFiles) || $uploadedFiles === []) {
+            $single = $request->file('file');
+            $uploadedFiles = $single ? [$single] : [];
+        }
 
         $periodId = isset($validated['period_id']) ? (int) $validated['period_id'] : null;
         $selectedMonth = isset($validated['month']) ? (int) $validated['month'] : null;
         $selectedYear = isset($validated['year']) ? (int) $validated['year'] : null;
         $allowedDeptIds = $request->user()?->allowedDepartmentIds();
 
+        $displayFilename = count($uploadedFiles) > 1
+            ? count($uploadedFiles).' ficheiros: '.implode(', ', array_map(static fn ($f): string => $f->getClientOriginalName(), $uploadedFiles))
+            : $uploadedFiles[0]->getClientOriginalName();
+
         try {
-            $report = $service->compareWithPdf($request->file('file'), $periodId, $allowedDeptIds);
+            $report = $service->compareWithFiles($uploadedFiles, $periodId, $allowedDeptIds);
             $report = $service->evaluateMonthMismatch($report, $selectedMonth, $selectedYear);
 
             if (! empty($report['month_mismatch'])) {
@@ -1455,7 +1467,7 @@ class PayrollController extends BaseController
                 );
             }
 
-            $saved = $service->persistComparison($report, $request->file('file'), $cloudinary, $request->user());
+            $saved = $service->persistComparison($report, $uploadedFiles[0], $cloudinary, $request->user(), $displayFilename);
         } catch (\RuntimeException $e) {
             return $this->error($e->getMessage(), 422);
         }

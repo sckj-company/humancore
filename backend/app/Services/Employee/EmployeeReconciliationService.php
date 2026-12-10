@@ -52,10 +52,30 @@ class EmployeeReconciliationService
      */
     public function preview(Tenant $tenant, UploadedFile $file): array
     {
-        $parsedRows = $this->parseFile($file);
+        return $this->previewFiles($tenant, [$file]);
+    }
+
+    /**
+     * Analisa um ou mais ficheiros PDF ou Excel/CSV da mesma empresa e compara os dados combinados com o sistema.
+     *
+     * @param  array<int, UploadedFile>  $files
+     * @return array<string, mixed>
+     */
+    public function previewFiles(Tenant $tenant, array $files): array
+    {
+        $parsedRows = [];
+        foreach ($files as $file) {
+            foreach ($this->parseFile($file) as $row) {
+                $parsedRows[] = $row;
+            }
+        }
+
+        if (count($files) > 1 && count($parsedRows) > 1) {
+            $parsedRows = $this->mergeDuplicateParsedRowsAcrossFiles($parsedRows);
+        }
 
         if (count($parsedRows) === 0) {
-            throw new RuntimeException('Não foi possível extrair registos de funcionários do ficheiro enviado. Verifique se o documento contém uma tabela legível.');
+            throw new RuntimeException('Não foi possível extrair registos de funcionários dos ficheiros enviados. Verifique se os documentos contêm uma tabela legível.');
         }
 
         $systemEmployees = Employee::withoutGlobalScopes()
@@ -435,8 +455,35 @@ class EmployeeReconciliationService
         $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: '');
 
         if ($ext === 'pdf') {
-            $text = $this->extractPdfText($file);
-            return $this->parsePdfText($text);
+            $text = '';
+            try {
+                $text = $this->extractPdfText($file);
+            } catch (RuntimeException $e) {
+                if (! filled(config('services.groq.key'))) {
+                    throw $e;
+                }
+            }
+
+            $rows = $text !== '' ? $this->parsePdfText($text) : [];
+            if ($rows === [] && filled(config('services.groq.key'))) {
+                try {
+                    $aiParsed = app(PayrollInssComparisonService::class)->parseInssPdfWithAi($file, $text !== '' ? $text : null);
+                    foreach (($aiParsed['rows'] ?? []) as $row) {
+                        $record = $this->finalizeParsedRecord([
+                            'full_name' => (string) ($row['name'] ?? ''),
+                            'social_security_id' => (string) ($row['social_security_id'] ?? ''),
+                            'base_salary' => isset($row['base_salary']) ? number_format((float) $row['base_salary'], 2, '.', '') : '',
+                        ]);
+                        if ($this->isValidParsedRecord($record)) {
+                            $rows[] = $record;
+                        }
+                    }
+                } catch (\Throwable) {
+                    // Fallback silencioso caso a IA falhe
+                }
+            }
+
+            return $rows;
         }
 
         if (in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
@@ -551,7 +598,7 @@ class EmployeeReconciliationService
         }
 
         $process = new Process(['pdftotext', '-layout', $realPath, '-']);
-        $process->setTimeout(20);
+        $process->setTimeout(60);
         $process->run();
 
         if (! $process->isSuccessful()) {
@@ -612,8 +659,10 @@ class EmployeeReconciliationService
                 if ($trimmed === '' || $this->isPdfNoiseLine($trimmed)) {
                     continue;
                 }
-                // Skip repeated table headers on subsequent pages
-                if (count($this->detectPdfHeaderColumns($line)) >= 2) {
+                // Skip repeated table headers on subsequent pages and refresh column offsets
+                $repeatedHeader = $this->detectPdfHeaderColumns($line);
+                if (count($repeatedHeader) >= 2) {
+                    $headerColumns = $repeatedHeader;
                     continue;
                 }
 
@@ -1378,6 +1427,60 @@ class EmployeeReconciliationService
         }
 
         return preg_replace('/\s+/', '', strtoupper($cleaned)) ?? $cleaned;
+    }
+
+    /**
+     * Combina registos do mesmo funcionário quando presentes em múltiplos ficheiros enviados para a mesma empresa.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private function mergeDuplicateParsedRowsAcrossFiles(array $rows): array
+    {
+        $merged = [];
+        $keyToIndex = [];
+
+        foreach ($rows as $row) {
+            $keys = [];
+            foreach (['employee_code', 'id_document_number', 'tax_id', 'social_security_id'] as $idField) {
+                $norm = $this->normalizeIdentifier((string) ($row[$idField] ?? ''));
+                if ($norm !== '') {
+                    $keys[] = "{$idField}:{$norm}";
+                }
+            }
+            $nameNorm = $this->normalizeText($this->composeFullName($row['first_name'] ?? '', $row['last_name'] ?? ''));
+            if ($nameNorm !== '') {
+                $keys[] = "name:{$nameNorm}";
+            }
+
+            $existingIdx = null;
+            foreach ($keys as $k) {
+                if (isset($keyToIndex[$k])) {
+                    $existingIdx = $keyToIndex[$k];
+                    break;
+                }
+            }
+
+            if ($existingIdx === null) {
+                $idx = count($merged);
+                $merged[] = $row;
+                foreach ($keys as $k) {
+                    $keyToIndex[$k] = $idx;
+                }
+            } else {
+                foreach ($row as $field => $val) {
+                    $strVal = trim((string) ($val ?? ''));
+                    if ($strVal !== '') {
+                        $merged[$existingIdx][$field] = $val;
+                    }
+                }
+                foreach ($keys as $k) {
+                    $keyToIndex[$k] = $existingIdx;
+                }
+            }
+        }
+
+        return $merged;
     }
 
     private function formatMoney(float $amount): string

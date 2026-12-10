@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Clock, ExternalLink, FileText, Filter, Loader2, LogIn, LogOut, Pencil, Upload } from 'lucide-react'
+import { AlertCircle, Clock, ExternalLink, FileText, Filter, Fingerprint, Loader2, LogIn, LogOut, Pencil, Upload } from 'lucide-react'
+import { BiometricDevicesPanel } from './biometric-devices-panel'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatMinutesToHours } from '@/lib/format'
@@ -159,13 +160,37 @@ export function AttendancePage() {
   const { t, i18n } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const isAdmin = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager'])
+  const [tab, setTab] = useState<'records' | 'devices'>('records')
+
   return (
     <div className="space-y-6">
       <PageHeader
         title={t('attendance.title')}
         description={isAdmin ? t('attendance.allDescription') : t('attendance.myDescription')}
+        actions={
+          isAdmin ? (
+            <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1">
+              <Button
+                size="sm"
+                variant={tab === 'records' ? 'default' : 'ghost'}
+                onClick={() => setTab('records')}
+              >
+                <Clock className="mr-1.5 h-3.5 w-3.5" />
+                Presenças
+              </Button>
+              <Button
+                size="sm"
+                variant={tab === 'devices' ? 'default' : 'ghost'}
+                onClick={() => setTab('devices')}
+              >
+                <Fingerprint className="mr-1.5 h-3.5 w-3.5" />
+                Terminais Biométricos
+              </Button>
+            </div>
+          ) : undefined
+        }
       />
-      {isAdmin ? <AdminAttendanceView /> : <EmployeeAttendanceView />}
+      {isAdmin ? (tab === 'devices' ? <BiometricDevicesPanel /> : <AdminAttendanceView />) : <EmployeeAttendanceView />}
     </div>
   )
 }
