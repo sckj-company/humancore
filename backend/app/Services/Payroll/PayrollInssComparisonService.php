@@ -1334,6 +1334,11 @@ class PayrollInssComparisonService
                 ? (float) $employerInssItem->rate
                 : ($rateBase > 0 && $employerInss > 0 ? round(($employerInss / $rateBase) * 100, 2) : 8.0);
 
+            if ($usedGrossFallback && $inssBase > $rawInssBase) {
+                $employeeInss = round($inssBase * ($employeeRate / 100), 2);
+                $employerInss = round($employerInssBase * ($employerRate / 100), 2);
+            }
+
             $emp = $record->employee;
 
             return [

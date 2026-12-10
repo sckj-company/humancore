@@ -302,24 +302,14 @@ class CompanyPayrollDossierService
 
         foreach ($sorted as $record) {
             $items = $record->items;
-            $inssItem = $items->firstWhere('code', 'inss');
-            $employerInssItem = $items->firstWhere('code', 'employer_inss');
             $irtItem = $items->firstWhere('code', 'irt');
 
-            $breakdown = collect($record->details['breakdown'] ?? []);
-            $applyInss = $record->apply_inss !== false;
+            $inssData = $this->resolveRecordInssData($record);
+            $applyInss = $inssData['apply_inss'];
             $applyIrt = $record->apply_irt !== false;
 
-            $inssEmpAmount = $applyInss
-                ? ($inssItem
-                    ? abs((float) $inssItem->amount)
-                    : abs((float) ($breakdown->firstWhere('code', 'inss')['amount'] ?? 0)))
-                : 0.0;
-            $inssEmployerAmount = $applyInss
-                ? ($employerInssItem
-                    ? abs((float) $employerInssItem->amount)
-                    : (float) ($record->employer_inss ?? 0))
-                : 0.0;
+            $inssEmpAmount = $inssData['employee_inss'];
+            $inssEmployerAmount = $inssData['employer_inss'];
             $irtAmount = $applyIrt
                 ? ($irtItem
                     ? abs((float) $irtItem->amount)
@@ -328,19 +318,15 @@ class CompanyPayrollDossierService
 
             $baseSalary = (float) ($record->base_salary ?? 0);
             $gross = (float) ($record->gross_salary ?? 0);
-            $inssBase = $applyInss ? (float) ($record->inss_base > 0 ? $record->inss_base : $gross) : 0.0;
-            $employerInssBase = $applyInss ? (float) ($record->employer_inss_base > 0 ? $record->employer_inss_base : $inssBase) : 0.0;
+            $inssBase = $inssData['inss_base'];
+            $employerInssBase = $inssData['employer_inss_base'];
             $irtBase = $applyIrt ? (float) ($record->irt_taxable_base > 0 ? $record->irt_taxable_base : max(0, $gross - $inssEmpAmount)) : 0.0;
             $deductions = (float) ($record->total_deductions ?? 0);
             $net = (float) ($record->net_salary ?? 0);
             $employerCost = (float) ($record->employer_cost > 0 ? $record->employer_cost : ($gross + $inssEmployerAmount));
 
-            $empRate = $inssItem && (float) $inssItem->rate > 0
-                ? (float) $inssItem->rate
-                : ($inssBase > 0 ? round(($inssEmpAmount / $inssBase) * 100, 2) : 3.0);
-            $employerRate = $employerInssItem && (float) $employerInssItem->rate > 0
-                ? (float) $employerInssItem->rate
-                : ($employerInssBase > 0 ? round(($inssEmployerAmount / $employerInssBase) * 100, 2) : 8.0);
+            $empRate = $inssData['employee_rate'];
+            $employerRate = $inssData['employer_rate'];
 
             $emp = $record->employee;
             if ($applyInss) {
@@ -1822,22 +1808,10 @@ class CompanyPayrollDossierService
 
             if ($period) {
                 foreach ($period->records as $record) {
-                    $items = $record->items;
-                    $inssItem = $items->firstWhere('code', 'inss');
-                    $employerInssItem = $items->firstWhere('code', 'employer_inss');
-                    $breakdown = collect($record->details['breakdown'] ?? []);
-                    $applyInss = $record->apply_inss !== false;
-
-                    $empAmount = $applyInss
-                        ? ($inssItem
-                            ? abs((float) $inssItem->amount)
-                            : abs((float) ($breakdown->firstWhere('code', 'inss')['amount'] ?? 0)))
-                        : 0.0;
-                    $employerAmount = $applyInss
-                        ? ($employerInssItem
-                            ? abs((float) $employerInssItem->amount)
-                            : (float) ($record->employer_inss ?? 0))
-                        : 0.0;
+                    $inssData = $this->resolveRecordInssData($record);
+                    $applyInss = $inssData['apply_inss'];
+                    $empAmount = $inssData['employee_inss'];
+                    $employerAmount = $inssData['employer_inss'];
 
                     if ($applyInss && ($empAmount > 0.005 || $employerAmount > 0.005)) {
                         $payingCount++;
@@ -1928,6 +1902,80 @@ class CompanyPayrollDossierService
      *
      * @param  Collection<int, Tenant>  $tenants
      */
+    /**
+     * Resolve a base e os valores de INSS (3% e 8%) de um registo salarial,
+     * usando o salário bruto como fallback quando inss_base não inclui adicionais.
+     *
+     * @return array{
+     *   apply_inss: bool,
+     *   inss_base: float,
+     *   employer_inss_base: float,
+     *   employee_rate: float,
+     *   employer_rate: float,
+     *   employee_inss: float,
+     *   employer_inss: float,
+     * }
+     */
+    private function resolveRecordInssData(PayrollRecord $record): array
+    {
+        $applyInss = $record->apply_inss !== false;
+        if (! $applyInss) {
+            return [
+                'apply_inss' => false,
+                'inss_base' => 0.0,
+                'employer_inss_base' => 0.0,
+                'employee_rate' => 0.0,
+                'employer_rate' => 0.0,
+                'employee_inss' => 0.0,
+                'employer_inss' => 0.0,
+            ];
+        }
+
+        $items = $record->items;
+        $inssItem = $items->firstWhere('code', 'inss');
+        $employerInssItem = $items->firstWhere('code', 'employer_inss');
+        $breakdown = collect($record->details['breakdown'] ?? []);
+
+        $rawEmpInss = $inssItem
+            ? abs((float) $inssItem->amount)
+            : abs((float) ($breakdown->firstWhere('code', 'inss')['amount'] ?? 0));
+        $rawEmployerInss = $employerInssItem
+            ? abs((float) $employerInssItem->amount)
+            : (float) ($record->employer_inss ?? 0);
+
+        $baseSalary = (float) ($record->base_salary ?? 0);
+        $gross = (float) ($record->gross_salary ?? 0);
+        $rawInssBase = (float) ($record->inss_base ?? 0);
+        $usedGrossFallback = $rawInssBase <= 0 || ($rawInssBase <= $baseSalary && $gross > $baseSalary);
+        $inssBase = $usedGrossFallback ? $gross : $rawInssBase;
+        $employerInssBase = (float) ($record->employer_inss_base > 0 && ! $usedGrossFallback ? $record->employer_inss_base : $inssBase);
+        $rateBase = ($usedGrossFallback && $rawInssBase > 0) ? $rawInssBase : $inssBase;
+
+        $empRate = $inssItem && (float) $inssItem->rate > 0
+            ? (float) $inssItem->rate
+            : ($rateBase > 0 && $rawEmpInss > 0 ? round(($rawEmpInss / $rateBase) * 100, 2) : 3.0);
+        $employerRate = $employerInssItem && (float) $employerInssItem->rate > 0
+            ? (float) $employerInssItem->rate
+            : ($rateBase > 0 && $rawEmployerInss > 0 ? round(($rawEmployerInss / $rateBase) * 100, 2) : 8.0);
+
+        $inssEmpAmount = ($usedGrossFallback && $inssBase > $rawInssBase)
+            ? round($inssBase * ($empRate / 100), 2)
+            : $rawEmpInss;
+        $inssEmployerAmount = ($usedGrossFallback && $employerInssBase > $rawInssBase)
+            ? round($employerInssBase * ($employerRate / 100), 2)
+            : $rawEmployerInss;
+
+        return [
+            'apply_inss' => true,
+            'inss_base' => $inssBase,
+            'employer_inss_base' => $employerInssBase,
+            'employee_rate' => $empRate,
+            'employer_rate' => $employerRate,
+            'employee_inss' => $inssEmpAmount,
+            'employer_inss' => $inssEmployerAmount,
+        ];
+    }
+
     public function renderInssApprovalPdf(
         Collection $tenants,
         int $year,

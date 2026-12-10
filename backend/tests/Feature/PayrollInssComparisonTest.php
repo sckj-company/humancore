@@ -1026,10 +1026,20 @@ TXT;
         $parsed = $service->parseInssVirtualPdf($pdfText);
         $report = $service->compareParsedPdfWithSystem($parsed, $period->id);
 
+        $this->assertTrue($report['aligned']);
         $this->assertSame(1, $report['summary']['matched_aligned']);
         $this->assertSame(0, $report['summary']['matched_with_differences']);
+        $this->assertSame(0, $report['summary']['total_issues']);
         $this->assertSame(100000.0, $report['rows'][0]['system']['base_salary']);
         $this->assertSame(100000.0, $report['rows'][0]['system']['additional_remunerations']);
         $this->assertSame(200000.0, $report['rows'][0]['system']['inss_base']);
+        $this->assertSame(6000.0, $report['system_totals']['total_employee_inss']);
+        $this->assertSame(16000.0, $report['system_totals']['total_employer_inss']);
+        $this->assertSame(22000.0, $report['system_totals']['total_inss']);
+
+        $approvalReport = app(CompanyPayrollDossierService::class)->buildInssApprovalReport(collect([$tenant]), 2026, 12);
+        $this->assertSame(6000.0, $approvalReport['rows'][0]['system_inss_3']);
+        $this->assertSame(16000.0, $approvalReport['rows'][0]['system_inss_8']);
+        $this->assertSame(22000.0, $approvalReport['rows'][0]['system_inss_11']);
     }
 }
