@@ -972,4 +972,64 @@ TXT;
             @unlink($path2);
         }
     }
+
+    public function test_inss_comparison_falls_back_to_gross_salary_when_inss_base_has_no_additionals(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $emp = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Carlos',
+            'last_name' => 'Adicional',
+            'social_security_id' => '001122334',
+        ]);
+
+        $period = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Dezembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'status' => 'completed',
+        ]);
+
+        // Base 100.000, Bruto 200.000 (adicional de 100.000), mas inss_base ficou igual ao base (100.000)
+        PayrollRecord::query()->create([
+            'tenant_id' => $tenant->id,
+            'payroll_period_id' => $period->id,
+            'employee_id' => $emp->id,
+            'base_salary' => 100000,
+            'gross_salary' => 200000,
+            'inss_base' => 100000,
+            'employer_inss_base' => 100000,
+            'total_earnings' => 200000,
+            'total_deductions' => 3000,
+            'employer_inss' => 8000,
+            'total_taxes' => 0,
+            'net_salary' => 197000,
+            'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3000]]],
+            'status' => 'calculated',
+        ]);
+
+        $pdfText = <<<'TXT'
+E FOLHA DE REMUNERAÇÕES DO MÊS DE DEZEMBRO DE 2026
+Nome                       Inscrição no INSS   Taxa Segurado   Taxa Contribuinte   Salário Base   Remunerações Adicionais   Total
+CARLOS ADICIONAL           001122334           3%              8%                  100.000,00     100.000,00                200.000,00
+Total Remunerações                                                                 100.000,00     100.000,00                200.000,00
+Total Parcela Segurado 3%                                                          3.000,00       3.000,00                  6.000,00
+Total Parcela Contribuinte 8%                                                      8.000,00       8.000,00                  16.000,00
+Total Contribuições                                                                                                         22.000,00
+TXT;
+
+        $service = app(PayrollInssComparisonService::class);
+        $parsed = $service->parseInssVirtualPdf($pdfText);
+        $report = $service->compareParsedPdfWithSystem($parsed, $period->id);
+
+        $this->assertSame(1, $report['summary']['matched_aligned']);
+        $this->assertSame(0, $report['summary']['matched_with_differences']);
+        $this->assertSame(100000.0, $report['rows'][0]['system']['base_salary']);
+        $this->assertSame(100000.0, $report['rows'][0]['system']['additional_remunerations']);
+        $this->assertSame(200000.0, $report['rows'][0]['system']['inss_base']);
+    }
 }

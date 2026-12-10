@@ -1315,9 +1315,13 @@ class PayrollInssComparisonService
                 : (float) ($record->employer_inss ?? 0);
 
             $gross = (float) ($record->gross_salary ?? 0);
-            $inssBase = (float) ($record->inss_base > 0 ? $record->inss_base : $gross);
-            $employerInssBase = (float) ($record->employer_inss_base > 0 ? $record->employer_inss_base : $inssBase);
             $rawBase = (float) ($record->base_salary ?? 0);
+            $rawInssBase = (float) ($record->inss_base ?? 0);
+            $usedGrossFallback = $rawInssBase <= 0 || ($rawInssBase <= $rawBase && $gross > $rawBase);
+            // Usa o bruto como fallback quando inss_base está vazio ou não inclui nenhum adicional (inss_base <= base_salary mas gross > base_salary)
+            $inssBase = $usedGrossFallback ? $gross : $rawInssBase;
+            $employerInssBase = (float) ($record->employer_inss_base > 0 && ! $usedGrossFallback ? $record->employer_inss_base : $inssBase);
+            $rateBase = ($usedGrossFallback && $rawInssBase > 0) ? $rawInssBase : $inssBase;
 
             // Garante que base_salary + additional_remunerations == inss_base
             $displayBase = min($rawBase, $inssBase);
@@ -1325,10 +1329,10 @@ class PayrollInssComparisonService
 
             $employeeRate = $inssItem && (float) $inssItem->rate > 0
                 ? (float) $inssItem->rate
-                : ($inssBase > 0 && $employeeInss > 0 ? round(($employeeInss / $inssBase) * 100, 2) : 3.0);
+                : ($rateBase > 0 && $employeeInss > 0 ? round(($employeeInss / $rateBase) * 100, 2) : 3.0);
             $employerRate = $employerInssItem && (float) $employerInssItem->rate > 0
                 ? (float) $employerInssItem->rate
-                : ($employerInssBase > 0 && $employerInss > 0 ? round(($employerInss / $employerInssBase) * 100, 2) : 8.0);
+                : ($rateBase > 0 && $employerInss > 0 ? round(($employerInss / $rateBase) * 100, 2) : 8.0);
 
             $emp = $record->employee;
 
