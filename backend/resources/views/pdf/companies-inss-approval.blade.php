@@ -34,6 +34,7 @@
         .badge-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
         .badge-warn { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
         .badge-pending { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+        .badge-muted { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
         .sub { font-size: 6.4px; color: #64748b; margin-top: 1px; }
         .footer { margin-top: 8px; font-size: 6.8px; color: #64748b; text-align: right; }
     </style>
@@ -50,7 +51,7 @@
             <td style="width: 40%;">
                 <div class="title">APROVAÇÃO DO INSS — {{ strtoupper($range['label']) }}</div>
                 <div class="meta" style="text-align: right;">
-                    Emitido em {{ now()->format('d/m/Y H:i') }} por {{ $operatorName }} · Apenas empresas com contribuintes INSS
+                    Emitido em {{ now()->format('d/m/Y H:i') }} por {{ $operatorName }}
                 </div>
             </td>
         </tr>
@@ -116,7 +117,9 @@
                             </div>
                         </td>
                         <td>
-                            @if($row['comparison_state'] === 'aligned')
+                            @if($row['comparison_state'] === 'not_needed')
+                                <span class="badge badge-muted">Não precisa</span>
+                            @elseif($row['comparison_state'] === 'aligned')
                                 <span class="badge badge-ok">Alinhado / Aprovado</span>
                             @elseif($row['comparison_state'] === 'divergent')
                                 <span class="badge badge-warn">Divergências ({{ $row['total_issues'] }})</span>

@@ -182,6 +182,7 @@ Route::prefix('v1')->group(function () {
             Route::get('payroll-reports/tenants/{tenant}/irt-map.pdf', [CompanyPayrollReportController::class, 'downloadCompanyIrtMap']);
             Route::post('payroll-reports/bulk-singular.zip', [CompanyPayrollReportController::class, 'downloadBulkSingular']);
             Route::post('payroll-reports/general-summary.pdf', [CompanyPayrollReportController::class, 'downloadGeneralSummaryPdf']);
+            Route::get('payroll-reports/inss-approval', [CompanyPayrollReportController::class, 'inssApproval']);
             Route::post('payroll-reports/inss-approval.pdf', [CompanyPayrollReportController::class, 'downloadInssApprovalPdf']);
             Route::put('payroll-reports/monthly-companies', [CompanyPayrollReportController::class, 'saveMonthlyCompanies']);
             Route::post('payroll-reports/monthly-companies.pdf', [CompanyPayrollReportController::class, 'downloadMonthlyCompaniesPdf']);

@@ -261,6 +261,25 @@ class CompanyPayrollReportController extends BaseController
         return $pdf->download($filename);
     }
 
+    public function inssApproval(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['nullable', 'integer', 'min:1', 'max:12'],
+            'tenant_ids' => ['nullable', 'array'],
+            'tenant_ids.*' => ['integer'],
+        ]);
+
+        $tenantIds = ! empty($validated['tenant_ids']) ? array_map('intval', $validated['tenant_ids']) : null;
+        $tenants = $this->accessibleTenants($request->user(), $tenantIds);
+        $year = (int) ($validated['year'] ?? now()->year);
+        $month = (int) ($validated['month'] ?? now()->month);
+
+        return $this->success(
+            $this->dossierService->buildInssApprovalReport($tenants, $year, $month)
+        );
+    }
+
     public function downloadInssApprovalPdf(Request $request): SymfonyResponse
     {
         $validated = $request->validate([

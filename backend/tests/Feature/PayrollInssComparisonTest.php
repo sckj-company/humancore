@@ -841,11 +841,11 @@ TXT;
         $dossierService = app(CompanyPayrollDossierService::class);
         $report = $dossierService->buildInssApprovalReport(collect([$tenantA, $tenantB, $tenantC]), 2026, 11);
 
-        $this->assertCount(2, $report['rows']);
+        $this->assertCount(3, $report['rows']);
         $rowsByTenant = collect($report['rows'])->keyBy('tenant_id');
-        $this->assertFalse($rowsByTenant->has($tenantC->id));
 
         $rowA = $rowsByTenant->get($tenantA->id);
+        $this->assertTrue($rowA['needs_inss']);
         $this->assertSame('aligned', $rowA['comparison_state']);
         $this->assertSame(2, $rowA['paying_employees']);
         $this->assertSame(1, $rowA['non_paying_employees']);
@@ -855,16 +855,28 @@ TXT;
         $this->assertSame(22000.0, $rowA['file_inss_11']);
 
         $rowB = $rowsByTenant->get($tenantB->id);
+        $this->assertTrue($rowB['needs_inss']);
         $this->assertSame('not_compared', $rowB['comparison_state']);
         $this->assertSame(1, $rowB['paying_employees']);
         $this->assertSame(0, $rowB['non_paying_employees']);
         $this->assertNull($rowB['file_inss_11']);
 
+        $rowC = $rowsByTenant->get($tenantC->id);
+        $this->assertFalse($rowC['needs_inss']);
+        $this->assertSame('not_needed', $rowC['comparison_state']);
+        $this->assertSame(0, $rowC['paying_employees']);
+        $this->assertSame(1, $rowC['non_paying_employees']);
+
+        $jsonResponse = $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/superadmin/payroll-reports/inss-approval?year=2026&month=11&tenant_ids[]={$tenantA->id}&tenant_ids[]={$tenantC->id}")
+            ->assertOk();
+        $this->assertCount(2, $jsonResponse->json('data.rows'));
+
         $pdfResponse = $this->actingAs($admin, 'sanctum')
             ->post('/api/v1/superadmin/payroll-reports/inss-approval.pdf', [
                 'year' => 2026,
                 'month' => 11,
-                'tenant_ids' => [$tenantA->id, $tenantB->id, $tenantC->id],
+                'tenant_ids' => [$tenantA->id, $tenantC->id],
             ]);
 
         $pdfResponse->assertOk();
