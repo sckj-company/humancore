@@ -401,7 +401,7 @@ export function SuperAdminPage() {
       : 'active',
   )
   const [initialNow] = useState(() => new Date())
-  const [listMode, setListMode] = useState<'companies' | 'compliance' | 'monthly_companies'>('companies')
+  const [listMode, setListMode] = useState<'companies' | 'compliance' | 'monthly_companies' | 'inss_approval'>('companies')
   const [reportPeriodicity, setReportPeriodicity] = useState<CompanyPayrollReportPeriodicity>('monthly')
   const [reportYearInput, setReportYearInput] = useState<string>(() => String(new Date().getFullYear()))
   const [reportMonth, setReportMonth] = useState<number>(() => new Date().getMonth() + 1)
@@ -1373,7 +1373,9 @@ export function SuperAdminPage() {
                     ? t('companyReports.monthlyReportModeBtn', { defaultValue: 'Relatório Mensal' })
                     : listMode === 'monthly_companies'
                       ? t('companyReports.monthlyFormModeBtn', { defaultValue: 'Formulário Mensal' })
-                      : t('superAdminPage.registeredTenantsTab')}
+                      : listMode === 'inss_approval'
+                        ? t('companyReports.inssApprovalModeBtn', { defaultValue: 'Relatório Aprovação INSS' })
+                        : t('superAdminPage.registeredTenantsTab')}
                 </CardTitle>
                 <CardDescription>
                   {listMode === 'compliance'
@@ -1384,7 +1386,11 @@ export function SuperAdminPage() {
                       ? t('companyReports.trackingFormSubtitle', {
                         defaultValue: 'Preencha Estado, Observação e Situação; o PDF acompanha o idioma selecionado (PT ou Bilíngue).',
                       })
-                      : t('superAdminPage.registeredTenantsDescription')}
+                      : listMode === 'inss_approval'
+                        ? t('companyReports.inssApprovalSubtitle', {
+                          defaultValue: 'Empresas com contribuintes INSS no mês, estado da comparação, nº de pagantes e não pagantes, totais do sistema (3%, 8%, 11%) e do arquivo comparado.',
+                        })
+                        : t('superAdminPage.registeredTenantsDescription')}
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1458,6 +1464,20 @@ export function SuperAdminPage() {
                 >
                   <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
                   {t('companyReports.monthlyFormModeBtn', { defaultValue: 'Formulário Mensal' })}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={listMode === 'inss_approval' ? 'default' : 'outline'}
+                  onClick={() => {
+                    if (reportPeriodicity !== 'monthly') {
+                      setReportPeriodicity('monthly')
+                    }
+                    setListMode('inss_approval')
+                  }}
+                >
+                  <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                  {t('companyReports.inssApprovalModeBtn', { defaultValue: 'Relatório Aprovação INSS' })}
                 </Button>
               </div>
 
@@ -1541,7 +1561,7 @@ export function SuperAdminPage() {
                       const next = e.target.value as CompanyPayrollReportPeriodicity
                       setReportPeriodicity(next)
                       setPage(1)
-                      if (next !== 'monthly' && listMode === 'monthly_companies') {
+                      if (next !== 'monthly' && (listMode === 'monthly_companies' || listMode === 'inss_approval')) {
                         setListMode('compliance')
                       }
                     }}

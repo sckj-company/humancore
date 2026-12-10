@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -548,10 +548,59 @@ interface MonthlyEntryDraft {
   situation: string
 }
 
+export interface InssApprovalReportRow {
+  tenant_id: number
+  name: string
+  tax_id: string | null
+  inss_number: string | null
+  period_name: string
+  period_status: string
+  needs_inss?: boolean
+  has_comparison: boolean
+  comparison_state: 'aligned' | 'divergent' | 'not_compared' | 'not_needed'
+  total_issues: number | null
+  pdf_filename: string | null
+  compared_at: string | null
+  paying_employees: number
+  non_paying_employees: number
+  system_inss_3: number
+  system_inss_8: number
+  system_inss_11: number
+  file_inss_3: number | null
+  file_inss_8: number | null
+  file_inss_11: number | null
+  difference_11: number | null
+}
+
+export interface InssApprovalReportResponse {
+  range: {
+    label: string
+    start_date: string
+    end_date: string
+    code: string
+  }
+  rows: InssApprovalReportRow[]
+  totals: {
+    companies_count: number
+    companies_with_inss_count?: number
+    not_needed_count?: number
+    compared_count: number
+    aligned_count: number
+    divergent_count: number
+    not_compared_count: number
+    paying_employees: number
+    non_paying_employees: number
+    system_inss_3: number
+    system_inss_8: number
+    system_inss_11: number
+    file_inss_11: number
+  }
+}
+
 export interface CompanyPayrollReportsTabProps {
   tenants: Tenant[]
   embedded?: boolean
-  controlledMode?: 'compliance' | 'monthly_companies'
+  controlledMode?: 'compliance' | 'monthly_companies' | 'inss_approval'
   controlledPeriodicity?: CompanyPayrollReportPeriodicity
   controlledYear?: number
   controlledMonth?: number
@@ -584,8 +633,10 @@ export function CompanyPayrollReportsTab({
   const [initialNow] = useState(() => new Date())
   const currentDateLabel = `${String(initialNow.getDate()).padStart(2, '0')}/${String(initialNow.getMonth() + 1).padStart(2, '0')}/${initialNow.getFullYear()}`
   const numFmt = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }), [i18n.language])
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(20)
 
-  const [viewMode, setViewMode] = useState<'compliance' | 'monthly_companies' | null>(null)
+  const [viewMode, setViewMode] = useState<'compliance' | 'monthly_companies' | 'inss_approval' | null>(null)
   const [periodicity, setPeriodicity] = useState<CompanyPayrollReportPeriodicity>('monthly')
   const [year, setYear] = useState<number>(initialNow.getFullYear())
   const [month, setMonth] = useState<number>(initialNow.getMonth() + 1)
@@ -657,6 +708,20 @@ export function CompanyPayrollReportsTab({
     refetchOnMount: 'always',
   })
 
+  const isInssApprovalMode = activeViewMode === 'inss_approval'
+
+  const inssApprovalQuery = useQuery({
+    queryKey: ['superadmin', 'payroll-reports-inss-approval', effectiveYear, effectiveMonth],
+    queryFn: () =>
+      api.get<InssApprovalReportResponse>('superadmin/payroll-reports/inss-approval', {
+        year: effectiveYear,
+        month: effectiveMonth,
+      }),
+    enabled: isInssApprovalMode,
+    staleTime: 0,
+    refetchOnMount: 'always',
+  })
+
   const tenantStatusById = useMemo(() => {
     const map = new Map<number, Tenant['status']>()
     for (const tnt of tenants) {
@@ -701,11 +766,18 @@ export function CompanyPayrollReportsTab({
 
   const visibleCompanies = useMemo(() => {
     const q = effectiveSearch.trim().toLocaleLowerCase()
-    if (!q) return statusFilteredCompanies
-    return statusFilteredCompanies.filter((c) =>
-      `${c.name} ${c.tax_id ?? ''} ${c.slug}`.toLocaleLowerCase().includes(q),
-    )
-  }, [statusFilteredCompanies, effectiveSearch])
+    const filtered = !q
+      ? statusFilteredCompanies
+      : statusFilteredCompanies.filter((c) =>
+        `${c.name} ${c.tax_id ?? ''} ${c.slug}`.toLocaleLowerCase().includes(q),
+      )
+
+    return [...filtered].sort((a, b) => {
+      const aActive = (tenantStatusById.get(a.tenant_id) ?? a.status ?? 'active') === 'active' ? 0 : 1
+      const bActive = (tenantStatusById.get(b.tenant_id) ?? b.status ?? 'active') === 'active' ? 0 : 1
+      return aActive - bActive
+    })
+  }, [statusFilteredCompanies, effectiveSearch, tenantStatusById])
 
   const validSelectedTenantIds = useMemo(() => {
     const validIds = new Set(statusFilteredCompanies.map((c) => c.tenant_id))
@@ -753,10 +825,28 @@ export function CompanyPayrollReportsTab({
   const exportTenantIds = useMemo(() => {
     if (validSelectedTenantIds.length > 0) return validSelectedTenantIds
     if (effectiveStatusFilter !== 'all' || effectiveSearch.trim() !== '') {
+      if (isInssApprovalMode) {
+        return (inssApprovalQuery.data?.rows ?? [])
+          .filter((r) => {
+            if (effectiveStatusFilter !== 'all') {
+              const st = tenantStatusById.get(r.tenant_id) ?? 'active'
+              if (effectiveStatusFilter === 'active' && st !== 'active') return false
+              if (effectiveStatusFilter === 'inactive' && st === 'active') return false
+            }
+            const q = effectiveSearch.trim().toLowerCase()
+            if (!q) return true
+            return (
+              r.name.toLowerCase().includes(q)
+              || (r.tax_id ?? '').toLowerCase().includes(q)
+              || (r.inss_number ?? '').toLowerCase().includes(q)
+            )
+          })
+          .map((r) => r.tenant_id)
+      }
       return visibleCompanies.map((c) => c.tenant_id)
     }
     return undefined
-  }, [validSelectedTenantIds, effectiveStatusFilter, effectiveSearch, visibleCompanies])
+  }, [validSelectedTenantIds, effectiveStatusFilter, effectiveSearch, visibleCompanies, isInssApprovalMode, inssApprovalQuery.data?.rows, tenantStatusById])
 
   const allVisibleSelected =
     visibleCompanies.length > 0 && visibleCompanies.every((c) => selectedIdSet.has(c.tenant_id))
@@ -1119,9 +1209,74 @@ export function CompanyPayrollReportsTab({
 
   const isMonthlyMode = activeViewMode === 'monthly_companies'
 
+  const filteredInssApprovalRows = useMemo(() => {
+    const rows = inssApprovalQuery.data?.rows ?? []
+    const q = effectiveSearch.trim().toLowerCase()
+    const filtered = rows.filter((r) => {
+      if (effectiveStatusFilter !== 'all') {
+        const st = tenantStatusById.get(r.tenant_id) ?? 'active'
+        if (effectiveStatusFilter === 'active' && st !== 'active') return false
+        if (effectiveStatusFilter === 'inactive' && st === 'active') return false
+      }
+      if (!q) return true
+      return (
+        r.name.toLowerCase().includes(q)
+        || (r.tax_id ?? '').toLowerCase().includes(q)
+        || (r.inss_number ?? '').toLowerCase().includes(q)
+      )
+    })
+
+    return [...filtered].sort((a, b) => {
+      const aActive = (tenantStatusById.get(a.tenant_id) ?? 'active') === 'active' ? 0 : 1
+      const bActive = (tenantStatusById.get(b.tenant_id) ?? 'active') === 'active' ? 0 : 1
+      return aActive - bActive
+    })
+  }, [inssApprovalQuery.data?.rows, effectiveSearch, effectiveStatusFilter, tenantStatusById])
+
+  useEffect(() => {
+    setPage(1)
+  }, [
+    activeViewMode,
+    effectiveSearch,
+    effectiveStatusFilter,
+    effectiveYear,
+    effectiveMonth,
+    effectiveQuarter,
+    effectiveSemester,
+    effectivePeriodicity,
+    perPage,
+  ])
+
+  const activeTotalRows = isInssApprovalMode ? filteredInssApprovalRows.length : visibleCompanies.length
+  const lastPage = Math.max(1, Math.ceil(activeTotalRows / perPage))
+  const safePage = Math.min(page, lastPage)
+  const paginatedInssApprovalRows = useMemo(
+    () => filteredInssApprovalRows.slice((safePage - 1) * perPage, safePage * perPage),
+    [filteredInssApprovalRows, safePage, perPage],
+  )
+  const paginatedVisibleCompanies = useMemo(
+    () => visibleCompanies.slice((safePage - 1) * perPage, safePage * perPage),
+    [visibleCompanies, safePage, perPage],
+  )
+
   const reportActionButtons = (
     <div className="flex flex-wrap items-center gap-2">
-      {isMonthlyMode ? (
+      {isInssApprovalMode ? (
+        <Button
+          type="button"
+          size="sm"
+          disabled={busyAction !== null || inssApprovalQuery.isLoading || filteredInssApprovalRows.length === 0}
+          onClick={() => void handleDownloadInssApprovalPdf()}
+        >
+          {busyAction === 'inss-approval' ? (
+            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+          )}
+          {t('companyReports.downloadInssApprovalPdf', { defaultValue: 'Baixar Relatório Aprovação INSS PDF' })}
+          {validSelectedTenantIds.length > 0 ? ` (${validSelectedTenantIds.length})` : ''}
+        </Button>
+      ) : isMonthlyMode ? (
         <>
           <Button
             type="button"
@@ -1133,20 +1288,6 @@ export function CompanyPayrollReportsTab({
             {savingMonthly ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1.5 h-3.5 w-3.5" />}
             {t('companyReports.monthlySaveBtn', { defaultValue: 'Guardar Alterações' })}
             {dirtyMonthlyEntries.length > 0 ? ` (${dirtyMonthlyEntries.length})` : ''}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-            onClick={() => void handleDownloadInssApprovalPdf()}
-          >
-            {busyAction === 'inss-approval' ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
-            )}
-            {t('companyReports.downloadInssApprovalPdf', { defaultValue: 'Relatório Aprovação INSS' })}
           </Button>
           <Button
             type="button"
@@ -1164,20 +1305,6 @@ export function CompanyPayrollReportsTab({
         </>
       ) : (
         <>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busyAction !== null || overviewQuery.isLoading || scopedCompanies.length === 0}
-            onClick={() => void handleDownloadInssApprovalPdf()}
-          >
-            {busyAction === 'inss-approval' ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
-            )}
-            {t('companyReports.downloadInssApprovalPdf', { defaultValue: 'Relatório Aprovação INSS' })}
-          </Button>
           <Button
             type="button"
             size="sm"
@@ -1204,7 +1331,64 @@ export function CompanyPayrollReportsTab({
     </div>
   )
 
-  const contextKpisSection = overview ? (
+  const allInssSelected =
+    filteredInssApprovalRows.length > 0 && filteredInssApprovalRows.every((r) => selectedIdSet.has(r.tenant_id))
+  const someInssSelected = filteredInssApprovalRows.some((r) => selectedIdSet.has(r.tenant_id))
+  const toggleSelectAllInssVisible = () => {
+    const visibleIds = filteredInssApprovalRows.map((r) => r.tenant_id)
+    if (allInssSelected) {
+      const visibleSet = new Set(visibleIds)
+      setSelectedTenantIds((prev) => prev.filter((id) => !visibleSet.has(id)))
+    } else {
+      setSelectedTenantIds((prev) => Array.from(new Set([...prev, ...visibleIds])))
+    }
+  }
+
+  const inssTotals = inssApprovalQuery.data?.totals
+
+  const contextKpisSection = isInssApprovalMode && inssTotals ? (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <Card>
+        <CardContent className="pt-5">
+          <p className="text-xs text-muted-foreground">Total Empresas / Não Precisa</p>
+          <p className="mt-1 text-xl font-bold tabular-nums">
+            {inssTotals.companies_count}
+            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+              ({inssTotals.not_needed_count ?? 0} não precisa)
+            </span>
+          </p>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="pt-5">
+          <p className="text-xs text-muted-foreground">Alinhadas / Divergentes / Pendentes</p>
+          <p className="mt-1 text-xl font-bold tabular-nums">
+            <span className="text-emerald-600">{inssTotals.aligned_count}</span>
+            {' / '}
+            <span className="text-rose-600">{inssTotals.divergent_count}</span>
+            {' / '}
+            <span className="text-amber-600">{inssTotals.not_compared_count}</span>
+          </p>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="pt-5">
+          <p className="text-xs text-muted-foreground">Func. Pagam / Não Pagam INSS</p>
+          <p className="mt-1 text-xl font-bold tabular-nums">
+            {inssTotals.paying_employees} / {inssTotals.non_paying_employees}
+          </p>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="pt-5">
+          <p className="text-xs text-muted-foreground">Total Sistema (11%) vs Arquivo</p>
+          <p className="mt-1 text-sm font-bold tabular-nums">
+            {numFmt.format(inssTotals.system_inss_11)} / {numFmt.format(inssTotals.file_inss_11)} AOA
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  ) : overview ? (
     isMonthlyMode ? (
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
@@ -1320,6 +1504,21 @@ export function CompanyPayrollReportsTab({
               >
                 <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
                 {t('companyReports.monthlyFormModeBtn', { defaultValue: 'Formulário Mensal' })}
+              </Button>
+              <Button
+                type="button"
+                variant={viewMode === 'inss_approval' ? 'default' : 'outline'}
+                size="sm"
+                disabled={busyAction !== null}
+                onClick={() => {
+                  if (periodicity !== 'monthly') {
+                    setPeriodicity('monthly')
+                  }
+                  setViewMode('inss_approval')
+                }}
+              >
+                <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                {t('companyReports.inssApprovalModeBtn', { defaultValue: 'Relatório Aprovação INSS' })}
               </Button>
             </div>
           </CardContent>
@@ -1559,7 +1758,124 @@ export function CompanyPayrollReportsTab({
                 </span>
               </div>
             )}
-            {overviewQuery.isLoading ? (
+            {isInssApprovalMode ? (
+              inssApprovalQuery.isLoading ? (
+                <div className="flex justify-center py-10">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="border-b bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground">
+                      <tr>
+                        <th className="w-10 px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 cursor-pointer accent-primary"
+                            aria-label="Selecionar todas as empresas visíveis"
+                            ref={(el) => {
+                              if (el) el.indeterminate = someInssSelected && !allInssSelected
+                            }}
+                            checked={allInssSelected}
+                            onChange={toggleSelectAllInssVisible}
+                          />
+                        </th>
+                        <th className="px-3 py-2.5 font-medium">Empresa</th>
+                        <th className="px-3 py-2.5 font-medium">Estado Comparação ({localizedMonthName(effectiveMonth, i18n.language)}/{effectiveYear})</th>
+                        <th className="px-3 py-2.5 text-center font-medium">Pagam INSS</th>
+                        <th className="px-3 py-2.5 text-center font-medium">Não Pagam</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Sistema 3%</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Sistema 8%</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Sistema Total (11%)</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Arquivo Comparação</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Diferença</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {paginatedInssApprovalRows.map((row) => {
+                        const isSelected = selectedIdSet.has(row.tenant_id)
+                        return (
+                        <tr key={row.tenant_id} className={isSelected ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/30'}>
+                          <td className="w-10 px-3 py-2.5">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 cursor-pointer accent-primary"
+                              checked={isSelected}
+                              aria-label={`Selecionar ${row.name}`}
+                              onChange={() => toggleCompany(row.tenant_id)}
+                            />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <Link
+                              to={`/admin/tenants/${row.tenant_id}`}
+                              className="font-medium text-foreground hover:text-primary hover:underline"
+                            >
+                              {row.name}
+                            </Link>
+                            <p className="font-mono text-[10px] text-muted-foreground">
+                              {row.tax_id ? `NIF: ${row.tax_id}` : ''}
+                              {row.tax_id && row.inss_number ? ' · ' : ''}
+                              {row.inss_number ? `NISS: ${row.inss_number}` : ''}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {row.comparison_state === 'not_needed' ? (
+                              <Badge variant="secondary" className="text-[10px]">
+                                Não precisa
+                              </Badge>
+                            ) : row.comparison_state === 'aligned' ? (
+                              <Badge className="bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/15 text-[10px]">
+                                Alinhado / Aprovado
+                              </Badge>
+                            ) : row.comparison_state === 'divergent' ? (
+                              <Badge className="bg-rose-500/15 text-rose-700 hover:bg-rose-500/15 text-[10px]">
+                                Divergências ({row.total_issues})
+                              </Badge>
+                            ) : (
+                              <Badge className="bg-amber-500/15 text-amber-700 hover:bg-amber-500/15 text-[10px]">
+                                Não comparado
+                              </Badge>
+                            )}
+                            {row.has_comparison && (
+                              <p className="mt-0.5 text-[10px] text-muted-foreground">
+                                {row.pdf_filename ?? 'Ficheiro INSS'} ({row.compared_at})
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-center font-semibold tabular-nums">{row.paying_employees}</td>
+                          <td className="px-3 py-2.5 text-center tabular-nums text-muted-foreground">{row.non_paying_employees}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{numFmt.format(row.system_inss_3)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{numFmt.format(row.system_inss_8)}</td>
+                          <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{numFmt.format(row.system_inss_11)}</td>
+                          <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
+                            {row.file_inss_11 !== null ? numFmt.format(row.file_inss_11) : '—'}
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            {row.difference_11 !== null ? (
+                              Math.abs(row.difference_11) < 0.01 ? (
+                                <span className="text-emerald-600">0,00</span>
+                              ) : (
+                                <span className="font-semibold text-rose-600">{numFmt.format(row.difference_11)}</span>
+                              )
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                        )
+                      })}
+                      {filteredInssApprovalRows.length === 0 && (
+                        <tr>
+                          <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
+                            Nenhuma empresa encontrada com os filtros atuais.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            ) : overviewQuery.isLoading ? (
               <div className="flex justify-center py-10">
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
@@ -1610,7 +1926,7 @@ export function CompanyPayrollReportsTab({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {visibleCompanies.map((c: CompanyPayrollOverviewItem, idx: number) => {
+                    {paginatedVisibleCompanies.map((c: CompanyPayrollOverviewItem, idx: number) => {
                       const isSelected = selectedIdSet.has(c.tenant_id)
                       const companyStatus = getCompanyStatus(c)
                       const monthlyEntry = getMonthlyEntry(c)
@@ -1659,7 +1975,7 @@ export function CompanyPayrollReportsTab({
                           {isMonthlyMode && monthlyEntry ? (
                             <>
                               <td className="px-3 py-2.5 text-center align-top font-mono text-xs tabular-nums text-muted-foreground">
-                                {idx + 1}
+                                {(safePage - 1) * perPage + idx + 1}
                               </td>
                               <td className="px-3 py-2.5 text-center align-top font-mono text-xs whitespace-nowrap text-muted-foreground">
                                 {currentDateLabel}
@@ -1931,8 +2247,55 @@ export function CompanyPayrollReportsTab({
                 </table>
               </div>
             )}
+            {activeTotalRows > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+                <div>
+                  {t('common.paginationSummary', {
+                    current: safePage,
+                    pages: lastPage,
+                    total: activeTotalRows,
+                    defaultValue: `Página ${safePage} de ${lastPage} · ${activeTotalRows} no total`,
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label={t('superAdminPage.perPageLabel', { defaultValue: 'Empresas por página' })}
+                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                    value={perPage}
+                    onChange={(e) => {
+                      setPerPage(Number(e.target.value))
+                      setPage(1)
+                    }}
+                  >
+                    {[20, 50, 100, 200].map((count) => (
+                      <option key={count} value={count}>
+                        {t('superAdminPage.perPage', { count, defaultValue: `${count} / página` })}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    {t('common.previous', { defaultValue: 'Anterior' })}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage >= lastPage}
+                    onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+                  >
+                    {t('common.next', { defaultValue: 'Próxima' })}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
-          {!isMonthlyMode && overview && visibleCompanies.length > 0 && (
+          {!isMonthlyMode && !isInssApprovalMode && overview && visibleCompanies.length > 0 && (
             <Card>
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
