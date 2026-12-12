@@ -62,7 +62,7 @@ class PayrollPeriodPolicy
 
     public function delete(User $user, PayrollPeriod $period): bool
     {
-        if (in_array($period->status, ['approved', 'closed', 'paid'], true)) {
+        if ($period->status === 'closed') {
             return false;
         }
 

@@ -646,7 +646,7 @@ export function PayrollPeriodsPage() {
                               <Copy className="h-4 w-4" />
                             </Button>
                           )}
-                          {!['approved', 'closed', 'paid'].includes(p.status) &&
+                          {p.status !== 'closed' &&
                             (hasPermission(user, 'delete_payroll') ||
                               hasPermission(user, 'process_payroll') ||
                               hasPermission(user, 'create_payroll')) && (
@@ -659,7 +659,7 @@ export function PayrollPeriodsPage() {
                                 onClick={() => {
                                   if (
                                     window.confirm(
-                                      `Confirma a eliminação da folha salarial "${p.name}"? Esta ação apenas é permitida antes da aprovação e remove os registos calculados deste período.`,
+                                      `Confirma a eliminação da folha salarial "${p.name}"? Esta ação apenas é permitida enquanto a folha não estiver fechada e remove os registos calculados deste período.`,
                                     )
                                   ) {
                                     deleteMutation.mutate(p.id)

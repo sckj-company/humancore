@@ -505,7 +505,7 @@ class PayrollAndEmployeeEnhancementsTest extends TestCase
             'record_ids' => [$rec2Id],
         ])->assertOk()->assertJsonPath('data.employee_count', 2);
 
-        // 5. Aprovar a folha -> bloqueia eliminação da folha, edição de registos e remoção de registos
+        // 5. Aprovar a folha -> bloqueia edição de registos e remoção de registos, mas permite eliminar a folha enquanto não estiver fechada
         $this->postJson("/api/v1/payroll/periods/{$period->id}/approve")->assertOk();
         $this->assertSame('approved', $period->fresh()->status);
 
@@ -517,7 +517,33 @@ class PayrollAndEmployeeEnhancementsTest extends TestCase
             'record_ids' => [$rec1->id],
         ])->assertStatus(422);
 
-        $this->deleteJson("/api/v1/payroll/periods/{$period->id}")->assertStatus(422);
+        $this->deleteJson("/api/v1/payroll/periods/{$period->id}")->assertOk();
+        $this->assertDatabaseMissing('payroll_periods', ['id' => $period->id]);
+
+        // 6. Folha fechada não pode ser eliminada (422); folha paga pode ser eliminada (200 OK)
+        $closedPeriod = PayrollPeriod::query()->create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Dezembro 2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'payment_date' => '2026-12-31',
+            'status' => 'closed',
+        ]);
+        $this->deleteJson("/api/v1/payroll/periods/{$closedPeriod->id}")->assertStatus(422);
+        $this->assertDatabaseHas('payroll_periods', ['id' => $closedPeriod->id]);
+
+        $paidPeriod = PayrollPeriod::query()->create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Janeiro 2027',
+            'period_type' => 'monthly',
+            'period_start' => '2027-01-01',
+            'period_end' => '2027-01-31',
+            'payment_date' => '2027-01-31',
+            'status' => 'paid',
+        ]);
+        $this->deleteJson("/api/v1/payroll/periods/{$paidPeriod->id}")->assertOk();
+        $this->assertDatabaseMissing('payroll_periods', ['id' => $paidPeriod->id]);
     }
 
     public function test_employee_timeline_captures_all_changes_and_events_involving_employee(): void

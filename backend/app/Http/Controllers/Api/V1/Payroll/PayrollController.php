@@ -322,8 +322,8 @@ class PayrollController extends BaseController
 
     public function destroy(PayrollPeriod $period): JsonResponse
     {
-        if (in_array($period->status, ['approved', 'closed', 'paid'], true)) {
-            return $this->error('Não é possível eliminar uma folha salarial já aprovada, fechada ou paga.', 422);
+        if ($period->status === 'closed') {
+            return $this->error('Não é possível eliminar uma folha salarial já fechada.', 422);
         }
 
         $this->authorize('delete', $period);
