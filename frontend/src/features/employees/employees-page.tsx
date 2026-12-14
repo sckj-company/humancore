@@ -491,7 +491,7 @@ export function EmployeesPage() {
                       <th className="px-6 py-3 font-medium text-right">{t('employeesPage.salary')}</th>
                     )}
                     <th className="px-4 py-3 font-medium text-center">{t('employeesPage.homologationCol', { defaultValue: 'Homologação' })}</th>
-                    <th className="px-4 py-3 font-medium text-center">{t('employeesPage.contractValidityCol', { defaultValue: 'Validade' })}</th>
+                    <th className="px-4 py-3 font-medium text-center">{t('employeesPage.contractCol', { defaultValue: 'Contrato' })}</th>
                     <th className="px-4 py-3 font-medium text-center">{t('employeesPage.rentCol', { defaultValue: 'RENT' })}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.actions')}</th>
                   </tr>
@@ -617,7 +617,7 @@ export function EmployeesPage() {
                           if (!endDate) {
                             return (
                               <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-normal" variant="secondary">
-                                {t('employeesPage.noFixedTerm', { defaultValue: 'Sem termo' })}
+                                {t('employeesPage.indefiniteContract', { defaultValue: 'Indeterminado' })}
                               </Badge>
                             )
                           }
