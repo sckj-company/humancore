@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, Clock, ExternalLink, FileText, Filter, Fingerprint, Loader2, LogIn, LogOut, Pencil, Upload } from 'lucide-react'
@@ -15,6 +16,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
+import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { Checkbox } from '@/components/ui/checkbox'
 import type { Paginated } from '@/types'
 
 const statusStyle: Record<string, string> = {
@@ -379,13 +383,23 @@ function EmployeeAttendanceView() {
 
 function AdminAttendanceView() {
   const { t, i18n } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [status, setStatus] = useState('all')
+  const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
+  const [search, setSearch] = useState('')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editing, setEditing] = useState<AttendanceDTO | null>(null)
   const [editForm, setEditForm] = useState({ clock_in: '', clock_out: '', status: 'present', notes: '', shift_id: '', deduct_from_salary: false })
   const queryClient = useQueryClient()
 
+  useEffect(() => {
+    setEmployeeFilter(searchParams.get('employee_id') ?? '')
+  }, [searchParams])
+
   const params: Record<string, string | number> = { per_page: 30 }
   if (status !== 'all') params.status = status
+  if (employeeFilter) params.employee_id = Number(employeeFilter)
+  if (search) params.search = search
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['attendance', params],
@@ -424,27 +438,70 @@ function AdminAttendanceView() {
     onError: (e) => toast.error(getApiErrorMessage(e, t('attendance.editError'))),
   })
 
+  const rows = data?.data ?? []
+  const allIds = rows.map((r) => r.id)
+  const allSelected = allIds.length > 0 && allIds.every((id) => selectedIds.includes(id))
+  const toggleAll = () => {
+    setSelectedIds((prev) => (allSelected ? prev.filter((id) => !allIds.includes(id)) : [...new Set([...prev, ...allIds])]))
+  }
+  const toggleOne = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
   return (
     <div className="space-y-6">
       <Card>
         <CardContent className="pt-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="w-full sm:w-48">
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger>
-                  <Filter className="mr-2 h-4 w-4" />
-                  <SelectValue placeholder={t('common.status')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t('common.all')}</SelectItem>
-                  <SelectItem value="present">Presente</SelectItem>
-                  <SelectItem value="late">Atrasado</SelectItem>
-                  <SelectItem value="absent">Falta</SelectItem>
-                  <SelectItem value="half_day">Meio-dia</SelectItem>
-                  <SelectItem value="justified">Justificado</SelectItem>
-                </SelectContent>
-              </Select>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-56">
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Pesquisar funcionário..."
+                />
+              </div>
+              <div className="w-60">
+                <EmployeeCombobox
+                  allowAll
+                  value={employeeFilter}
+                  onChange={(v) => {
+                    setEmployeeFilter(v)
+                    const next = new URLSearchParams(searchParams)
+                    if (v) next.set('employee_id', v)
+                    else next.delete('employee_id')
+                    setSearchParams(next, { replace: true })
+                  }}
+                />
+              </div>
+              <div className="w-48">
+                <Select value={status} onValueChange={setStatus}>
+                  <SelectTrigger>
+                    <Filter className="mr-2 h-4 w-4" />
+                    <SelectValue placeholder={t('common.status')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t('common.all')}</SelectItem>
+                    <SelectItem value="present">Presente</SelectItem>
+                    <SelectItem value="late">Atrasado</SelectItem>
+                    <SelectItem value="absent">Falta</SelectItem>
+                    <SelectItem value="half_day">Meio-dia</SelectItem>
+                    <SelectItem value="justified">Justificado</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
+            <ReportExportBar
+              endpoint="attendance/list-report.pdf"
+              filenamePrefix="relatorio-presencas"
+              selectedIds={selectedIds}
+              onClearSelection={() => setSelectedIds([])}
+              filters={{
+                status: status !== 'all' ? status : undefined,
+                employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+                search: search || undefined,
+              }}
+            />
           </div>
         </CardContent>
       </Card>
@@ -463,6 +520,9 @@ function AdminAttendanceView() {
               <table className="w-full">
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
+                    <th className="w-10 px-4 py-3">
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                    </th>
                     <th className="px-6 py-3 font-medium">Funcionário</th>
                     <th className="px-6 py-3 font-medium">{t('common.date')}</th>
                     <th className="px-6 py-3 font-medium">{t('attendance.shift')}</th>
@@ -481,6 +541,13 @@ function AdminAttendanceView() {
                 <tbody className="divide-y divide-border text-sm">
                   {data.data.map((r) => (
                     <tr key={r.id} className="transition-colors hover:bg-muted/30">
+                      <td className="px-4 py-3">
+                        <Checkbox
+                          checked={selectedIds.includes(r.id)}
+                          onCheckedChange={() => toggleOne(r.id)}
+                          aria-label={`Selecionar ${r.id}`}
+                        />
+                      </td>
                       <td className="px-6 py-3">
                         <div>
                           <p className="font-medium">{r.employee?.full_name ?? `#${r.employee_id}`}</p>

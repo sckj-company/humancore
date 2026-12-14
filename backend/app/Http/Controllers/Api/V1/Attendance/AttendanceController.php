@@ -12,6 +12,7 @@ use App\Models\Setting;
 use App\Services\Attendance\OvertimePayCalculator;
 use App\Services\Attendance\WorkedHoursCalculator;
 use App\Services\CloudinaryService;
+use App\Services\Report\ModuleReportPdfService;
 use App\Support\PdfDocument;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -190,7 +191,9 @@ class AttendanceController extends BaseController
             ->with(['employee', 'shift'])
             ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
-            ->when($request->string('date')->toString(), fn ($q, $d) => $q->where('date', $d))
+            ->when($request->string('date')->toString(), fn ($q, $d) => $q->whereDate('date', $d))
+            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('date', '>=', $request->string('date_from')->toString()))
+            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('date', '<=', $request->string('date_to')->toString()))
             ->when($request->string('status')->toString(), fn ($q, $s) => $q->where('status', $s))
             ->when($request->string('search')->toString(), function ($q, $s) {
                 $q->whereHas('employee', function ($e) use ($s) {
@@ -531,5 +534,98 @@ class AttendanceController extends BaseController
         $schedule = $schedules->first();
 
         return $schedule;
+    }
+
+    public function listReportPdf(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
+    {
+        $this->authorize('viewAny', AttendanceRecord::class);
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+        $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
+
+        $records = AttendanceRecord::query()
+            ->with(['employee:id,first_name,last_name,employee_code,department_id', 'shift:id,name'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('date'), fn ($q) => $q->whereDate('date', (string) $request->input('date')))
+            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('date', '>=', (string) $request->input('date_from')))
+            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('date', '<=', (string) $request->input('date_to')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', (string) $request->input('status')))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $s = (string) $request->input('search');
+                $q->whereHas('employee', function ($e) use ($s) {
+                    $e->where(function ($inner) use ($s) {
+                        $inner->where('first_name', 'like', "%{$s}%")
+                            ->orWhere('last_name', 'like', "%{$s}%")
+                            ->orWhere('employee_code', 'like', "%{$s}%");
+                    });
+                });
+            })
+            ->orderByDesc('date')
+            ->get();
+
+        $statusLabels = [
+            'present' => 'Presente',
+            'late' => 'Atraso',
+            'absent' => 'Falta Injustificada',
+            'half_day' => 'Meio Dia',
+            'holiday' => 'Feriado',
+            'justified' => 'Justificada',
+            'sick' => 'Doença',
+            'vacation' => 'Férias',
+        ];
+
+        $title = match ($request->input('status')) {
+            'late' => 'Relatório de Atrasos',
+            'absent' => 'Relatório de Faltas Injustificadas',
+            default => 'Relatório de Registos de Presença',
+        };
+
+        $rows = $records->map(function (AttendanceRecord $r) use ($statusLabels) {
+            $worked = $r->total_worked ? sprintf('%dh %02dm', intdiv((int) $r->total_worked, 60), (int) $r->total_worked % 60) : '—';
+
+            return [
+                $r->employee?->employee_code ?? '—',
+                $r->employee?->full_name ?? "#{$r->employee_id}",
+                $r->date?->format('d/m/Y') ?? '—',
+                $r->shift?->name ?? '—',
+                $r->clock_in ? Carbon::parse($r->clock_in)->format('H:i') : '—',
+                $r->clock_out ? Carbon::parse($r->clock_out)->format('H:i') : '—',
+                $worked,
+                $r->late_minutes > 0 ? "{$r->late_minutes} min" : '—',
+                $statusLabels[$r->status] ?? $r->status,
+            ];
+        })->values()->all();
+
+        $totalLate = (int) $records->sum('late_minutes');
+
+        return $pdfService->download(
+            request: $request,
+            title: $title,
+            subtitle: 'Listagem de assiduidade, atrasos e faltas',
+            filename: 'relatorio-presencas-lista-'.now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Funcionário'],
+                ['label' => 'Data'],
+                ['label' => 'Turno'],
+                ['label' => 'Entrada'],
+                ['label' => 'Saída'],
+                ['label' => 'Trabalhado', 'align' => 'right'],
+                ['label' => 'Atraso', 'align' => 'right'],
+                ['label' => 'Estado'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            filtersSummary: [
+                'Estado' => $request->input('status') ? ($statusLabels[$request->input('status')] ?? $request->input('status')) : 'Todos',
+                'De' => (string) ($request->input('date_from') ?? ''),
+                'Até' => (string) ($request->input('date_to') ?? ''),
+            ],
+            totals: [
+                ['label' => 'Registos', 'value' => (string) count($rows)],
+                ['label' => 'Atraso Acumulado', 'value' => "{$totalLate} min"],
+            ],
+        );
     }
 }

@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import * as Collapsible from '@radix-ui/react-collapsible'
 import { cn } from '@/lib/utils'
 import {
   LayoutDashboard,
@@ -14,6 +16,7 @@ import {
   Settings,
   ChevronsLeft,
   ChevronsRight,
+  ChevronDown,
   Briefcase,
   Clock,
   Activity,
@@ -31,6 +34,21 @@ import {
   Layers,
   UserCog,
   MessageSquare,
+  Package,
+  FileSignature,
+  AlertTriangle,
+  Coffee,
+  Palmtree,
+  UserX,
+  Award,
+  Sparkles,
+  Scale,
+  ShieldCheck,
+  MapPin,
+  CalendarDays,
+  ListChecks,
+  Landmark,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { useUiStore } from '@/stores/ui-store'
 import {
@@ -57,7 +75,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 
 interface NavItem {
   titleKey: string
-  defaultTitle?: string
+  defaultTitle: string
   href: string
   icon: typeof LayoutDashboard
   roles?: string[]
@@ -67,122 +85,203 @@ interface NavItem {
   exact?: boolean
 }
 
-interface NavSection {
-  titleKey?: string
+interface NavGroup {
+  id: string
+  titleKey: string
+  defaultTitle: string
+  icon: typeof LayoutDashboard
   items: NavItem[]
 }
 
-const platformDashboardSection: NavSection = {
-  items: [
-    { titleKey: 'nav.dashboard', href: '/dashboard', icon: LayoutDashboard, permission: 'view_any_tenant' },
-    { titleKey: 'nav.chat', defaultTitle: 'Chat', href: '/chat', icon: MessageSquare },
-  ],
-}
+const directTopItems: NavItem[] = [
+  { titleKey: 'nav.dashboard', defaultTitle: 'Painel', href: '/dashboard', icon: LayoutDashboard, permission: 'view_any_employee' },
+  { titleKey: 'nav.chat', defaultTitle: 'Chat', href: '/chat', icon: MessageSquare },
+]
 
-const platformSection: NavSection = {
-  titleKey: 'nav.section_platform',
-  items: [
-    { titleKey: 'nav.tenants', href: '/admin/tenants', icon: Globe2, permission: 'view_any_tenant' },
-  ],
-}
+const platformDirectTopItems: NavItem[] = [
+  { titleKey: 'nav.dashboard', defaultTitle: 'Painel', href: '/dashboard', icon: LayoutDashboard, permission: 'view_any_tenant' },
+  { titleKey: 'nav.chat', defaultTitle: 'Chat', href: '/chat', icon: MessageSquare },
+]
 
-const platformGlobalSection: NavSection = {
-  titleKey: 'nav.section_platform',
-  items: [
-    { titleKey: 'nav.tenants', href: '/admin/tenants', icon: Globe2, permission: 'view_any_tenant' },
-    { titleKey: 'nav.audits', href: '/audits', icon: Activity, permission: 'view_any_audit' },
-  ],
-}
-
-const sections: NavSection[] = [
+const tenantGroups: NavGroup[] = [
   {
-    items: [
-      { titleKey: 'nav.dashboard', href: '/dashboard', icon: LayoutDashboard, permission: 'view_any_employee' },
-      { titleKey: 'nav.chat', defaultTitle: 'Chat', href: '/chat', icon: MessageSquare },
-    ],
-  },
-  {
-    titleKey: 'nav.section_people',
+    id: 'people',
+    titleKey: 'nav.group_people',
+    defaultTitle: 'Pessoas',
+    icon: Users,
     items: [
       { titleKey: 'nav.portfolio', defaultTitle: 'Empresas Geridas', href: '/portfolio', icon: Layers, roles: ['admin'], requiresAgency: true },
-      { titleKey: 'nav.employees', href: '/employees', icon: Users, permission: 'view_any_employee', planFeature: 'employees' },
-      { titleKey: 'nav.educations', href: '/educations', icon: FileWarning, permission: 'view_any_employee', planFeature: 'employee_educations' },
-      { titleKey: 'nav.organization', href: '/organization', icon: Building2, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_department', planFeature: 'departments_positions' },
-      { titleKey: 'nav.recruitment', href: '/recruitment', icon: UserPlus, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_recruitment', planFeature: 'recruitment' },
+      { titleKey: 'nav.employees', defaultTitle: 'Funcionários', href: '/employees', icon: Users, permission: 'view_any_employee', planFeature: 'employees' },
+      { titleKey: 'nav.contracts', defaultTitle: 'Contratos', href: '/contracts', icon: FileSignature, permission: 'view_any_employee', planFeature: 'employees' },
+      { titleKey: 'nav.assets', defaultTitle: 'Activos & Bens', href: '/assets', icon: Package, permission: 'view_any_employee', planFeature: 'employees' },
+      { titleKey: 'nav.documents', defaultTitle: 'Documentos', href: '/documents', icon: FileText, permission: 'view_any_document', planFeature: 'documents_storage' },
+      { titleKey: 'nav.educations', defaultTitle: 'Educação & Advertências', href: '/educations', icon: FileWarning, permission: 'view_any_employee', planFeature: 'employee_educations' },
+      { titleKey: 'nav.recruitment', defaultTitle: 'Recrutamento', href: '/recruitment', icon: UserPlus, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_recruitment', planFeature: 'recruitment' },
     ],
   },
   {
-    titleKey: 'nav.section_time',
+    id: 'presence',
+    titleKey: 'nav.group_presence',
+    defaultTitle: 'Presença',
+    icon: CalendarCheck,
     items: [
-      { titleKey: 'nav.attendance', href: '/attendance', icon: CalendarCheck, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'attendance_manual' },
-      { titleKey: 'nav.schedules', href: '/schedules', icon: Clock, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'schedules_shifts' },
+      { titleKey: 'nav.attendance', defaultTitle: 'Ponto & Presenças', href: '/attendance', icon: CalendarCheck, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'attendance_manual', exact: true },
+      { titleKey: 'nav.attendance_lates', defaultTitle: 'Atrasos', href: '/attendance/lates', icon: AlertTriangle, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'attendance_manual' },
+      { titleKey: 'nav.attendance_days_off', defaultTitle: 'Folgas', href: '/attendance/days-off', icon: Coffee, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_leave', planFeature: 'leave_management' },
+      { titleKey: 'nav.attendance_vacations', defaultTitle: 'Férias', href: '/attendance/vacations', icon: Palmtree, permission: 'view_any_leave', planFeature: 'leave_management' },
+      { titleKey: 'nav.attendance_unjustified', defaultTitle: 'Faltas Injustificadas', href: '/attendance/unjustified-absences', icon: UserX, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'attendance_manual' },
+      { titleKey: 'nav.schedules', defaultTitle: 'Turnos & Horários', href: '/schedules', icon: Clock, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'schedules_shifts' },
+      { titleKey: 'nav.employee_schedules', defaultTitle: 'Escalas dos Funcionários', href: '/employee-schedules', icon: CalendarDays, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'schedules_shifts' },
     ],
   },
   {
-    titleKey: 'nav.section_management',
+    id: 'deductions',
+    titleKey: 'nav.group_deductions',
+    defaultTitle: 'Descontos',
+    icon: Receipt,
     items: [
-      { titleKey: 'nav.payroll', href: '/payroll', icon: Wallet, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll' },
-      { titleKey: 'nav.salaryComponents', href: '/settings/payroll-components', icon: CircleDollarSign, roles: ['admin', 'hr-manager'], permission: 'view_any_salary-component', planFeature: 'salary_regulations' },
-      { titleKey: 'nav.documents', href: '/documents', icon: FileText, permission: 'view_any_document', planFeature: 'documents_storage' },
-      { titleKey: 'nav.performance', href: '/performance', icon: TrendingUp, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
-      { titleKey: 'nav.training', href: '/training', icon: ClipboardCheck, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
-      { titleKey: 'nav.trainings', href: '/trainings', icon: GraduationCap, roles: ['admin', 'hr-manager'], permission: 'view_any_training', planFeature: 'trainings' },
-      { titleKey: 'nav.benefits', href: '/benefits', icon: Gift, roles: ['admin', 'hr-manager'], permission: 'view_any_benefit', planFeature: 'benefits' },
-      { titleKey: 'nav.deductions', href: '/deductions', icon: Receipt, roles: ['admin', 'hr-manager'], permission: 'view_any_deduction', planFeature: 'deductions_installments' },
+      { titleKey: 'nav.deductions_advances', defaultTitle: 'Vales', href: '/deductions/advances', icon: Wallet, roles: ['admin', 'hr-manager'], permission: 'view_any_deduction', planFeature: 'deductions_installments' },
+      { titleKey: 'nav.deductions_fines', defaultTitle: 'Multas', href: '/deductions/fines', icon: Scale, roles: ['admin', 'hr-manager'], permission: 'view_any_deduction', planFeature: 'deductions_installments' },
+      { titleKey: 'nav.deductions_debits', defaultTitle: 'Débitos', href: '/deductions/debits', icon: Receipt, roles: ['admin', 'hr-manager'], permission: 'view_any_deduction', planFeature: 'deductions_installments' },
+      { titleKey: 'nav.deductions_others', defaultTitle: 'Outros Descontos', href: '/deductions/others', icon: CircleDollarSign, roles: ['admin', 'hr-manager'], permission: 'view_any_deduction', planFeature: 'deductions_installments' },
     ],
   },
   {
-    titleKey: 'nav.section_analytics',
+    id: 'bonuses',
+    titleKey: 'nav.group_bonuses',
+    defaultTitle: 'Bónus',
+    icon: Award,
     items: [
-      { titleKey: 'nav.reports', href: '/reports', icon: BarChart3, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_report', planFeature: 'reports_basic' },
-      { titleKey: 'nav.audits', href: '/audits', icon: Activity, roles: ['admin', 'hr-manager'], permission: 'view_any_audit', planFeature: 'audits' },
-      { titleKey: 'nav.emailTemplates', href: '/email-templates', icon: Mail, roles: ['admin'], permission: 'view_any_email-template', planFeature: 'email_templates' },
+      { titleKey: 'nav.bonuses_performance', defaultTitle: 'Bónus de Desempenho', href: '/bonuses/performance', icon: Award, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll' },
+      { titleKey: 'nav.bonuses_caminha_juntos', defaultTitle: 'Bónus Caminha Juntos', href: '/bonuses/caminha-juntos', icon: Sparkles, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll' },
+      { titleKey: 'nav.bonuses_others', defaultTitle: 'Outros Bónus', href: '/bonuses/others', icon: Gift, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll' },
+      { titleKey: 'nav.benefits', defaultTitle: 'Benefícios', href: '/benefits', icon: Gift, roles: ['admin', 'hr-manager'], permission: 'view_any_benefit', planFeature: 'benefits' },
+    ],
+  },
+  {
+    id: 'payroll',
+    titleKey: 'nav.group_payroll',
+    defaultTitle: 'Folha Salarial',
+    icon: Wallet,
+    items: [
+      { titleKey: 'nav.payroll_periods', defaultTitle: 'Períodos Salariais', href: '/payroll', icon: Wallet, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll', exact: true },
+      { titleKey: 'nav.payroll_inss', defaultTitle: 'Comparação INSS', href: '/payroll/inss', icon: Landmark, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll' },
+      { titleKey: 'nav.salaryComponents', defaultTitle: 'Componentes Salariais', href: '/settings/payroll-components', icon: CircleDollarSign, roles: ['admin', 'hr-manager'], permission: 'view_any_salary-component', planFeature: 'salary_regulations' },
+      { titleKey: 'nav.tax_rules_inss', defaultTitle: 'Regras INSS', href: '/settings/payroll-tax-rules/inss', icon: ShieldCheck, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll_inss_irt_custom' },
+      { titleKey: 'nav.tax_rules_irt', defaultTitle: 'Tabelas IRT', href: '/settings/payroll-tax-rules/irt', icon: Scale, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll_inss_irt_custom' },
+    ],
+  },
+  {
+    id: 'organization',
+    titleKey: 'nav.group_organization',
+    defaultTitle: 'Organização',
+    icon: Building2,
+    items: [
+      { titleKey: 'organizationPage.departments.title', defaultTitle: 'Departamentos', href: '/organization/departments', icon: Building2, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_department', planFeature: 'departments_positions' },
+      { titleKey: 'organizationPage.positions.title', defaultTitle: 'Cargos', href: '/organization/positions', icon: Briefcase, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_department', planFeature: 'departments_positions' },
+      { titleKey: 'organizationPage.branches.title', defaultTitle: 'Filiais', href: '/organization/branches', icon: MapPin, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_department', planFeature: 'departments_positions' },
+      { titleKey: 'organizationPage.externalTeam.tabTitle', defaultTitle: 'Equipa Externa', href: '/organization/external-access', icon: ShieldCheck, roles: ['admin'], permission: 'update_user' },
+    ],
+  },
+  {
+    id: 'development',
+    titleKey: 'nav.group_development',
+    defaultTitle: 'Desenvolvimento',
+    icon: GraduationCap,
+    items: [
+      { titleKey: 'nav.performance', defaultTitle: 'Avaliações', href: '/performance', icon: TrendingUp, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
+      { titleKey: 'nav.onboarding_templates', defaultTitle: 'Modelos Onboarding', href: '/onboarding/templates', icon: ClipboardCheck, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
+      { titleKey: 'nav.onboarding_tasks', defaultTitle: 'Tarefas Onboarding', href: '/onboarding/tasks', icon: ListChecks, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
+      { titleKey: 'nav.trainings', defaultTitle: 'Formações', href: '/trainings', icon: GraduationCap, roles: ['admin', 'hr-manager'], permission: 'view_any_training', planFeature: 'trainings' },
+    ],
+  },
+  {
+    id: 'reports',
+    titleKey: 'nav.group_reports',
+    defaultTitle: 'Relatórios & Auditoria',
+    icon: BarChart3,
+    items: [
+      { titleKey: 'reports.tabs.headcount', defaultTitle: 'Efetivo', href: '/reports/headcount', icon: Users, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_report', planFeature: 'reports_basic' },
+      { titleKey: 'reports.tabs.turnover', defaultTitle: 'Rotatividade', href: '/reports/turnover', icon: TrendingUp, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_report', planFeature: 'reports_basic' },
+      { titleKey: 'reports.tabs.payroll', defaultTitle: 'Resumo Salarial', href: '/reports/payroll', icon: Wallet, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_report', planFeature: 'reports_basic' },
+      { titleKey: 'reports.tabs.attendance', defaultTitle: 'Resumo Presenças', href: '/reports/attendance', icon: CalendarCheck, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_report', planFeature: 'reports_basic' },
+      { titleKey: 'nav.audits', defaultTitle: 'Auditoria', href: '/audits', icon: Activity, roles: ['admin', 'hr-manager'], permission: 'view_any_audit', planFeature: 'audits' },
+    ],
+  },
+  {
+    id: 'settings',
+    titleKey: 'nav.group_settings',
+    defaultTitle: 'Configurações',
+    icon: Settings,
+    items: [
+      { titleKey: 'nav.settings_remuneration', defaultTitle: 'Remuneração & Subsídios', href: '/settings/remuneration', icon: SlidersHorizontal, roles: ['admin'], permission: 'view_any_setting' },
+      { titleKey: 'nav.settings_discounts', defaultTitle: 'Regras de Descontos', href: '/settings/discounts', icon: Receipt, roles: ['admin'], permission: 'view_any_setting' },
+      { titleKey: 'nav.settings_documents', defaultTitle: 'Modelos de Documentos', href: '/settings/documents', icon: FileText, roles: ['admin'], permission: 'view_any_setting' },
+      { titleKey: 'nav.emailTemplates', defaultTitle: 'Templates de Email', href: '/email-templates', icon: Mail, roles: ['admin'], permission: 'view_any_email-template', planFeature: 'email_templates' },
+      { titleKey: 'nav.team', defaultTitle: 'Equipa & Acessos', href: '/settings/team', icon: UserCog, roles: ['admin'], permission: 'view_any_user' },
+      { titleKey: 'nav.billing', defaultTitle: 'Plano & Faturação', href: '/settings/billing', icon: CreditCard, roles: ['admin'], permission: 'configure_setting' },
     ],
   },
 ]
 
-const footerItems: NavItem[] = [
-  { titleKey: 'nav.team', defaultTitle: 'Equipa & Acessos', href: '/settings/team', icon: UserCog, roles: ['admin'], permission: 'view_any_user' },
-  { titleKey: 'nav.billing', defaultTitle: 'Plano & Faturação', href: '/settings/billing', icon: CreditCard, roles: ['admin'], permission: 'configure_setting' },
-  { titleKey: 'nav.settings', href: '/settings', icon: Settings, roles: ['admin'], permission: 'view_any_setting', exact: true },
-]
+const platformGroup: NavGroup = {
+  id: 'platform',
+  titleKey: 'nav.section_platform',
+  defaultTitle: 'Plataforma',
+  icon: Globe2,
+  items: [
+    { titleKey: 'nav.tenants', defaultTitle: 'Empresas', href: '/admin/tenants', icon: Globe2, permission: 'view_any_tenant' },
+    { titleKey: 'nav.admin_plans', defaultTitle: 'Planos', href: '/admin/plans', icon: Layers, permission: 'view_any_tenant' },
+    { titleKey: 'nav.admin_relationships', defaultTitle: 'Relações', href: '/admin/relationships', icon: Building2, permission: 'view_any_tenant' },
+    { titleKey: 'nav.admin_billing', defaultTitle: 'Faturação', href: '/admin/billing', icon: CreditCard, permission: 'view_any_tenant' },
+    { titleKey: 'nav.admin_permissions', defaultTitle: 'Grupos de Permissões', href: '/admin/permission-groups', icon: ShieldCheck, permission: 'view_any_tenant' },
+    { titleKey: 'nav.admin_users', defaultTitle: 'Utilizadores Plataforma', href: '/admin/platform-users', icon: UserCog, permission: 'view_any_tenant' },
+    { titleKey: 'nav.audits', defaultTitle: 'Auditoria Global', href: '/audits', icon: Activity, permission: 'view_any_audit' },
+  ],
+}
 
 const allNavHrefs: string[] = [
-  ...platformDashboardSection.items,
-  ...platformSection.items,
-  ...platformGlobalSection.items,
-  ...sections.flatMap((section) => section.items),
-  ...footerItems,
-].map((item) => item.href)
+  ...directTopItems,
+  ...platformDirectTopItems,
+  ...tenantGroups.flatMap((g) => g.items),
+  ...platformGroup.items,
+].map((i) => i.href)
 
-function NavLink({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
-  const { t } = useTranslation()
-  const location = useLocation()
+function isHrefActive(pathname: string, item: NavItem): boolean {
   const hasMoreSpecificMatch = allNavHrefs.some(
     (otherHref) =>
       otherHref !== item.href &&
       otherHref.startsWith(item.href + '/') &&
-      (location.pathname === otherHref || location.pathname.startsWith(otherHref + '/')),
+      (pathname === otherHref || pathname.startsWith(otherHref + '/')),
   )
-  const active =
-    location.pathname === item.href ||
-    (!item.exact && !hasMoreSpecificMatch && location.pathname.startsWith(item.href + '/'))
+  return (
+    pathname === item.href ||
+    (!item.exact && !hasMoreSpecificMatch && pathname.startsWith(item.href + '/'))
+  )
+}
+
+function NavLink({ item, collapsed, nested = false }: { item: NavItem; collapsed: boolean; nested?: boolean }) {
+  const { t } = useTranslation()
+  const location = useLocation()
+  const active = isHrefActive(location.pathname, item)
   const Icon = item.icon
+  const label = t(item.titleKey, { defaultValue: item.defaultTitle })
 
   const link = (
     <Link
       to={item.href}
       className={cn(
-        'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors',
+        'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+        nested && !collapsed && 'pl-3 text-[12.5px]',
         active
           ? 'bg-sidebar-primary text-sidebar-primary-foreground'
           : 'text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-        collapsed && 'justify-center px-2',
+        collapsed && 'justify-center px-2 py-2',
       )}
       aria-current={active ? 'page' : undefined}
     >
-      <Icon className="h-4 w-4 shrink-0" />
-      {!collapsed && <span className="truncate">{item.defaultTitle ? t(item.titleKey, { defaultValue: item.defaultTitle }) : t(item.titleKey)}</span>}
+      <Icon className={cn('shrink-0', nested ? 'h-3.5 w-3.5' : 'h-4 w-4')} />
+      {!collapsed && <span className="truncate">{label}</span>}
     </Link>
   )
 
@@ -191,21 +290,27 @@ function NavLink({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
       <Tooltip delayDuration={200}>
         <TooltipTrigger asChild>{link}</TooltipTrigger>
         <TooltipContent side="right" className="font-medium">
-          {item.defaultTitle ? t(item.titleKey, { defaultValue: item.defaultTitle }) : t(item.titleKey)}
+          {label}
         </TooltipContent>
       </Tooltip>
     )
   }
+
   return link
 }
 
 export function Sidebar() {
   const { t } = useTranslation()
+  const location = useLocation()
   const sidebarOpen = useUiStore((s) => s.sidebarOpen)
   const toggleSidebar = useUiStore((s) => s.toggleSidebar)
+  const openMenuGroups = useUiStore((s) => s.openMenuGroups)
+  const toggleMenuGroup = useUiStore((s) => s.toggleMenuGroup)
+  const setMenuGroupOpen = useUiStore((s) => s.setMenuGroupOpen)
   const user = useAuthStore((s) => s.user)
   const clear = useAuthStore((s) => s.clear)
   const navigate = useNavigate()
+
   const isSuperAdmin = user?.roles?.includes('super-admin') ?? false
   const hasPlatformRole = isPlatformAdmin(user)
   const enforceAssignedPermissions = hasPlatformRole && !isSuperAdmin
@@ -234,6 +339,19 @@ export function Sidebar() {
     return Boolean(item.permission && hasPermission(user, item.permission))
   }
 
+  const activeDirectItems = hasPlatformRole ? platformDirectTopItems : directTopItems
+  const activeGroups: NavGroup[] = hasPlatformRole
+    ? (hasSelectedTenant ? [...tenantGroups, platformGroup] : [platformGroup])
+    : tenantGroups
+
+  useEffect(() => {
+    for (const group of activeGroups) {
+      if (group.items.some((item) => isHrefActive(location.pathname, item))) {
+        setMenuGroupOpen(group.id, true)
+      }
+    }
+  }, [location.pathname])
+
   const logout = async () => {
     try {
       await api.post('auth/logout')
@@ -243,18 +361,12 @@ export function Sidebar() {
     navigate('/login')
   }
 
-  const activeSections = hasPlatformRole
-    ? (hasSelectedTenant
-        ? [platformDashboardSection, ...sections.slice(1), platformSection]
-        : [platformDashboardSection, platformGlobalSection])
-    : sections
-
   return (
     <TooltipProvider delayDuration={200}>
       <aside
         className={cn(
           'relative flex h-screen flex-col border-r border-sidebar-border bg-sidebar-background text-sidebar-foreground transition-all duration-200',
-          sidebarOpen ? 'w-60' : 'w-16',
+          sidebarOpen ? 'w-64' : 'w-16',
         )}
       >
         {/* Marca */}
@@ -272,35 +384,114 @@ export function Sidebar() {
           )}
         </div>
 
-        {/* Navegação */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4 scrollbar-thin">
-          <nav className="space-y-4">
-            {activeSections.map((section, idx) => {
-              const visibleItems = section.items.filter(isItemVisible)
-              if (visibleItems.length === 0) return null
-
-              return (
-                <div key={idx} className="space-y-0.5">
-                  {section.titleKey && sidebarOpen && (
-                    <h3 className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/45">
-                      {t(section.titleKey)}
-                    </h3>
-                  )}
-                  {visibleItems.map((item) => (
-                    <NavLink key={item.href} item={item} collapsed={!sidebarOpen} />
-                  ))}
-                </div>
-              )
-            })}
-          </nav>
-
-          <div className="mt-4 border-t border-sidebar-border/60 pt-3 space-y-0.5">
-            {footerItems
-              .filter(isItemVisible)
-              .map((item) => (
+        {/* Navegação com Accordions */}
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2.5 py-3 scrollbar-thin">
+          <nav className="space-y-1.5">
+            {/* Itens diretos do topo */}
+            <div className="space-y-0.5 pb-2 border-b border-sidebar-border/60">
+              {activeDirectItems.filter(isItemVisible).map((item) => (
                 <NavLink key={item.href} item={item} collapsed={!sidebarOpen} />
               ))}
-          </div>
+            </div>
+
+            {/* Grupos em Accordion */}
+            <div className="space-y-1 pt-1">
+              {activeGroups.map((group) => {
+                const visibleItems = group.items.filter(isItemVisible)
+                if (visibleItems.length === 0) return null
+
+                const GroupIcon = group.icon
+                const groupLabel = t(group.titleKey, { defaultValue: group.defaultTitle })
+                const hasActiveChild = visibleItems.some((item) => isHrefActive(location.pathname, item))
+                const isOpen = Boolean(openMenuGroups[group.id])
+
+                if (!sidebarOpen) {
+                  return (
+                    <DropdownMenu key={group.id}>
+                      <Tooltip delayDuration={200}>
+                        <TooltipTrigger asChild>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={groupLabel}
+                              className={cn(
+                                'flex w-full items-center justify-center rounded-md px-2 py-2 transition-colors',
+                                hasActiveChild
+                                  ? 'bg-sidebar-primary/15 text-sidebar-primary'
+                                  : 'text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+                              )}
+                            >
+                              <GroupIcon className="h-4 w-4 shrink-0" />
+                            </button>
+                          </DropdownMenuTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="font-medium">
+                          {groupLabel}
+                        </TooltipContent>
+                      </Tooltip>
+                      <DropdownMenuContent side="right" align="start" className="w-56">
+                        <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">
+                          {groupLabel}
+                        </DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        {visibleItems.map((item) => {
+                          const ItemIcon = item.icon
+                          const active = isHrefActive(location.pathname, item)
+                          return (
+                            <DropdownMenuItem
+                              key={item.href}
+                              onClick={() => navigate(item.href)}
+                              className={cn(active && 'bg-accent font-medium')}
+                            >
+                              <ItemIcon className="mr-2 h-4 w-4" />
+                              <span>{t(item.titleKey, { defaultValue: item.defaultTitle })}</span>
+                            </DropdownMenuItem>
+                          )
+                        })}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )
+                }
+
+                return (
+                  <Collapsible.Root
+                    key={group.id}
+                    open={isOpen}
+                    onOpenChange={() => toggleMenuGroup(group.id)}
+                    className="rounded-md"
+                  >
+                    <Collapsible.Trigger asChild>
+                      <button
+                        type="button"
+                        className={cn(
+                          'flex w-full items-center justify-between rounded-md px-2.5 py-2 text-[13px] font-semibold transition-colors',
+                          hasActiveChild
+                            ? 'text-sidebar-foreground bg-sidebar-accent/70'
+                            : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <GroupIcon className={cn('h-4 w-4 shrink-0', hasActiveChild && 'text-primary')} />
+                          <span className="truncate">{groupLabel}</span>
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            'h-3.5 w-3.5 shrink-0 text-sidebar-foreground/50 transition-transform duration-200',
+                            isOpen && 'rotate-180',
+                          )}
+                        />
+                      </button>
+                    </Collapsible.Trigger>
+                    <Collapsible.Content className="mt-0.5 ml-3 border-l border-sidebar-border/70 pl-1.5 space-y-0.5">
+                      {visibleItems.map((item) => (
+                        <NavLink key={item.href} item={item} collapsed={false} nested />
+                      ))}
+                    </Collapsible.Content>
+                  </Collapsible.Root>
+                )
+              })}
+            </div>
+          </nav>
         </div>
 
         <div className="shrink-0 border-t border-sidebar-border p-3">

@@ -12,6 +12,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\LeaveRequestNotification;
 use App\Services\CloudinaryService;
+use App\Services\Report\ModuleReportPdfService;
 use App\Support\PdfDocument;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -78,11 +79,14 @@ class LeaveController extends BaseController
             ->get(['start_date', 'end_date', 'total_days']);
         $yearStart = Carbon::create($year, 1, 1)->startOfDay();
         $yearEnd = Carbon::create($year, 12, 31)->startOfDay();
-        $daysUsed = $vacationRequests->sum(function (LeaveRequest $leave) use ($yearStart, $yearEnd): int {
+        $daysUsed = $vacationRequests->sum(function (LeaveRequest $leave) use ($yearStart, $yearEnd): float {
+            if ($leave->is_hourly && (float) $leave->total_days > 0) {
+                return (float) $leave->total_days;
+            }
             $start = $leave->start_date->greaterThan($yearStart) ? $leave->start_date : $yearStart;
             $end = $leave->end_date->lessThan($yearEnd) ? $leave->end_date : $yearEnd;
 
-            return (int) $start->diffInDays($end) + 1;
+            return (float) ($start->diffInDays($end) + 1);
         });
 
         $pending = LeaveRequest::where('employee_id', $employee->id)
@@ -93,9 +97,9 @@ class LeaveController extends BaseController
 
         return $this->success([
             'annual_entitlement' => $annual,
-            'days_used' => (int) $daysUsed,
-            'days_remaining' => max(0, $annual - (int) $daysUsed),
-            'days_pending' => (int) $pending,
+            'days_used' => round((float) $daysUsed, 2),
+            'days_remaining' => max(0, round($annual - (float) $daysUsed, 2)),
+            'days_pending' => round((float) $pending, 2),
             'year' => $year,
         ]);
     }
@@ -110,6 +114,28 @@ class LeaveController extends BaseController
             ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->string('status')->toString(), fn ($q, $s) => $q->where('status', $s))
+            ->when($request->filled('occurrence_type'), function ($q) use ($request) {
+                $types = array_filter(array_map('trim', explode(',', (string) $request->input('occurrence_type'))));
+                if (count($types) === 1) {
+                    $q->where('occurrence_type', $types[0]);
+                } elseif (count($types) > 1) {
+                    $q->whereIn('occurrence_type', $types);
+                }
+            })
+            ->when($request->has('is_justified') && $request->input('is_justified') !== '', fn ($q) => $q->where('is_justified', $request->boolean('is_justified')))
+            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('end_date', '>=', $request->string('date_from')->toString()))
+            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('start_date', '<=', $request->string('date_to')->toString()))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = $request->string('search')->toString();
+                $q->where(function ($sq) use ($term) {
+                    $sq->where('reason', 'like', "%{$term}%")
+                        ->orWhereHas('employee', function ($eq) use ($term) {
+                            $eq->where('first_name', 'like', "%{$term}%")
+                                ->orWhere('last_name', 'like', "%{$term}%")
+                                ->orWhere('employee_code', 'like', "%{$term}%");
+                        });
+                });
+            })
             ->orderByDesc('created_at')
             ->paginate($request->integer('per_page', 20));
 
@@ -149,9 +175,7 @@ class LeaveController extends BaseController
             return $this->error('Funcionário aguarda aprovação e verificação dos documentos.', 422);
         }
 
-        $start = Carbon::parse($validated['start_date']);
-        $end = Carbon::parse($validated['end_date']);
-        $totalDays = $start->diffInDays($end) + 1;
+        $duration = $this->computeDuration($validated, $employee);
 
         $isApprover = auth()->user()?->can('approve_leave');
         $status = $request->input('status', $isApprover ? 'approved' : 'pending');
@@ -170,9 +194,7 @@ class LeaveController extends BaseController
             'notice_type' => $validated['notice_type'] ?? null,
             'is_justified' => $validated['is_justified'] ?? null,
             'deduct_from_salary' => $validated['deduct_from_salary'] ?? false,
-            'start_date' => $start->format('Y-m-d'),
-            'end_date' => $end->format('Y-m-d'),
-            'total_days' => $totalDays,
+            ...$duration,
             'reason' => $validated['reason'] ?? null,
             'status' => $status,
             'approved_by' => $status === 'approved' ? auth()->id() : null,
@@ -184,9 +206,9 @@ class LeaveController extends BaseController
         if ($status === 'pending') {
             $this->notifyApprovers(
                 $employee->first_name.' '.$employee->last_name,
-                $totalDays,
-                $start->format('d/m/Y'),
-                $end->format('d/m/Y'),
+                $duration['total_days'],
+                Carbon::parse($duration['start_date'])->format('d/m/Y'),
+                Carbon::parse($duration['end_date'])->format('d/m/Y'),
             );
         }
 
@@ -198,8 +220,7 @@ class LeaveController extends BaseController
         $this->authorize('update', $leave);
 
         $validated = $request->validated();
-        $start = Carbon::parse($validated['start_date']);
-        $end = Carbon::parse($validated['end_date']);
+        $duration = $this->computeDuration($validated, $leave->employee);
 
         $leave->update([
             'leave_type_id' => $validated['leave_type_id'],
@@ -207,9 +228,7 @@ class LeaveController extends BaseController
             'notice_type' => $validated['notice_type'] ?? $leave->notice_type,
             'is_justified' => $validated['is_justified'] ?? $leave->is_justified,
             'deduct_from_salary' => $validated['deduct_from_salary'] ?? $leave->deduct_from_salary,
-            'start_date' => $start->format('Y-m-d'),
-            'end_date' => $end->format('Y-m-d'),
-            'total_days' => (int) $start->diffInDays($end) + 1,
+            ...$duration,
             'reason' => array_key_exists('reason', $validated) ? $validated['reason'] : $leave->reason,
         ]);
 
@@ -380,8 +399,7 @@ class LeaveController extends BaseController
             ? LeaveType::query()->find($validated['leave_type_id'])
             : null;
 
-        $start = Carbon::parse($validated['start_date']);
-        $end = Carbon::parse($validated['end_date']);
+        $duration = $this->computeDuration($validated, $employee);
 
         $preview = new LeaveRequest([
             'tenant_id' => tenant_id() ?: $employee?->tenant_id,
@@ -391,9 +409,7 @@ class LeaveController extends BaseController
             'notice_type' => $validated['notice_type'] ?? 'anticipated',
             'is_justified' => (bool) ($validated['is_justified'] ?? false),
             'deduct_from_salary' => (bool) ($validated['deduct_from_salary'] ?? false),
-            'start_date' => $start->format('Y-m-d'),
-            'end_date' => $end->format('Y-m-d'),
-            'total_days' => (int) $start->diffInDays($end) + 1,
+            ...$duration,
             'reason' => $validated['reason'] ?? null,
             'status' => $validated['status'] ?? 'pending',
         ]);
@@ -492,7 +508,59 @@ class LeaveController extends BaseController
             ->value('value');
     }
 
-    protected function notifyApprovers(string $employeeName, int $days, string $start, string $end): void
+    protected function computeDuration(array $validated, ?Employee $employee): array
+    {
+        $start = Carbon::parse($validated['start_date']);
+        $isHourly = filter_var($validated['is_hourly'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        if ($isHourly) {
+            $startTime = $validated['start_time'] ?? null;
+            $endTime = $validated['end_time'] ?? null;
+            $totalHours = isset($validated['total_hours']) && $validated['total_hours'] !== ''
+                ? (float) $validated['total_hours']
+                : null;
+
+            if ($totalHours === null && $startTime && $endTime) {
+                $t1 = Carbon::createFromFormat('H:i', $startTime);
+                $t2 = Carbon::createFromFormat('H:i', $endTime);
+                $diffMinutes = max(1, $t1->diffInMinutes($t2, false));
+                $totalHours = round($diffMinutes / 60, 2);
+            }
+            $totalHours = $totalHours ?? 4.0;
+
+            $dailyWorkHours = (float) ($employee?->schedules()
+                ->where('is_active', true)
+                ->with('shift')
+                ->first()?->shift?->work_hours ?? 8.0);
+            $dailyWorkHours = max(1.0, $dailyWorkHours);
+
+            $totalDays = round(min(1.0, max(0.01, $totalHours / $dailyWorkHours)), 2);
+
+            return [
+                'start_date' => $start->format('Y-m-d'),
+                'end_date' => $start->format('Y-m-d'),
+                'is_hourly' => true,
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+                'total_hours' => $totalHours,
+                'total_days' => $totalDays,
+            ];
+        }
+
+        $end = Carbon::parse($validated['end_date']);
+
+        return [
+            'start_date' => $start->format('Y-m-d'),
+            'end_date' => $end->format('Y-m-d'),
+            'is_hourly' => false,
+            'start_time' => null,
+            'end_time' => null,
+            'total_hours' => null,
+            'total_days' => (float) ($start->diffInDays($end) + 1),
+        ];
+    }
+
+    protected function notifyApprovers(string $employeeName, int|float $days, string $start, string $end): void
     {
         $approvers = User::permission('approve_leave')
             ->where('tenant_id', tenant_id())
@@ -507,5 +575,102 @@ class LeaveController extends BaseController
                 actionUrl: '/leave',
             ));
         }
+    }
+
+    public function reportPdf(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
+    {
+        $this->authorize('viewAny', LeaveRequest::class);
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+        $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
+
+        $items = LeaveRequest::query()
+            ->with(['employee:id,first_name,last_name,employee_code,department_id', 'leaveType:id,name,code'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
+            ->when($request->filled('occurrence_type'), function ($q) use ($request) {
+                $types = array_filter(array_map('trim', explode(',', (string) $request->input('occurrence_type'))));
+                if (count($types) === 1) {
+                    $q->where('occurrence_type', $types[0]);
+                } elseif (count($types) > 1) {
+                    $q->whereIn('occurrence_type', $types);
+                }
+            })
+            ->when($request->has('is_justified') && $request->input('is_justified') !== '' && $request->input('is_justified') !== null, fn ($q) => $q->where('is_justified', $request->boolean('is_justified')))
+            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('end_date', '>=', (string) $request->input('date_from')))
+            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('start_date', '<=', (string) $request->input('date_to')))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = (string) $request->input('search');
+                $q->where(function ($sq) use ($term) {
+                    $sq->where('reason', 'like', "%{$term}%")
+                        ->orWhereHas('employee', function ($eq) use ($term) {
+                            $eq->where('first_name', 'like', "%{$term}%")
+                                ->orWhere('last_name', 'like', "%{$term}%")
+                                ->orWhere('employee_code', 'like', "%{$term}%");
+                        });
+                });
+            })
+            ->orderByDesc('start_date')
+            ->get();
+
+        $occLabel = match ($request->input('occurrence_type')) {
+            'day_off' => 'Folgas',
+            'vacation' => 'Férias',
+            'absence' => 'Faltas / Ausências',
+            default => 'Ausências / Férias / Folgas',
+        };
+
+        $rows = $items->map(function (LeaveRequest $l) {
+            $dur = $l->is_hourly
+                ? ($l->total_hours ? rtrim(rtrim(number_format((float) $l->total_hours, 2, ',', '.'), '0'), ',').'h' : '').' ('.rtrim(rtrim(number_format((float) $l->total_days, 2, ',', '.'), '0'), ',').' d)'
+                : rtrim(rtrim(number_format((float) $l->total_days, 2, ',', '.'), '0'), ',').' d';
+            $period = $l->start_date?->format('d/m/Y').($l->is_hourly && $l->start_time && $l->end_time
+                ? " ({$l->start_time}–{$l->end_time})"
+                : ($l->end_date && $l->end_date->ne($l->start_date) ? ' – '.$l->end_date->format('d/m/Y') : ''));
+
+            return [
+                $l->employee?->employee_code ?? '—',
+                $l->employee?->full_name ?? "#{$l->employee_id}",
+                $l->leaveType?->name ?? '—',
+                $period,
+                $dur,
+                $l->is_justified ? 'Sim' : 'Não',
+                match ($l->status) {
+                    'approved' => 'Aprovado',
+                    'rejected' => 'Rejeitado',
+                    'cancelled' => 'Cancelado',
+                    default => 'Pendente',
+                },
+            ];
+        })->values()->all();
+
+        $totalDays = (float) $items->sum('total_days');
+
+        return $pdfService->download(
+            request: $request,
+            title: "Relatório de {$occLabel}",
+            subtitle: 'Registo detalhado de ocorrências, períodos e aprovações',
+            filename: 'relatorio-ausencias-'.now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Funcionário'],
+                ['label' => 'Tipo'],
+                ['label' => 'Período / Horário'],
+                ['label' => 'Duração', 'align' => 'right'],
+                ['label' => 'Justificada'],
+                ['label' => 'Estado'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            filtersSummary: [
+                'Categoria' => $occLabel,
+                'Estado' => (string) ($request->input('status') ?? ''),
+            ],
+            totals: [
+                ['label' => 'Registos', 'value' => (string) count($rows)],
+                ['label' => 'Total de Dias', 'value' => rtrim(rtrim(number_format($totalDays, 2, ',', '.'), '0'), ',')],
+            ],
+        );
     }
 }

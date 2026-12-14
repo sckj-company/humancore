@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader, LoadingState, ErrorState } from '@/components/shared/page-header'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { Chart } from '@/components/charts/chart'
@@ -41,22 +40,16 @@ function monthsAgoIso(months: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-export function ReportsPage() {
+export function ReportsPage({ section = 'headcount' }: { section?: TabValue } = {}) {
   const { t, i18n } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const canExport = hasPermission(user, 'export_report')
   const [searchParams] = useSearchParams()
   const urlTab = searchParams.get('tab')
 
-  const [tab, setTab] = useState<TabValue>(
-    urlTab && ['headcount', 'turnover', 'payroll', 'attendance'].includes(urlTab) ? (urlTab as TabValue) : 'headcount',
-  )
-
-  useEffect(() => {
-    if (urlTab && ['headcount', 'turnover', 'payroll', 'attendance'].includes(urlTab)) {
-      setTab(urlTab as TabValue)
-    }
-  }, [urlTab])
+  const tab: TabValue = urlTab && ['headcount', 'turnover', 'payroll', 'attendance'].includes(urlTab)
+    ? (urlTab as TabValue)
+    : section
   const [startDate, setStartDate] = useState<string>(monthsAgoIso(6))
   const [endDate, setEndDate] = useState<string>(todayIso())
 
@@ -169,27 +162,26 @@ export function ReportsPage() {
         </CardContent>
       </Card>
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as TabValue)}>
-        <TabsList>
-          <TabsTrigger value="headcount">{t('reports.tabs.headcount')}</TabsTrigger>
-          <TabsTrigger value="turnover">{t('reports.tabs.turnover')}</TabsTrigger>
-          <TabsTrigger value="payroll">{t('reports.tabs.payroll')}</TabsTrigger>
-          <TabsTrigger value="attendance">{t('reports.tabs.attendance')}</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="headcount" className="space-y-4">
+      {tab === 'headcount' && (
+        <div className="space-y-4">
           <HeadcountTab data={headcount.data} loading={headcount.isFetching} error={headcount.isError} onRetry={headcount.refetch} locale={i18n.language} />
-        </TabsContent>
-        <TabsContent value="turnover" className="space-y-4">
+        </div>
+      )}
+      {tab === 'turnover' && (
+        <div className="space-y-4">
           <TurnoverTab data={turnover.data} loading={turnover.isFetching} error={turnover.isError} onRetry={turnover.refetch} locale={i18n.language} />
-        </TabsContent>
-        <TabsContent value="payroll" className="space-y-4">
+        </div>
+      )}
+      {tab === 'payroll' && (
+        <div className="space-y-4">
           <PayrollTab data={payroll.data} loading={payroll.isFetching} error={payroll.isError} onRetry={payroll.refetch} locale={i18n.language} />
-        </TabsContent>
-        <TabsContent value="attendance" className="space-y-4">
+        </div>
+      )}
+      {tab === 'attendance' && (
+        <div className="space-y-4">
           <AttendanceTab data={attendance.data} loading={attendance.isFetching} error={attendance.isError} onRetry={attendance.refetch} locale={i18n.language} />
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
     </div>
   )
 }

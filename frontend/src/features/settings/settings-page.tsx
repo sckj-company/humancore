@@ -23,7 +23,6 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader, LoadingState, ErrorState } from '@/components/shared/page-header'
 import { ANGOLA_DOCUMENT_PRESETS } from '@/lib/document-presets'
 import { SalaryComponentRegulationsPage } from '@/features/settings/salary-component-regulations-page'
@@ -63,7 +62,7 @@ function SuperAdminTenantBanner() {
 }
 
 // ─── Settings Page ─────────────────────────────────────────────────────────────
-export function SettingsPage() {
+export function SettingsPage({ section = 'remuneration' }: { section?: 'remuneration' | 'discounts' | 'documents' } = {}) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const isSuperAdmin = user?.roles?.includes('super-admin') ?? false
@@ -295,33 +294,10 @@ export function SettingsPage() {
         </div>
       )}
 
-      {/* Master Tabs */}
-      <Tabs defaultValue="remuneration">
-        <TabsList className="flex-wrap h-auto gap-1">
-          <TabsTrigger value="remuneration" className="gap-2">
-            <DollarSign className="h-4 w-4" />
-            {t('settingsPage.tabs.remuneration')}
-          </TabsTrigger>
-          <TabsTrigger value="discounts" className="gap-2">
-            <Wallet className="h-4 w-4" />
-            {t('settingsPage.tabs.discounts')}
-          </TabsTrigger>
-          <TabsTrigger value="salary-components" className="gap-2">
-            <ListChecks className="h-4 w-4" />
-            {t('settingsPage.tabs.salaryComponents')}
-          </TabsTrigger>
-          <TabsTrigger value="tax-rules" className="gap-2">
-            <Scale className="h-4 w-4" />
-            {t('settingsPage.tabs.taxRules')}
-          </TabsTrigger>
-          <TabsTrigger value="documents" className="gap-2">
-            <FileCheck className="h-4 w-4" />
-            {t('settingsPage.tabs.documents')}
-          </TabsTrigger>
-        </TabsList>
-
-        {/* ── Tab: Remuneração Global ── */}
-        <TabsContent value="remuneration" className="mt-6">
+      {/* Secção Ativa */}
+      <div className="space-y-6">
+        {section === 'remuneration' && (
+          <div>
           <Card>
             <CardHeader>
               <CardTitle>{t('settingsPage.remunerationTitle')}</CardTitle>
@@ -455,10 +431,11 @@ export function SettingsPage() {
               </Button>
             </CardFooter>
           </Card>
-        </TabsContent>
+          </div>
+        )}
 
-        {/* ── Tab: Descontos ── */}
-        <TabsContent value="discounts" className="mt-6">
+        {section === 'discounts' && (
+          <div>
           {isLoading && <LoadingState />}
           {isError && <ErrorState message={t('settingsPage.loadError')} onRetry={refetch} />}
           {!isLoading && !isError && (
@@ -531,23 +508,11 @@ export function SettingsPage() {
             </CardFooter>
           </Card>
           )}
-        </TabsContent>
+          </div>
+        )}
 
-        {/* ── Tab: Componentes Salariais ── */}
-        <TabsContent value="salary-components" className="mt-6">
-          <SalaryComponentRegulationsPage
-            embeddedTenantId={selectedTenantId}
-          />
-        </TabsContent>
-
-        {/* ── Tab: Regras Fiscais & INSS ── */}
-        <TabsContent value="tax-rules" className="mt-6">
-          <PayrollTaxRulesPage
-            embeddedTenantId={selectedTenantId}
-          />
-        </TabsContent>
-
-        <TabsContent value="documents" className="mt-6">
+        {section === 'documents' && (
+          <div>
           <Card>
             <CardHeader>
               <CardTitle>{t('settingsPage.documentTitle')}</CardTitle>
@@ -724,8 +689,9 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
-        </TabsContent>
-      </Tabs>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

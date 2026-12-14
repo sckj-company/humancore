@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api\V1\Compensation;
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Http\Resources\V1\BenefitResource;
 use App\Models\Benefit;
+use App\Services\Report\ModuleReportPdfService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class BenefitController extends BaseController
 {
@@ -118,5 +120,65 @@ class BenefitController extends BaseController
         $benefit->delete();
 
         return $this->success(null, 'Benefício removido com sucesso.');
+    }
+
+    public function reportPdf(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
+    {
+        $this->authorize('viewAny', Benefit::class);
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+        $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
+
+        $items = Benefit::query()
+            ->with(['employee:id,first_name,last_name,employee_code,department_id'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDepartmentIds)))
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
+            ->when($request->filled('benefit_type'), fn ($q) => $q->where('benefit_type', (string) $request->input('benefit_type')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', (string) $request->input('status')))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = (string) $request->input('search');
+                $q->where(function ($sq) use ($term) {
+                    $sq->where('name', 'like', "%{$term}%")
+                        ->orWhere('provider', 'like', "%{$term}%")
+                        ->orWhereHas('employee', function ($eq) use ($term) {
+                            $eq->where('first_name', 'like', "%{$term}%")
+                                ->orWhere('last_name', 'like', "%{$term}%")
+                                ->orWhere('employee_code', 'like', "%{$term}%");
+                        });
+                });
+            })
+            ->orderByDesc('created_at')
+            ->get();
+
+        $rows = $items->map(fn (Benefit $b) => [
+            $b->employee?->employee_code ?? '—',
+            $b->employee?->full_name ?? "#{$b->employee_id}",
+            $b->name,
+            Benefit::TYPES[$b->benefit_type] ?? $b->benefit_type,
+            $b->amount_type === 'percentage'
+                ? number_format((float) $b->percentage, 2, ',', '.').'%'
+                : number_format((float) $b->amount, 2, ',', '.').' AOA',
+            Benefit::STATUSES[$b->status] ?? $b->status,
+        ])->values()->all();
+
+        return $pdfService->download(
+            request: $request,
+            title: 'Relatório de Benefícios',
+            subtitle: 'Benefícios atribuídos aos funcionários',
+            filename: 'relatorio-beneficios-'.now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Funcionário'],
+                ['label' => 'Benefício'],
+                ['label' => 'Tipo'],
+                ['label' => 'Valor', 'align' => 'right'],
+                ['label' => 'Estado'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            totals: [
+                ['label' => 'Total de Registos', 'value' => (string) count($rows)],
+            ],
+        );
     }
 }

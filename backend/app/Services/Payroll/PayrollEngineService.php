@@ -4,6 +4,7 @@ namespace App\Services\Payroll;
 
 use App\Models\AttendanceRecord;
 use App\Models\Employee;
+use App\Models\EmployeeBonus;
 use App\Models\EmployeeContract;
 use App\Models\EmployeeLatenessEvent;
 use App\Models\EmployeeSchedule;
@@ -202,7 +203,7 @@ class PayrollEngineService
             }
         }
 
-        $breakdown = array_merge($breakdown, $componentBreakdown);
+        $breakdown = array_merge($breakdown, $componentBreakdown, $this->calculateEmployeeBonuses($context));
         $grossForPercentageDeductions = collect($breakdown)
             ->whereIn('type', ['earning', 'benefit'])
             ->sum(fn ($item) => max(0, $item['amount']));
@@ -947,6 +948,7 @@ class PayrollEngineService
         $scheduledDateSet = array_fill_keys($scheduledDates, true);
         $nonWorkedDates = [];
         $halfDays = [];
+        $partialLeaveDays = [];
         $deductibleAbsences = [];
 
         foreach ($attendance as $record) {
@@ -969,14 +971,21 @@ class PayrollEngineService
         }
 
         foreach ($leaves as $leave) {
+            $isPartialLeave = (bool) $leave->is_hourly || ((float) $leave->total_days > 0 && (float) $leave->total_days < 1.0);
+            $partialFraction = $isPartialLeave ? min(1.0, max(0.0, (float) $leave->total_days)) : 1.0;
+
             $date = $leave->start_date->copy()->startOfDay();
             $end = $leave->end_date->copy()->startOfDay();
             while ($date->lessThanOrEqualTo($end)) {
                 $dateKey = $date->toDateString();
                 if (isset($scheduledDateSet[$dateKey])) {
-                    $nonWorkedDates[$dateKey] = true;
+                    if ($isPartialLeave) {
+                        $partialLeaveDays[$dateKey] = min(1.0, ($partialLeaveDays[$dateKey] ?? 0.0) + $partialFraction);
+                    } else {
+                        $nonWorkedDates[$dateKey] = true;
+                    }
                     if ($leave->deduct_from_salary || $leave->leaveType?->is_paid === false) {
-                        $deductibleAbsences[$dateKey] = 1.0;
+                        $deductibleAbsences[$dateKey] = min(1.0, max($deductibleAbsences[$dateKey] ?? 0.0, $partialFraction));
                     }
                 }
                 $date->addDay();
@@ -984,8 +993,17 @@ class PayrollEngineService
         }
 
         $halfDays = array_diff_key($halfDays, $nonWorkedDates);
+        $partialLeaveDays = array_diff_key($partialLeaveDays, $nonWorkedDates);
+        $partialDaysSum = 0.0;
+        foreach ($scheduledDates as $dateKey) {
+            if (isset($nonWorkedDates[$dateKey])) {
+                continue;
+            }
+            $dayFraction = max(isset($halfDays[$dateKey]) ? 0.5 : 0.0, $partialLeaveDays[$dateKey] ?? 0.0);
+            $partialDaysSum += min(1.0, $dayFraction);
+        }
         $context->scheduledWorkDays = count($scheduledDates);
-        $context->workDays = max(0, count($scheduledDates) - count($nonWorkedDates) - (count($halfDays) * 0.5));
+        $context->workDays = max(0, count($scheduledDates) - count($nonWorkedDates) - $partialDaysSum);
         $context->absentDays = array_sum($deductibleAbsences);
         $context->lateMinutes = $attendance->sum('late_minutes');
         $context->overtimeHours = $attendance->sum('overtime_minutes') / 60;
@@ -1157,6 +1175,47 @@ class PayrollEngineService
         }
 
         return $breakdown;
+    }
+
+    protected function calculateEmployeeBonuses(PayrollContext $context): array
+    {
+        $periodMonth = Carbon::parse($context->period->period_start)->format('Y-m');
+
+        $bonuses = EmployeeBonus::query()
+            ->where('employee_id', $context->employee->id)
+            ->where('status', 'active')
+            ->where(function ($query) use ($periodMonth): void {
+                $query->where('is_recurring', true)
+                    ->orWhere('reference_month', $periodMonth);
+            })
+            ->orderBy('id')
+            ->get();
+
+        $items = [];
+        foreach ($bonuses as $bonus) {
+            $amount = round(max(0, (float) $bonus->amount), 2);
+            if ($amount <= 0) {
+                continue;
+            }
+
+            if ($bonus->is_taxable) {
+                $context->inssBase += $amount;
+                $context->employerInssBase += $amount;
+                $context->irtBase += $amount;
+            }
+
+            $items[] = [
+                'code' => 'bonus_'.$bonus->bonus_type.'_'.$bonus->id,
+                'name' => $bonus->name,
+                'type' => 'earning',
+                'priority' => 25,
+                'amount' => $amount,
+                'quantity' => null,
+                'base_amount' => null,
+            ];
+        }
+
+        return $items;
     }
 
     protected function calculateSalaryComponents(PayrollContext $context): array

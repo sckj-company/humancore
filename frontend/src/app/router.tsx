@@ -15,17 +15,23 @@ const EmployeesPage = lazy(() => import('@/features/employees/employees-page').t
 const EmployeeDetailPage = lazy(() => import('@/features/employees/employee-detail-page').then((m) => ({ default: m.EmployeeDetailPage })))
 const EmployeeCreatePage = lazy(() => import('@/features/employees/employee-create-page').then((m) => ({ default: m.EmployeeCreatePage })))
 const GeneralEducationsPage = lazy(() => import('@/features/employees/general-educations-page').then((m) => ({ default: m.GeneralEducationsPage })))
+const ContractsPage = lazy(() => import('@/features/contracts/contracts-page').then((m) => ({ default: m.ContractsPage })))
+const AssetsPage = lazy(() => import('@/features/assets/assets-page').then((m) => ({ default: m.AssetsPage })))
 const OrganizationLayout = lazy(() => import('@/features/organization/organization-layout').then((m) => ({ default: m.OrganizationLayout })))
 const DepartmentsPage = lazy(() => import('@/features/organization/departments-page').then((m) => ({ default: m.DepartmentsPage })))
 const PositionsPage = lazy(() => import('@/features/organization/positions-page').then((m) => ({ default: m.PositionsPage })))
 const BranchesPage = lazy(() => import('@/features/organization/branches-page').then((m) => ({ default: m.BranchesPage })))
 const ExternalTeamPage = lazy(() => import('@/features/organization/external-team-page').then((m) => ({ default: m.ExternalTeamPage })))
 const PayrollPeriodsPage = lazy(() => import('@/features/payroll/payroll-periods-page').then((m) => ({ default: m.PayrollPeriodsPage })))
+const PayrollInssPage = lazy(() => import('@/features/payroll/payroll-inss-page').then((m) => ({ default: m.PayrollInssPage })))
 const PayrollPeriodDetailPage = lazy(() => import('@/features/payroll/payroll-period-detail-page').then((m) => ({ default: m.PayrollPeriodDetailPage })))
 const PayslipsPage = lazy(() => import('@/features/payslips/payslips-page').then((m) => ({ default: m.PayslipsPage })))
 const AttendancePage = lazy(() => import('@/features/attendance/attendance-page').then((m) => ({ default: m.AttendancePage })))
-const LeavePage = lazy(() => import('@/features/leave/leave-page').then((m) => ({ default: m.LeavePage })))
+const AttendanceFilteredPage = lazy(() => import('@/features/attendance/attendance-filtered-page').then((m) => ({ default: m.AttendanceFilteredPage })))
+const LeaveCategoryPage = lazy(() => import('@/features/leave/leave-category-page').then((m) => ({ default: m.LeaveCategoryPage })))
 const SchedulesPage = lazy(() => import('@/features/schedules/schedules-page').then((m) => ({ default: m.SchedulesPage })))
+const EmployeeSchedulesPage = lazy(() => import('@/features/schedules/employee-schedules-page').then((m) => ({ default: m.EmployeeSchedulesPage })))
+const BonusesPage = lazy(() => import('@/features/bonuses/bonuses-page').then((m) => ({ default: m.BonusesPage })))
 const SettingsPage = lazy(() => import('@/features/settings/settings-page').then((m) => ({ default: m.SettingsPage })))
 const SalaryComponentRegulationsPage = lazy(() => import('@/features/settings/salary-component-regulations-page').then((m) => ({ default: m.SalaryComponentRegulationsPage })))
 const PayrollTaxRulesPage = lazy(() => import('@/features/settings/payroll-tax-rules-page').then((m) => ({ default: m.PayrollTaxRulesPage })))
@@ -115,36 +121,72 @@ export function AppRouter() {
           <Route path="/employees" element={<TenantRoute><EmployeesPage /></TenantRoute>} />
           <Route path="/employees/new" element={<TenantRoute><EmployeeCreatePage /></TenantRoute>} />
           <Route path="/employees/:id" element={<TenantRoute><EmployeeDetailPage /></TenantRoute>} />
+          <Route path="/contracts" element={<TenantRoute><ContractsPage /></TenantRoute>} />
+          <Route path="/assets" element={<TenantRoute><AssetsPage /></TenantRoute>} />
           <Route path="/educations" element={<TenantRoute><GeneralEducationsPage /></TenantRoute>} />
 
           <Route path="/organization" element={<TenantRoute><OrganizationLayout /></TenantRoute>}>
-            <Route index element={<DepartmentsPage />} />
+            <Route index element={<Navigate to="/organization/departments" replace />} />
+            <Route path="departments" element={<DepartmentsPage />} />
             <Route path="positions" element={<PositionsPage />} />
             <Route path="branches" element={<BranchesPage />} />
             <Route path="external-access" element={<ExternalTeamPage />} />
           </Route>
 
           <Route path="/attendance" element={<TenantRoute><AttendancePage /></TenantRoute>} />
-          <Route path="/leave" element={<TenantRoute><LeavePage /></TenantRoute>} />
+          <Route path="/attendance/lates" element={<TenantRoute><AttendanceFilteredPage statusFilter="late" /></TenantRoute>} />
+          <Route path="/attendance/days-off" element={<TenantRoute><LeaveCategoryPage category="day_off" /></TenantRoute>} />
+          <Route path="/attendance/vacations" element={<TenantRoute><LeaveCategoryPage category="vacation" /></TenantRoute>} />
+          <Route path="/attendance/unjustified-absences" element={<TenantRoute><AttendanceFilteredPage statusFilter="absent" /></TenantRoute>} />
+          <Route path="/leave" element={<Navigate to="/attendance/vacations" replace />} />
           <Route path="/schedules" element={<TenantRoute><SchedulesPage /></TenantRoute>} />
+          <Route path="/employee-schedules" element={<TenantRoute><EmployeeSchedulesPage /></TenantRoute>} />
+
           <Route path="/payroll" element={<TenantRoute><PayrollPeriodsPage /></TenantRoute>} />
-          <Route path="/payroll/:id" element={<TenantRoute><PayrollPeriodDetailPage /></TenantRoute>} />
+          <Route path="/payroll/inss" element={<TenantRoute><PayrollInssPage /></TenantRoute>} />
+          <Route path="/payroll/:id" element={<TenantRoute><PayrollPeriodDetailPage section="summary" /></TenantRoute>} />
+          <Route path="/payroll/:id/validations" element={<TenantRoute><PayrollPeriodDetailPage section="validations" /></TenantRoute>} />
+          <Route path="/payroll/:id/history" element={<TenantRoute><PayrollPeriodDetailPage section="history" /></TenantRoute>} />
           <Route path="/my-payslips" element={<TenantRoute><PayslipsPage /></TenantRoute>} />
           <Route path="/documents" element={<TenantRoute><DocumentsPage /></TenantRoute>} />
           <Route path="/recruitment" element={<TenantRoute><RecruitmentPage /></TenantRoute>} />
           <Route path="/recruitment/:id" element={<TenantRoute><RecruitmentDetailPage /></TenantRoute>} />
           <Route path="/performance" element={<TenantRoute><PerformancePage /></TenantRoute>} />
-          <Route path="/training" element={<TenantRoute><OnboardingPage /></TenantRoute>} />
+
+          <Route path="/training" element={<Navigate to="/onboarding/templates" replace />} />
+          <Route path="/onboarding/templates" element={<TenantRoute><OnboardingPage view="templates" /></TenantRoute>} />
+          <Route path="/onboarding/tasks" element={<TenantRoute><OnboardingPage view="tasks" /></TenantRoute>} />
           <Route path="/trainings" element={<TenantRoute><TrainingCatalogPage /></TenantRoute>} />
+
           <Route path="/benefits" element={<TenantRoute><BenefitsPage /></TenantRoute>} />
-          <Route path="/deductions" element={<TenantRoute><DeductionsPage /></TenantRoute>} />
-          <Route path="/reports" element={<TenantRoute><ReportsPage /></TenantRoute>} />
-          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/bonuses" element={<Navigate to="/bonuses/performance" replace />} />
+          <Route path="/bonuses/performance" element={<TenantRoute><BonusesPage bonusType="performance" /></TenantRoute>} />
+          <Route path="/bonuses/caminha-juntos" element={<TenantRoute><BonusesPage bonusType="caminha_juntos" /></TenantRoute>} />
+          <Route path="/bonuses/others" element={<TenantRoute><BonusesPage bonusType="other" /></TenantRoute>} />
+
+          <Route path="/deductions" element={<Navigate to="/deductions/advances" replace />} />
+          <Route path="/deductions/advances" element={<TenantRoute><DeductionsPage fixedType="advance" /></TenantRoute>} />
+          <Route path="/deductions/fines" element={<TenantRoute><DeductionsPage fixedType="fine" /></TenantRoute>} />
+          <Route path="/deductions/debits" element={<TenantRoute><DeductionsPage fixedType="debit" /></TenantRoute>} />
+          <Route path="/deductions/others" element={<TenantRoute><DeductionsPage fixedType="others" /></TenantRoute>} />
+
+          <Route path="/reports" element={<Navigate to="/reports/headcount" replace />} />
+          <Route path="/reports/headcount" element={<TenantRoute><ReportsPage section="headcount" /></TenantRoute>} />
+          <Route path="/reports/turnover" element={<TenantRoute><ReportsPage section="turnover" /></TenantRoute>} />
+          <Route path="/reports/payroll" element={<TenantRoute><ReportsPage section="payroll" /></TenantRoute>} />
+          <Route path="/reports/attendance" element={<TenantRoute><ReportsPage section="attendance" /></TenantRoute>} />
+
+          <Route path="/settings" element={<Navigate to="/settings/remuneration" replace />} />
+          <Route path="/settings/remuneration" element={<SettingsPage section="remuneration" />} />
+          <Route path="/settings/discounts" element={<SettingsPage section="discounts" />} />
+          <Route path="/settings/documents" element={<SettingsPage section="documents" />} />
           <Route path="/settings/billing" element={<TenantRoute><BillingPage /></TenantRoute>} />
           <Route path="/settings/team" element={<TenantRoute><TeamPage /></TenantRoute>} />
           <Route path="/portfolio" element={<TenantRoute><PortfolioPage /></TenantRoute>} />
           <Route path="/settings/payroll-components" element={<SalaryComponentRegulationsPage />} />
-          <Route path="/settings/payroll-tax-rules" element={<PayrollTaxRulesPage />} />
+          <Route path="/settings/payroll-tax-rules" element={<Navigate to="/settings/payroll-tax-rules/inss" replace />} />
+          <Route path="/settings/payroll-tax-rules/inss" element={<PayrollTaxRulesPage section="inss" />} />
+          <Route path="/settings/payroll-tax-rules/irt" element={<PayrollTaxRulesPage section="irt" />} />
           <Route path="/email-templates" element={<TenantRoute><EmailTemplatesPage /></TenantRoute>} />
 
           {/* Rotas partilhadas */}
@@ -154,7 +196,12 @@ export function AppRouter() {
           <Route path="/profile" element={<ProfilePage />} />
 
           {/* Rota exclusiva do Super Admin */}
-          <Route path="/admin/tenants" element={<SuperAdminRoute><SuperAdminPage /></SuperAdminRoute>} />
+          <Route path="/admin/tenants" element={<SuperAdminRoute><SuperAdminPage section="tenants" /></SuperAdminRoute>} />
+          <Route path="/admin/plans" element={<SuperAdminRoute><SuperAdminPage section="plans" /></SuperAdminRoute>} />
+          <Route path="/admin/relationships" element={<SuperAdminRoute><SuperAdminPage section="relationships" /></SuperAdminRoute>} />
+          <Route path="/admin/billing" element={<SuperAdminRoute><SuperAdminPage section="billing" /></SuperAdminRoute>} />
+          <Route path="/admin/permission-groups" element={<SuperAdminRoute><SuperAdminPage section="permission-groups" /></SuperAdminRoute>} />
+          <Route path="/admin/platform-users" element={<SuperAdminRoute><SuperAdminPage section="platform-users" /></SuperAdminRoute>} />
           <Route path="/admin/tenants/:id" element={<SuperAdminRoute><CompanyDetailPage /></SuperAdminRoute>} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

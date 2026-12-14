@@ -31,7 +31,6 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog,
   DialogContent,
@@ -52,10 +51,12 @@ const statusColors: Record<string, string> = {
 
 export interface PayrollTaxRulesPageProps {
   embeddedTenantId?: string
+  section?: 'inss' | 'irt'
 }
 
 export function PayrollTaxRulesPage({
   embeddedTenantId,
+  section = 'inss',
 }: PayrollTaxRulesPageProps = {}) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language || 'pt-PT'
@@ -100,8 +101,9 @@ export function PayrollTaxRulesPage({
     setAssignActivate(true)
   }
 
-  const [searchParams, setSearchParams] = useSearchParams()
-  const activeTab = searchParams.get('tab') || 'inss'
+  const [searchParams] = useSearchParams()
+  const urlTab = searchParams.get('tab')
+  const activeTab = (urlTab === 'inss' || urlTab === 'irt') ? urlTab : section
 
   const defaultYearStart = `${new Date().getFullYear()}-01-01`
 
@@ -472,35 +474,9 @@ export function PayrollTaxRulesPage({
         </Card>
       </div>
 
-      {/* Tabs - Padrão EmployeeDetailPage */}
-      <Tabs
-        value={activeTab}
-        onValueChange={(tab) => setSearchParams({ tab }, { replace: true })}
-        className="w-full"
-      >
-        <TabsList className="w-full flex-wrap justify-start h-auto gap-1 p-1.5 bg-muted/60 border border-border/60 rounded-lg">
-          <TabsTrigger value="inss" className="gap-1.5 px-3 py-1.5 text-xs">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {t('payrollTaxRulesPage.inssTab')}
-            {(inssRules ?? []).length > 0 && (
-              <Badge variant="secondary" className="ml-1 text-[10px] h-4 px-1 font-semibold">
-                {inssRules!.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="irt" className="gap-1.5 px-3 py-1.5 text-xs">
-            <Layers className="h-3.5 w-3.5" />
-            {t('payrollTaxRulesPage.irtTab')}
-            {(irtTables ?? []).length > 0 && (
-              <Badge variant="secondary" className="ml-1 text-[10px] h-4 px-1 font-semibold">
-                {irtTables!.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-        </TabsList>
-
-        {/* Tab Content: INSS */}
-        <TabsContent value="inss" className="mt-6 space-y-4">
+      <div className="w-full space-y-4">
+        {activeTab === 'inss' && (
+          <div className="space-y-4">
           <Card>
             <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
               <div>
@@ -676,10 +652,11 @@ export function PayrollTaxRulesPage({
               )}
             </CardContent>
           </Card>
-        </TabsContent>
+          </div>
+        )}
 
-        {/* Tab Content: IRT */}
-        <TabsContent value="irt" className="mt-6 space-y-4">
+        {activeTab === 'irt' && (
+          <div className="space-y-4">
           <Card>
             <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
               <div>
@@ -865,8 +842,9 @@ export function PayrollTaxRulesPage({
               )}
             </CardContent>
           </Card>
-        </TabsContent>
-      </Tabs>
+          </div>
+        )}
+      </div>
 
       {/* Modal Criar Regra INSS */}
       <Dialog open={isInssCreateOpen} onOpenChange={setIsInssCreateOpen}>

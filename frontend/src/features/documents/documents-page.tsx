@@ -1,4 +1,5 @@
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { FileText, Upload, Download, Trash2, Loader2, Paperclip } from 'lucide-react'
@@ -24,30 +25,100 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Checkbox } from '@/components/ui/checkbox'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
-import type { EmployeeDocument, EmployeeSummary, Paginated } from '@/types'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
+import { ReportExportBar } from '@/components/shared/report-export-bar'
+import type { EmployeeDocument, Paginated } from '@/types'
 
 const DOC_TYPES = ['id_card_front', 'id_card_back', 'id', 'contract', 'certification', 'medical', 'tax', 'bank', 'education', 'other']
 
 export function DocumentsPage() {
   const { t } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const isHr = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager'])
+  const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
+  const [docTypeFilter, setDocTypeFilter] = useState('all')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+
+  useEffect(() => {
+    setEmployeeFilter(searchParams.get('employee_id') ?? '')
+  }, [searchParams])
 
   const params: Record<string, string | number> = { per_page: 50 }
+  if (employeeFilter) params.employee_id = Number(employeeFilter)
+  if (docTypeFilter !== 'all') params.document_type = docTypeFilter
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['documents', params],
     queryFn: () => api.get<Paginated<EmployeeDocument>>('documents', params),
   })
 
+  const rows = data?.data ?? []
+  const allIds = rows.map((r) => r.id)
+  const allSelected = allIds.length > 0 && allIds.every((id) => selectedIds.includes(id))
+  const toggleAll = () => {
+    setSelectedIds((prev) => (allSelected ? prev.filter((id) => !allIds.includes(id)) : [...new Set([...prev, ...allIds])]))
+  }
+  const toggleOne = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title={t('documents.title')}
         description={t('documents.description')}
-        actions={isHr ? <UploadDialog refetch={refetch} /> : undefined}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <ReportExportBar
+              endpoint="documents/report.pdf"
+              filenamePrefix="relatorio-documentos"
+              selectedIds={selectedIds}
+              onClearSelection={() => setSelectedIds([])}
+              filters={{
+                employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+                document_type: docTypeFilter !== 'all' ? docTypeFilter : undefined,
+              }}
+            />
+            {isHr ? <UploadDialog refetch={refetch} /> : undefined}
+          </div>
+        }
       />
+
+      {isHr && (
+        <Card>
+          <CardContent className="flex flex-wrap items-end gap-3 pt-6">
+            <div className="w-[260px] space-y-1.5">
+              <Label className="text-xs">{t('documents.employee')}</Label>
+              <EmployeeCombobox
+                allowAll
+                value={employeeFilter}
+                onChange={(v) => {
+                  setEmployeeFilter(v)
+                  const next = new URLSearchParams(searchParams)
+                  if (v) next.set('employee_id', v)
+                  else next.delete('employee_id')
+                  setSearchParams(next, { replace: true })
+                }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('documents.type')}</Label>
+              <Select value={docTypeFilter} onValueChange={setDocTypeFilter}>
+                <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('common.all')}</SelectItem>
+                  {DOC_TYPES.map((dt) => (
+                    <SelectItem key={dt} value={dt}>{t(`documents.types.${dt}`, { defaultValue: dt })}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {isLoading && <LoadingState />}
       {isError && <ErrorState message={t('documents.loadError')} onRetry={refetch} />}
@@ -73,6 +144,9 @@ export function DocumentsPage() {
               <table className="w-full">
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
+                    <th className="w-10 px-4 py-3">
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                    </th>
                     <th className="px-6 py-3 font-medium">{t('documents.document')}</th>
                     {isHr && <th className="px-6 py-3 font-medium">{t('documents.employee')}</th>}
                     <th className="px-6 py-3 font-medium">{t('documents.type')}</th>
@@ -84,6 +158,13 @@ export function DocumentsPage() {
                 <tbody className="divide-y divide-border text-sm">
                   {data.data.map((d) => (
                     <tr key={d.id} className="transition-colors hover:bg-muted/30">
+                      <td className="px-4 py-3">
+                        <Checkbox
+                          checked={selectedIds.includes(d.id)}
+                          onCheckedChange={() => toggleOne(d.id)}
+                          aria-label={`Selecionar ${d.name}`}
+                        />
+                      </td>
                       <td className="px-6 py-3">
                         <div className="flex items-center gap-3">
                           <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10">
@@ -207,12 +288,6 @@ function UploadDialog({
   const [file, setFile] = useState<File | null>(null)
   const [progress, setProgress] = useState(0)
 
-  const { data: employees } = useQuery({
-    queryKey: ['employees-list'],
-    queryFn: () => api.get<Paginated<EmployeeSummary>>('employees', { per_page: 200 }),
-    enabled: open,
-  })
-
   const mutation = useMutation({
     mutationFn: async () => {
       const form = new FormData()
@@ -284,18 +359,7 @@ function UploadDialog({
         <div className="space-y-4">
           <div className="space-y-2">
             <Label>{t('documents.employee')}</Label>
-            <Select value={employeeId} onValueChange={setEmployeeId}>
-              <SelectTrigger>
-                <SelectValue placeholder={t('documents.selectEmployee')} />
-              </SelectTrigger>
-              <SelectContent>
-                {employees?.data.map((emp) => (
-                  <SelectItem key={emp.id} value={String(emp.id)}>
-                    {emp.full_name} ({emp.employee_code})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <EmployeeCombobox value={employeeId} onChange={setEmployeeId} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">

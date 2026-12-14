@@ -1,0 +1,434 @@
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { api, getApiErrorMessage } from '@/lib/api'
+import { useAuthStore, hasAnyRole, hasPermission } from '@/stores/auth-store'
+import { Card, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Switch } from '@/components/ui/switch'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
+import { ReportExportBar } from '@/components/shared/report-export-bar'
+import type { BonusStatus, BonusType, EmployeeBonus, Paginated } from '@/types'
+
+const bonusMeta: Record<BonusType, { title: string; description: string }> = {
+  performance: {
+    title: 'Bónus de Desempenho',
+    description: 'Atribuição e controlo de bónus por avaliação e desempenho individual',
+  },
+  caminha_juntos: {
+    title: 'Bónus Caminha Juntos',
+    description: 'Gestão de prémios e incentivos do programa Caminha Juntos',
+  },
+  other: {
+    title: 'Outros Bónus',
+    description: 'Bónus extraordinários, comissões e prémios diversos',
+  },
+}
+
+const statusStyle: Record<BonusStatus, string> = {
+  active: 'bg-success/10 text-success',
+  paid: 'bg-primary/10 text-primary',
+  cancelled: 'bg-muted text-muted-foreground',
+}
+
+interface BonusesPageProps {
+  bonusType: BonusType
+}
+
+export function BonusesPage({ bonusType }: BonusesPageProps) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const qc = useQueryClient()
+  const user = useAuthStore((s) => s.user)
+  const canManage = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'create_benefit')
+
+  const [search, setSearch] = useState('')
+  const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [monthFilter, setMonthFilter] = useState('')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editing, setEditing] = useState<EmployeeBonus | null>(null)
+
+  const currentMonth = new Date().toISOString().slice(0, 7)
+  const [form, setForm] = useState({
+    employee_id: '',
+    name: bonusMeta[bonusType].title,
+    amount: '',
+    reference_month: currentMonth,
+    effective_date: new Date().toISOString().slice(0, 10),
+    is_recurring: false,
+    is_taxable: true,
+    status: 'active' as BonusStatus,
+    notes: '',
+  })
+
+  useEffect(() => {
+    const paramEmp = searchParams.get('employee_id') ?? ''
+    setEmployeeId(paramEmp)
+    setSelectedIds([])
+    setForm((prev) => ({
+      ...prev,
+      employee_id: paramEmp,
+      name: bonusMeta[bonusType].title,
+    }))
+  }, [bonusType, searchParams])
+
+  const query = useQuery({
+    queryKey: ['bonuses', bonusType, search, employeeId, statusFilter, monthFilter],
+    queryFn: () =>
+      api.get<Paginated<EmployeeBonus>>('bonuses', {
+        bonus_type: bonusType,
+        search: search || undefined,
+        employee_id: employeeId ? Number(employeeId) : undefined,
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        reference_month: monthFilter || undefined,
+        per_page: 30,
+      }),
+  })
+
+  const openCreate = () => {
+    setEditing(null)
+    setForm({
+      employee_id: employeeId || '',
+      name: bonusMeta[bonusType].title,
+      amount: '',
+      reference_month: currentMonth,
+      effective_date: new Date().toISOString().slice(0, 10),
+      is_recurring: false,
+      is_taxable: true,
+      status: 'active',
+      notes: '',
+    })
+    setDialogOpen(true)
+  }
+
+  const openEdit = (item: EmployeeBonus) => {
+    setEditing(item)
+    setForm({
+      employee_id: String(item.employee_id),
+      name: item.name,
+      amount: String(item.amount),
+      reference_month: item.reference_month ?? currentMonth,
+      effective_date: item.effective_date ?? new Date().toISOString().slice(0, 10),
+      is_recurring: item.is_recurring,
+      is_taxable: item.is_taxable,
+      status: item.status,
+      notes: item.notes ?? '',
+    })
+    setDialogOpen(true)
+  }
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        employee_id: Number(form.employee_id),
+        bonus_type: bonusType,
+        name: form.name,
+        amount: Number(form.amount),
+        reference_month: form.is_recurring ? null : (form.reference_month || null),
+        effective_date: form.effective_date || null,
+        is_recurring: form.is_recurring,
+        is_taxable: form.is_taxable,
+        status: form.status,
+        notes: form.notes || null,
+      }
+      return editing ? api.put(`bonuses/${editing.id}`, payload) : api.post('bonuses', payload)
+    },
+    onSuccess: () => {
+      toast.success(editing ? 'Bónus atualizado com sucesso.' : 'Bónus registado com sucesso.')
+      setDialogOpen(false)
+      qc.invalidateQueries({ queryKey: ['bonuses'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao guardar bónus.')),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => api.delete(`bonuses/${id}`),
+    onSuccess: () => {
+      toast.success('Bónus removido.')
+      qc.invalidateQueries({ queryKey: ['bonuses'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao remover bónus.')),
+  })
+
+  const rows = query.data?.data ?? []
+  const allIds = rows.map((r) => r.id)
+  const allSelected = allIds.length > 0 && allIds.every((id) => selectedIds.includes(id))
+  const toggleAll = () => {
+    setSelectedIds((prev) => (allSelected ? prev.filter((id) => !allIds.includes(id)) : [...new Set([...prev, ...allIds])]))
+  }
+  const toggleOne = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const meta = bonusMeta[bonusType]
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Bónus"
+        title={meta.title}
+        description={meta.description}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <ReportExportBar
+              endpoint="bonuses/report.pdf"
+              filenamePrefix={`relatorio-bonus-${bonusType}`}
+              selectedIds={selectedIds}
+              onClearSelection={() => setSelectedIds([])}
+              filters={{
+                bonus_type: bonusType,
+                employee_id: employeeId ? Number(employeeId) : undefined,
+                status: statusFilter !== 'all' ? statusFilter : undefined,
+                reference_month: monthFilter || undefined,
+                search: search || undefined,
+              }}
+            />
+            {canManage && (
+              <Button onClick={openCreate}>
+                <Plus className="mr-2 h-4 w-4" />
+                Novo Bónus
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      <Card>
+        <CardContent className="flex flex-wrap items-end gap-3 pt-6">
+          <div className="flex-1 min-w-[200px] space-y-1.5">
+            <Label className="text-xs">Pesquisar</Label>
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Descrição ou funcionário..."
+            />
+          </div>
+          <div className="w-[240px] space-y-1.5">
+            <Label className="text-xs">Funcionário</Label>
+            <EmployeeCombobox
+              allowAll
+              value={employeeId}
+              onChange={(v) => {
+                setEmployeeId(v)
+                const next = new URLSearchParams(searchParams)
+                if (v) next.set('employee_id', v)
+                else next.delete('employee_id')
+                setSearchParams(next, { replace: true })
+              }}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Mês Ref.</Label>
+            <Input type="month" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} className="w-[155px]" />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Estado</Label>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="active">Ativo</SelectItem>
+                <SelectItem value="paid">Pago</SelectItem>
+                <SelectItem value="cancelled">Cancelado</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      {query.isLoading && <LoadingState />}
+      {query.isError && <ErrorState message="Não foi possível carregar os bónus." onRetry={query.refetch} />}
+      {!query.isLoading && rows.length === 0 && (
+        <EmptyState title="Sem bónus registados" description="Adicione o primeiro bónus para os critérios selecionados." />
+      )}
+
+      {rows.length > 0 && (
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px]">
+                <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="w-10 px-4 py-3">
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                    </th>
+                    <th className="px-4 py-3 font-medium">Funcionário</th>
+                    <th className="px-4 py-3 font-medium">Descrição</th>
+                    <th className="px-4 py-3 font-medium">Mês / Recorrência</th>
+                    <th className="px-4 py-3 font-medium text-right">Valor</th>
+                    <th className="px-4 py-3 font-medium">Estado</th>
+                    {canManage && <th className="px-4 py-3 font-medium text-right">Ações</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border text-sm">
+                  {rows.map((r) => (
+                    <tr key={r.id} className="hover:bg-muted/30">
+                      <td className="px-4 py-3">
+                        <Checkbox
+                          checked={selectedIds.includes(r.id)}
+                          onCheckedChange={() => toggleOne(r.id)}
+                          aria-label={`Selecionar ${r.name}`}
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium">{r.employee?.full_name ?? `#${r.employee_id}`}</p>
+                        <p className="text-xs text-muted-foreground">{r.employee?.employee_code}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium">{r.name}</p>
+                        {r.notes && <p className="text-xs text-muted-foreground truncate max-w-[240px]">{r.notes}</p>}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {r.is_recurring ? (
+                          <Badge variant="outline">Recorrente</Badge>
+                        ) : (
+                          <span>{r.reference_month ?? '—'}</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-medium">
+                        {r.amount.toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge className={statusStyle[r.status]}>{r.status_label}</Badge>
+                      </td>
+                      {canManage && (
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button variant="ghost" size="icon-sm" onClick={() => openEdit(r)}>
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-destructive"
+                              onClick={() => deleteMutation.mutate(r.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editing ? `Editar ${meta.title}` : `Novo ${meta.title}`}</DialogTitle>
+            <DialogDescription>Pesquise e selecione o funcionário beneficiário do bónus.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Funcionário *</Label>
+              <EmployeeCombobox
+                value={form.employee_id}
+                onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
+                disabled={Boolean(editing)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Descrição *</Label>
+                <Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Valor (AOA) *</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.amount}
+                  onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Mês de Referência</Label>
+                <Input
+                  type="month"
+                  disabled={form.is_recurring}
+                  value={form.reference_month}
+                  onChange={(e) => setForm((p) => ({ ...p, reference_month: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Estado</Label>
+                <Select value={form.status} onValueChange={(v) => setForm((p) => ({ ...p, status: v as BonusStatus }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">Ativo</SelectItem>
+                    <SelectItem value="paid">Pago</SelectItem>
+                    <SelectItem value="cancelled">Cancelado</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-border p-3">
+              <div>
+                <Label className="text-sm font-medium">Bónus Recorrente (Mensal)</Label>
+                <p className="text-xs text-muted-foreground">Incluir automaticamente em todos os processamentos salariais</p>
+              </div>
+              <Switch
+                checked={form.is_recurring}
+                onCheckedChange={(checked) => setForm((p) => ({ ...p, is_recurring: checked }))}
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-border p-3">
+              <div>
+                <Label className="text-sm font-medium">Tributável (INSS / IRT)</Label>
+                <p className="text-xs text-muted-foreground">Incluir na base de incidência fiscal</p>
+              </div>
+              <Switch
+                checked={form.is_taxable}
+                onCheckedChange={(checked) => setForm((p) => ({ ...p, is_taxable: checked }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Observações</Label>
+              <Textarea
+                rows={2}
+                value={form.notes}
+                onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
+            <Button
+              disabled={!form.employee_id || !form.name || !form.amount || saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
+            >
+              {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

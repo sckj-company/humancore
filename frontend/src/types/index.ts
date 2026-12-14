@@ -1206,6 +1206,10 @@ export interface LeaveRequest {
   start_date: string
   end_date: string
   total_days: number
+  is_hourly?: boolean
+  start_time?: string | null
+  end_time?: string | null
+  total_hours?: number | null
   reason?: string | null
   status: LeaveStatus
   approved_at?: string | null
@@ -1554,6 +1558,28 @@ export type BenefitType =
   | 'other'
 
 export type DeductionType = string
+
+export type BonusType = 'performance' | 'caminha_juntos' | 'other'
+export type BonusStatus = 'active' | 'paid' | 'cancelled'
+
+export interface EmployeeBonus {
+  id: number
+  employee_id: number
+  bonus_type: BonusType
+  bonus_type_label: string
+  name: string
+  amount: number
+  reference_month?: string | null
+  effective_date?: string | null
+  is_recurring: boolean
+  is_taxable: boolean
+  status: BonusStatus
+  status_label: string
+  notes?: string | null
+  employee?: { id: number; full_name: string; employee_code: string } | null
+  approver?: { id: number; name: string } | null
+  created_at?: string | null
+}
 
 export type DeductionStatus = 'active' | 'paused' | 'completed' | 'cancelled'
 export type BenefitStatus = 'active' | 'inactive'

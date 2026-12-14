@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api\V1\Schedule;
 
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\EmployeeSchedule;
+use App\Services\Report\ModuleReportPdfService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class EmployeeScheduleController extends BaseController
 {
@@ -18,6 +20,14 @@ class EmployeeScheduleController extends BaseController
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->filled('shift_id'), fn ($q) => $q->where('shift_id', $request->integer('shift_id')))
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = $request->string('search')->toString();
+                $q->whereHas('employee', function ($eq) use ($term) {
+                    $eq->where('first_name', 'like', "%{$term}%")
+                        ->orWhere('last_name', 'like', "%{$term}%")
+                        ->orWhere('employee_code', 'like', "%{$term}%");
+                });
+            })
             ->orderByDesc('effective_from')
             ->paginate($request->integer('per_page', 15));
 
@@ -191,5 +201,59 @@ class EmployeeScheduleController extends BaseController
             ->values();
 
         return $this->success($schedules);
+    }
+
+    public function reportPdf(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
+    {
+        $this->authorize('viewAny', EmployeeSchedule::class);
+        $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
+
+        $items = EmployeeSchedule::query()
+            ->with(['employee:id,first_name,last_name,employee_code', 'shift:id,name,start_time,end_time,work_hours'])
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('shift_id'), fn ($q) => $q->where('shift_id', $request->integer('shift_id')))
+            ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = (string) $request->input('search');
+                $q->whereHas('employee', function ($eq) use ($term) {
+                    $eq->where('first_name', 'like', "%{$term}%")
+                        ->orWhere('last_name', 'like', "%{$term}%")
+                        ->orWhere('employee_code', 'like', "%{$term}%");
+                });
+            })
+            ->orderByDesc('effective_from')
+            ->get();
+
+        $rows = $items->map(fn (EmployeeSchedule $s) => [
+            $s->employee?->employee_code ?? '—',
+            $s->employee?->full_name ?? "#{$s->employee_id}",
+            $s->shift?->name ?? '—',
+            $s->shift ? "{$s->shift->start_time} – {$s->shift->end_time}" : '—',
+            $s->effective_from?->format('d/m/Y') ?? '—',
+            $s->effective_to?->format('d/m/Y') ?? 'Sem termo',
+            $s->is_active ? 'Ativa' : 'Inativa',
+        ])->values()->all();
+
+        return $pdfService->download(
+            request: $request,
+            title: 'Relatório de Escalas dos Funcionários',
+            subtitle: 'Atribuição de turnos e vigência das escalas',
+            filename: 'relatorio-escalas-'.now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Funcionário'],
+                ['label' => 'Turno'],
+                ['label' => 'Horário'],
+                ['label' => 'Início'],
+                ['label' => 'Fim'],
+                ['label' => 'Estado'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            totals: [
+                ['label' => 'Total de Escalas', 'value' => (string) count($rows)],
+            ],
+        );
     }
 }

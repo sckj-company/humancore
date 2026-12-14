@@ -23,7 +23,6 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { KpiCard } from '@/components/shared/kpi-card'
 import type { Paginated, Plan, PlanAgencyConfig, PlanCatalogResponse, Tenant } from '@/types'
 
@@ -147,6 +146,7 @@ export function PlansManagementTab() {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const [builderOpen, setBuilderOpen] = useState(false)
+  const [builderSection, setBuilderSection] = useState<'general' | 'features' | 'limits' | 'agency' | 'custom'>('general')
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null)
   const [draft, setDraft] = useState<PlanDraft>(() => createEmptyDraft())
 
@@ -502,19 +502,30 @@ export function PlansManagementTab() {
             <DialogDescription>{t('saas.plans.builderDescription')}</DialogDescription>
           </DialogHeader>
 
-          <Tabs defaultValue="general" className="flex min-h-0 flex-1 flex-col">
-            <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
-              <TabsTrigger value="general">{t('saas.plans.tabGeneral')}</TabsTrigger>
-              <TabsTrigger value="features">
-                {t('saas.plans.tabFeatures', { count: Object.values(draft.features).filter(Boolean).length })}
-              </TabsTrigger>
-              <TabsTrigger value="limits">{t('saas.plans.tabLimits')}</TabsTrigger>
-              <TabsTrigger value="agency">{t('saas.plans.tabAgency')}</TabsTrigger>
-              <TabsTrigger value="custom">{t('saas.plans.tabCustom')}</TabsTrigger>
-            </TabsList>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex flex-wrap gap-1.5 border-b pb-3">
+              {[
+                { id: 'general' as const, label: t('saas.plans.tabGeneral') },
+                { id: 'features' as const, label: t('saas.plans.tabFeatures', { count: Object.values(draft.features).filter(Boolean).length }) },
+                { id: 'limits' as const, label: t('saas.plans.tabLimits') },
+                { id: 'agency' as const, label: t('saas.plans.tabAgency') },
+                { id: 'custom' as const, label: t('saas.plans.tabCustom') },
+              ].map((sec) => (
+                <Button
+                  key={sec.id}
+                  type="button"
+                  size="sm"
+                  variant={builderSection === sec.id ? 'default' : 'outline'}
+                  onClick={() => setBuilderSection(sec.id)}
+                >
+                  {sec.label}
+                </Button>
+              ))}
+            </div>
 
             <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
-              <TabsContent value="general" className="mt-0 space-y-4">
+              {builderSection === 'general' && (
+                <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label>{t('saas.plans.nameLabel')}</Label>
@@ -627,9 +638,11 @@ export function PlansManagementTab() {
                     </div>
                   </div>
                 )}
-              </TabsContent>
+                </div>
+              )}
 
-              <TabsContent value="features" className="mt-0 space-y-4">
+              {builderSection === 'features' && (
+                <div className="space-y-4">
                 {Object.entries(groupedFeatures).map(([groupKey, items]) => (
                   <div key={groupKey} className="rounded-md border p-3">
                     <div className="mb-2 flex items-center justify-between">
@@ -688,9 +701,11 @@ export function PlansManagementTab() {
                     </div>
                   </div>
                 ))}
-              </TabsContent>
+                </div>
+              )}
 
-              <TabsContent value="limits" className="mt-0 space-y-4">
+              {builderSection === 'limits' && (
+                <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   {Object.entries(catalog?.limits ?? {}).map(([key, meta]) => (
                     <div key={key} className="space-y-1.5 rounded-md border p-3">
@@ -728,9 +743,11 @@ export function PlansManagementTab() {
                     <option value="allow_and_bill_overage">{t('saas.plans.limitBehaviorOverage')}</option>
                   </select>
                 </div>
-              </TabsContent>
+                </div>
+              )}
 
-              <TabsContent value="agency" className="mt-0 space-y-4">
+              {builderSection === 'agency' && (
+                <div className="space-y-4">
                 <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground">
                   {t('saas.plans.agencyHint')}
                 </div>
@@ -860,9 +877,11 @@ export function PlansManagementTab() {
                     />
                   </div>
                 </div>
-              </TabsContent>
+                </div>
+              )}
 
-              <TabsContent value="custom" className="mt-0 space-y-3">
+              {builderSection === 'custom' && (
+                <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="text-xs text-muted-foreground">{t('saas.plans.customRulesHint')}</p>
                   <Button
@@ -918,9 +937,10 @@ export function PlansManagementTab() {
                     ))}
                   </div>
                 )}
-              </TabsContent>
+                </div>
+              )}
             </div>
-          </Tabs>
+          </div>
 
           <div className="mt-4 flex justify-end gap-2 border-t pt-3">
             <Button variant="outline" onClick={() => setBuilderOpen(false)}>

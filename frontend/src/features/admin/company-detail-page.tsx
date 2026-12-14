@@ -45,7 +45,6 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ErrorState, LoadingState } from '@/components/shared/page-header'
 import { KpiCard } from '@/components/shared/kpi-card'
 import { CompanyDossierModal } from '@/features/admin/company-payroll-reports-tab'
@@ -631,30 +630,55 @@ export function CompanyDetailPage() {
         />
       </div>
 
-      {/* Tabs — Padrão EmployeeDetailPage */}
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="h-auto w-full flex-wrap justify-start gap-1.5 rounded-lg border border-border/60 bg-muted/60 p-1.5">
-          <TabsTrigger value="overview" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
+      {/* Navegação por Secções (sem Tabs) */}
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === 'overview' ? 'default' : 'outline'}
+            className="gap-2"
+            onClick={() => handleTabChange('overview')}
+          >
             <Briefcase className="h-4 w-4" />
             {t('superAdminPage.tabOverview', { defaultValue: 'Visão Geral' })}
-          </TabsTrigger>
-          <TabsTrigger value="inss" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === 'inss' ? 'default' : 'outline'}
+            className="gap-2"
+            onClick={() => handleTabChange('inss')}
+          >
             <KeyRound className="h-4 w-4" />
             {t('superAdminPage.tabInssPortal', { defaultValue: 'Portal INSS' })}
-          </TabsTrigger>
-          <TabsTrigger value="structure" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === 'structure' ? 'default' : 'outline'}
+            className="gap-2"
+            onClick={() => handleTabChange('structure')}
+          >
             <Layers className="h-4 w-4" />
             {t('superAdminPage.tabStructure', { defaultValue: 'Estrutura' })}
-          </TabsTrigger>
+          </Button>
           {canViewTenantUsers && (
-            <TabsTrigger value="users" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'users' ? 'default' : 'outline'}
+              className="gap-2"
+              onClick={() => handleTabChange('users')}
+            >
               <Users className="h-4 w-4" />
               {t('superAdminPage.tabUsers', { defaultValue: 'Utilizadores' })} ({users.length})
-            </TabsTrigger>
+            </Button>
           )}
-        </TabsList>
+        </div>
 
-        <TabsContent value="overview" className="space-y-4">
+        {activeTab === 'overview' && (
+          <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             {/* Identificação & Fiscalidade */}
             <Card>
@@ -929,9 +953,11 @@ export function CompanyDetailPage() {
               </CardContent>
             </Card>
           </div>
-        </TabsContent>
+          </div>
+        )}
 
-        <TabsContent value="inss" className="space-y-4">
+        {activeTab === 'inss' && (
+          <div className="space-y-4">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
               <div>
@@ -1044,9 +1070,11 @@ export function CompanyDetailPage() {
               </div>
             </CardContent>
           </Card>
-        </TabsContent>
+          </div>
+        )}
 
-        <TabsContent value="structure" className="space-y-4">
+        {activeTab === 'structure' && (
+          <div className="space-y-4">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">{t('superAdminPage.departmentsCol')}</CardTitle>
@@ -1077,10 +1105,11 @@ export function CompanyDetailPage() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>
+          </div>
+        )}
 
-        {canViewTenantUsers && (
-          <TabsContent value="users" className="space-y-4">
+        {canViewTenantUsers && activeTab === 'users' && (
+          <div className="space-y-4">
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">{t('superAdminPage.tabUsers', { defaultValue: 'Utilizadores' })}</CardTitle>
@@ -1132,9 +1161,9 @@ export function CompanyDetailPage() {
                 )}
               </CardContent>
             </Card>
-          </TabsContent>
+          </div>
         )}
-      </Tabs>
+      </div>
 
       {/* Dialog: Editar Empresa */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>

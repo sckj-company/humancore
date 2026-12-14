@@ -47,14 +47,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { CalendarDateField } from '@/components/ui/calendar-date-field'
 import { formatDayMonthLong } from '@/lib/format'
 import { ProcessPeriodDialog } from '@/features/payroll/process-period-dialog'
 import { PayrollPeriodReportDialog } from '@/features/payroll/payroll-period-report-dialog'
 import { DuplicatePeriodDialog } from '@/features/payroll/duplicate-period-dialog'
-import { PayrollInssTab } from '@/features/payroll/payroll-inss-tab'
 import type { PayrollPeriod, Paginated } from '@/types'
 
 const statusStyle: Record<string, string> = {
@@ -315,23 +313,7 @@ export function PayrollPeriodsPage() {
         }}
       />
 
-      <Tabs
-        value={activeTab}
-        onValueChange={(nextTab) => setSearchParams(nextTab === 'inss' ? { tab: 'inss' } : {}, { replace: true })}
-        className="w-full"
-      >
-        <TabsList>
-          <TabsTrigger value="periods" className="gap-1.5">
-            <Wallet className="h-3.5 w-3.5" />
-            {t('payroll.tabs.payroll', { defaultValue: 'Folha de Salário' })}
-          </TabsTrigger>
-          <TabsTrigger value="inss" className="gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {t('payroll.tabs.inss', { defaultValue: 'INSS' })}
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="periods" className="mt-4 space-y-6">
+      <div className="mt-4 space-y-6">
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -680,12 +662,7 @@ export function PayrollPeriodsPage() {
           </CardContent>
         </Card>
       )}
-        </TabsContent>
-
-        <TabsContent value="inss" className="mt-4">
-          <PayrollInssTab />
-        </TabsContent>
-      </Tabs>
+      </div>
 
       <ProcessPeriodDialog
         periodId={processId ?? 0}

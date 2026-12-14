@@ -16,7 +16,6 @@ import { useAuthStore, hasFieldPermission, hasPermission } from '@/stores/auth-s
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -181,13 +180,13 @@ const categoryConfig: Record<string, { label: string; color: string }> = {
 
 // ─── Main Page ───────────────────────────────────────────────────────────────
 
-export function PayrollPeriodDetailPage() {
+export function PayrollPeriodDetailPage({ section = 'summary' }: { section?: 'summary' | 'validations' | 'history' } = {}) {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const rawTab = searchParams.get('tab') || 'summary'
-  const activeTab = rawTab === 'detail' ? 'summary' : rawTab
+  const [searchParams] = useSearchParams()
+  const rawTab = searchParams.get('tab')
+  const activeTab = rawTab ? (rawTab === 'detail' ? 'summary' : rawTab) : section
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const locale = i18n.language || 'pt-AO'
@@ -930,32 +929,40 @@ export function PayrollPeriodDetailPage() {
         )
       })()}
 
-      {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={(tab) => setSearchParams({ tab }, { replace: true })} className="w-full">
-        <TabsList className="w-full flex-wrap justify-start h-auto gap-1 p-1.5 bg-muted/60 border border-border/60 rounded-lg">
-          <TabsTrigger value="summary" className="gap-1.5 px-3 py-1.5 text-xs">
-            <BarChart3 className="h-3.5 w-3.5" />{t('payroll.detail.summaryTab')}
-          </TabsTrigger>
-          <TabsTrigger value="validations" className="gap-1.5 px-3 py-1.5 text-xs">
-            <AlertTriangle className="h-3.5 w-3.5" />
-            {t('payroll.detail.validationsTab')}
-            {blockingCount > 0 ? (
-              <Badge variant="destructive" className="ml-0.5 text-[10px] h-4 px-1 font-semibold">
-                {blockingCount}
-              </Badge>
-            ) : warningCount > 0 ? (
-              <Badge variant="outline" className="ml-0.5 text-[10px] h-4 px-1 font-semibold border-amber-500/40 bg-amber-500/10 text-amber-700">
-                {warningCount}
-              </Badge>
-            ) : null}
-          </TabsTrigger>
-          <TabsTrigger value="history" className="gap-1.5 px-3 py-1.5 text-xs">
-            <History className="h-3.5 w-3.5" />{t('payroll.detail.historyTab')}
-          </TabsTrigger>
-        </TabsList>
+      {/* Navegação de secções */}
+      <div className="w-full space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant={activeTab === 'summary' ? 'default' : 'outline'}>
+            <Link to={`/payroll/${id}`} className="gap-1.5">
+              <BarChart3 className="h-3.5 w-3.5" />
+              {t('payroll.detail.summaryTab')}
+            </Link>
+          </Button>
+          <Button asChild size="sm" variant={activeTab === 'validations' ? 'default' : 'outline'}>
+            <Link to={`/payroll/${id}/validations`} className="gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {t('payroll.detail.validationsTab')}
+              {blockingCount > 0 ? (
+                <Badge variant="destructive" className="ml-0.5 text-[10px] h-4 px-1 font-semibold">
+                  {blockingCount}
+                </Badge>
+              ) : warningCount > 0 ? (
+                <Badge variant="outline" className="ml-0.5 text-[10px] h-4 px-1 font-semibold border-amber-500/40 bg-amber-500/10 text-amber-700">
+                  {warningCount}
+                </Badge>
+              ) : null}
+            </Link>
+          </Button>
+          <Button asChild size="sm" variant={activeTab === 'history' ? 'default' : 'outline'}>
+            <Link to={`/payroll/${id}/history`} className="gap-1.5">
+              <History className="h-3.5 w-3.5" />
+              {t('payroll.detail.historyTab')}
+            </Link>
+          </Button>
+        </div>
 
-        {/* ── Tab: Resumo ── */}
-        <TabsContent value="summary" className="mt-4">
+        {activeTab === 'summary' && (
+          <div>
           <SummaryTab
             records={records}
             validationReport={validationReport}
@@ -978,10 +985,11 @@ export function PayrollPeriodDetailPage() {
             onPrintBulkPayslips={printBulkPayslips}
             onDownloadBulkPayslips={downloadBulkPayslips}
           />
-        </TabsContent>
+          </div>
+        )}
 
-        {/* ── Tab: Validações ── */}
-        <TabsContent value="validations" className="mt-4">
+        {activeTab === 'validations' && (
+          <div>
           <ValidationsTab
             report={validationReport}
             blockingErrors={blockingErrors}
@@ -1003,13 +1011,15 @@ export function PayrollPeriodDetailPage() {
               hasPermission(user, 'process_payroll')
             }
           />
-        </TabsContent>
+          </div>
+        )}
 
-        {/* ── Tab: Histórico ── */}
-        <TabsContent value="history" className="mt-4">
-          <HistoryTab events={events} locale={locale} />
-        </TabsContent>
-      </Tabs>
+        {activeTab === 'history' && (
+          <div>
+            <HistoryTab events={events} locale={locale} />
+          </div>
+        )}
+      </div>
 
       {/* ── Dialog: Processamento ── */}
       <ProcessPeriodDialog

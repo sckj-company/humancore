@@ -51,7 +51,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader } from '@/components/shared/page-header'
 import { KpiCard } from '@/components/shared/kpi-card'
 import { Chart } from '@/components/charts/chart'
@@ -378,7 +377,11 @@ function CopyPermissionsControls({
 
 // ── Componente principal ──────────────────────────────────────────────────────
 
-export function SuperAdminPage() {
+export function SuperAdminPage({
+  section = 'tenants',
+}: {
+  section?: 'tenants' | 'plans' | 'relationships' | 'billing' | 'permission-groups' | 'platform-users'
+} = {}) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
@@ -393,7 +396,7 @@ export function SuperAdminPage() {
   const canSetUserPassword = currentUser?.roles.includes('super-admin') ?? false
   const [searchParams] = useSearchParams()
   const urlStatus = searchParams.get('status')
-  const [activeSectionTab, setActiveSectionTab] = useState('tenants')
+  const activeSectionTab = section
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState(
     urlStatus && ['all', 'active', 'inactive', 'suspended', 'inactive_or_suspended'].includes(urlStatus)
@@ -1247,42 +1250,10 @@ export function SuperAdminPage() {
         }
       />
 
-      {/* ── Abas de Gestão no Topo + Dashboard Dinâmico por Aba ────── */}
-      <Tabs value={activeSectionTab} onValueChange={setActiveSectionTab} className="space-y-4">
-        <TabsList className="h-auto w-full flex-wrap justify-start gap-1.5 rounded-lg border border-border/60 bg-muted/60 p-1.5">
-          <TabsTrigger value="tenants" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
-            <Building2 className="h-4 w-4" />
-            {t('superAdminPage.registeredTenantsTab', { defaultValue: 'Lista de empresas' })}
-          </TabsTrigger>
-          {canManagePlatform && (
-            <TabsTrigger value="plans" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
-              <Layers className="h-4 w-4" />
-              {t('superAdminPage.plansTab')}
-            </TabsTrigger>
-          )}
-          <TabsTrigger value="relationships" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
-            <Globe2 className="h-4 w-4" />
-            {t('superAdminPage.hierarchyTab')}
-          </TabsTrigger>
-          {canManagePlatform && (
-            <TabsTrigger value="billing" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
-              <Activity className="h-4 w-4" />
-              {t('superAdminPage.billingTab')}
-            </TabsTrigger>
-          )}
-          <TabsTrigger value="permission-groups" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
-            <Layers className="h-4 w-4" />
-            {t('superAdminPage.permissionGroupsTab', { defaultValue: 'Grupos de permissões' })}
-          </TabsTrigger>
-          {canManagePlatformUsers && (
-            <TabsTrigger value="platform-users" className="flex-none gap-2 px-3 py-1.5 text-xs sm:text-sm">
-              <ShieldCheck className="h-4 w-4" />
-              {t('superAdminPage.title')}
-            </TabsTrigger>
-          )}
-        </TabsList>
-
-        <TabsContent value="tenants" className="space-y-4">
+      {/* ── Secção Ativa ────── */}
+      <div className="space-y-4">
+        {activeSectionTab === 'tenants' && (
+          <div className="space-y-4">
           {/* Dashboard dinâmico da aba: Empresas */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <KpiCard
@@ -2046,9 +2017,11 @@ export function SuperAdminPage() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>
+          </div>
+        )}
 
-        <TabsContent value="permission-groups" className="space-y-4">
+        {activeSectionTab === 'permission-groups' && (
+          <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <KpiCard
               label={t('superAdminPage.kpiPermissionGroups', { defaultValue: 'Grupos de Permissões' })}
@@ -2173,26 +2146,23 @@ export function SuperAdminPage() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>
-
-        {canManagePlatform && (
-          <TabsContent value="plans">
-            <PlansManagementTab />
-          </TabsContent>
+          </div>
         )}
 
-        <TabsContent value="relationships">
+        {canManagePlatform && activeSectionTab === 'plans' && (
+          <PlansManagementTab />
+        )}
+
+        {activeSectionTab === 'relationships' && (
           <RelationshipsAndSubscriptionsTab />
-        </TabsContent>
-
-        {canManagePlatform && (
-          <TabsContent value="billing">
-            <PlatformBillingTab />
-          </TabsContent>
         )}
 
-        {canManagePlatformUsers && (
-          <TabsContent value="platform-users" className="space-y-4">
+        {canManagePlatform && activeSectionTab === 'billing' && (
+          <PlatformBillingTab />
+        )}
+
+        {canManagePlatformUsers && activeSectionTab === 'platform-users' && (
+          <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <KpiCard
                 label={t('superAdminPage.kpiPlatformUsers', { defaultValue: 'Utilizadores de Plataforma' })}
@@ -2342,9 +2312,9 @@ export function SuperAdminPage() {
                 )}
               </CardContent>
             </Card>
-          </TabsContent>
+          </div>
         )}
-      </Tabs>
+      </div>
 
       {/* ── Dialog: Criar / Editar Empresa ──────────────────────────── */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

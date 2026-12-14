@@ -9,11 +9,13 @@ use App\Models\Employee;
 use App\Models\EmployeeDocument;
 use App\Services\CloudinaryService;
 use App\Services\Document\DocxPreviewService;
+use App\Services\Report\ModuleReportPdfService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EmployeeDocumentController extends BaseController
@@ -255,5 +257,58 @@ class EmployeeDocumentController extends BaseController
         $document->delete();
 
         return $this->success(null, 'Documento eliminado com sucesso.');
+    }
+
+    public function reportPdf(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
+    {
+        $this->authorize('viewAny', EmployeeDocument::class);
+
+        $user = $request->user();
+        $isPrivileged = $user->hasRole('super-admin') || $user->hasRole('admin') || $user->hasRole('hr-manager') || $user->can('view_any_document');
+        $scopedToOwn = ! $isPrivileged;
+        $allowedDepartmentIds = $user->allowedDepartmentIds();
+        $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
+
+        $documents = EmployeeDocument::query()
+            ->with(['employee:id,first_name,last_name,employee_code,department_id'])
+            ->when($scopedToOwn, fn ($q) => $q->where('employee_id', $user->employee_id))
+            ->when($allowedDepartmentIds !== null && ! $scopedToOwn, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
+            ->when($isPrivileged && $request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('document_type'), fn ($q) => $q->where('document_type', (string) $request->input('document_type')))
+            ->orderByDesc('created_at')
+            ->get();
+
+        $rows = $documents->map(fn (EmployeeDocument $d) => [
+            $d->employee?->employee_code ?? '—',
+            $d->employee?->full_name ?? "#{$d->employee_id}",
+            $d->title,
+            $d->document_type,
+            $d->expires_at?->format('d/m/Y') ?? '—',
+            $d->is_verified ? 'Verificado' : 'Por verificar',
+        ])->values()->all();
+
+        return $pdfService->download(
+            request: $request,
+            title: 'Relatório de Documentos',
+            subtitle: 'Arquivo documental dos funcionários',
+            filename: 'relatorio-documentos-'.now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Funcionário'],
+                ['label' => 'Título'],
+                ['label' => 'Tipo'],
+                ['label' => 'Validade'],
+                ['label' => 'Verificação'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            filtersSummary: [
+                'Tipo' => (string) ($request->input('document_type') ?? ''),
+            ],
+            totals: [
+                ['label' => 'Total de Documentos', 'value' => (string) count($rows)],
+            ],
+        );
     }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, Loader2, ListChecks } from 'lucide-react'
@@ -27,6 +28,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PageHeader, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
+import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DataTable } from '@/components/data/data-table'
 import { Progress } from '@/components/ui/progress'
 import { DeductionDocumentActions } from '@/features/deductions/deduction-document-actions'
@@ -42,6 +46,7 @@ import type { Deduction, DeductionType, DeductionStatus, AmountType, Paginated, 
 const deductionTypeOptions: DeductionType[] = [
   'advance',
   'fine',
+  'debit',
   'insurance',
   'other',
 ]
@@ -145,8 +150,9 @@ function toPayload(form: DeductionFormState, installmentRows?: InstallmentDraftR
   }
 }
 
-export function DeductionsPage() {
+export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' | 'debit' | 'others' } = {}) {
   const { t, i18n } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_deduction')
   const canUpdate = hasPermission(user, 'update_deduction')
@@ -155,20 +161,68 @@ export function DeductionsPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editTarget, setEditTarget] = useState<Deduction | null>(null)
   const [detailTarget, setDetailTarget] = useState<Deduction | null>(null)
   const qc = useQueryClient()
 
+  useEffect(() => {
+    const paramEmp = searchParams.get('employee_id') ?? ''
+    setEmployeeFilter(paramEmp)
+    setSelectedIds([])
+  }, [fixedType, searchParams])
+
+  const effectiveTypeFilter =
+    fixedType === 'others'
+      ? 'other_group'
+      : fixedType
+        ? fixedType
+        : typeFilter !== 'all'
+          ? typeFilter
+          : undefined
+
   const deductions = useQuery({
-    queryKey: ['deductions', search, statusFilter, typeFilter],
+    queryKey: ['deductions', fixedType ?? 'all', search, statusFilter, effectiveTypeFilter, employeeFilter],
     queryFn: () =>
       api.get<Paginated<Deduction>>('deductions', {
         search: search || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
-        deduction_type: typeFilter !== 'all' ? typeFilter : undefined,
+        deduction_type: effectiveTypeFilter,
+        employee_id: employeeFilter ? Number(employeeFilter) : undefined,
         per_page: 30,
       }),
   })
+
+  const pageTitle = fixedType === 'advance'
+    ? 'Vales'
+    : fixedType === 'fine'
+      ? 'Multas'
+      : fixedType === 'debit'
+        ? 'Débitos'
+        : fixedType === 'others'
+          ? 'Outros Descontos'
+          : t('deductionsPage.title')
+
+  const pageDescription = fixedType === 'advance'
+    ? 'Gestão de vales e adiantamentos salariais por funcionário'
+    : fixedType === 'fine'
+      ? 'Registo e acompanhamento de multas aplicadas aos funcionários'
+      : fixedType === 'debit'
+        ? 'Controlo de débitos e descontos diretos de funcionários'
+        : fixedType === 'others'
+          ? 'Empréstimos, seguros, pensões e outros descontos'
+          : t('deductionsPage.description')
+
+  const rows = deductions.data?.data ?? []
+  const allRowIds = rows.map((r) => r.id)
+  const allSelected = allRowIds.length > 0 && allRowIds.every((id) => selectedIds.includes(id))
+  const toggleAll = () => {
+    setSelectedIds((prev) => (allSelected ? prev.filter((id) => !allRowIds.includes(id)) : [...new Set([...prev, ...allRowIds])]))
+  }
+  const toggleOne = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
   const customTypes = useMemo(
     () => [...new Set((deductions.data?.data ?? [])
       .map((deduction) => deduction.deduction_type)
@@ -189,9 +243,32 @@ export function DeductionsPage() {
     <div className="space-y-6">
       <PageHeader
         eyebrow={t('deductionsPage.eyebrow')}
-        title={t('deductionsPage.title')}
-        description={t('deductionsPage.description')}
-        actions={canCreate ? <NewDeductionDialog customTypes={customTypes} onCreated={() => deductions.refetch()} /> : undefined}
+        title={pageTitle}
+        description={pageDescription}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <ReportExportBar
+              endpoint="deductions/report.pdf"
+              filenamePrefix={`relatorio-${fixedType ?? 'descontos'}`}
+              selectedIds={selectedIds}
+              onClearSelection={() => setSelectedIds([])}
+              filters={{
+                deduction_type: effectiveTypeFilter,
+                status: statusFilter !== 'all' ? statusFilter : undefined,
+                employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+                search: search || undefined,
+              }}
+            />
+            {canCreate && (
+              <NewDeductionDialog
+                fixedType={fixedType}
+                defaultEmployeeId={employeeFilter}
+                customTypes={customTypes}
+                onCreated={() => deductions.refetch()}
+              />
+            )}
+          </div>
+        }
       />
 
       <Card>
@@ -204,19 +281,35 @@ export function DeductionsPage() {
               placeholder={t('deductionsPage.searchPlaceholder')}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">{t('deductionsPage.type')}</Label>
-            <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('common.all')}</SelectItem>
-                {deductionTypeOptions.map((type) => (
-                  <SelectItem key={type} value={type}>{t(`deductionsPage.typeOptions.${type}`)}</SelectItem>
-                ))}
-                {customTypes.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
-              </SelectContent>
-            </Select>
+          <div className="w-[240px] space-y-1.5">
+            <Label className="text-xs">{t('deductionsPage.employee')}</Label>
+            <EmployeeCombobox
+              allowAll
+              value={employeeFilter}
+              onChange={(v) => {
+                setEmployeeFilter(v)
+                const next = new URLSearchParams(searchParams)
+                if (v) next.set('employee_id', v)
+                else next.delete('employee_id')
+                setSearchParams(next, { replace: true })
+              }}
+            />
           </div>
+          {!fixedType && (
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('deductionsPage.type')}</Label>
+              <Select value={typeFilter} onValueChange={setTypeFilter}>
+                <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('common.all')}</SelectItem>
+                  {deductionTypeOptions.map((type) => (
+                    <SelectItem key={type} value={type}>{t(`deductionsPage.typeOptions.${type}`, { defaultValue: type === 'debit' ? 'Débito' : type })}</SelectItem>
+                  ))}
+                  {customTypes.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('deductionsPage.status')}</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -243,6 +336,23 @@ export function DeductionsPage() {
         emptyTitle={t('deductionsPage.empty')}
         emptyDescription={t('deductionsPage.emptyDescription')}
         columns={[
+          {
+            id: 'select',
+            header: (
+              <Checkbox
+                checked={allSelected}
+                onCheckedChange={toggleAll}
+                aria-label="Selecionar todos"
+              />
+            ) as unknown as string,
+            cell: (r) => (
+              <Checkbox
+                checked={selectedIds.includes(r.id)}
+                onCheckedChange={() => toggleOne(r.id)}
+                aria-label={`Selecionar ${r.name}`}
+              />
+            ),
+          },
           {
             id: 'employee',
             header: t('deductionsPage.employee'),
@@ -406,6 +516,7 @@ export function DeductionsPage() {
 
       <DeductionFormDialog
         editing={editTarget}
+        fixedType={fixedType}
         customTypes={customTypes}
         open={editTarget !== null}
         onOpenChange={(open) => {
@@ -416,7 +527,17 @@ export function DeductionsPage() {
   )
 }
 
-function NewDeductionDialog({ onCreated, customTypes }: { onCreated: () => void; customTypes: string[] }) {
+function NewDeductionDialog({
+  onCreated,
+  customTypes,
+  fixedType,
+  defaultEmployeeId,
+}: {
+  onCreated: () => void
+  customTypes: string[]
+  fixedType?: 'advance' | 'fine' | 'debit' | 'others'
+  defaultEmployeeId?: string
+}) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const qc = useQueryClient()
@@ -426,6 +547,8 @@ function NewDeductionDialog({ onCreated, customTypes }: { onCreated: () => void;
       open={open}
       onOpenChange={setOpen}
       customTypes={customTypes}
+      fixedType={fixedType}
+      defaultEmployeeId={defaultEmployeeId}
       onCreated={() => {
         qc.invalidateQueries({ queryKey: ['deductions'] })
         onCreated()
@@ -447,6 +570,8 @@ function DeductionFormDialog({
   onOpenChange,
   onCreated,
   customTypes,
+  fixedType,
+  defaultEmployeeId,
 }: {
   editing?: Deduction | null
   trigger?: React.ReactNode
@@ -454,6 +579,8 @@ function DeductionFormDialog({
   onOpenChange: (open: boolean) => void
   onCreated?: () => void
   customTypes: string[]
+  fixedType?: 'advance' | 'fine' | 'debit' | 'others'
+  defaultEmployeeId?: string
 }) {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
@@ -461,7 +588,15 @@ function DeductionFormDialog({
   const [installmentRows, setInstallmentRows] = useState<InstallmentDraftRow[]>([])
 
   useEffect(() => {
-    const nextForm = editing ? toForm(editing) : emptyForm
+    const resolvedDefaultType =
+      fixedType && fixedType !== 'others' ? fixedType : emptyForm.deduction_type
+    const nextForm = editing
+      ? toForm(editing)
+      : {
+          ...emptyForm,
+          deduction_type: resolvedDefaultType,
+          employee_id: defaultEmployeeId || '',
+        }
     setForm(nextForm)
     if (editing?.installments && editing.installments.length > 0) {
       setInstallmentRows(
@@ -496,12 +631,6 @@ function DeductionFormDialog({
       setInstallmentRows([])
     }
   }
-
-  const { data: employeeOptions } = useQuery({
-    queryKey: ['employees', 'select'],
-    queryFn: () => api.get<Paginated<EmployeeSummary>>('employees', { per_page: 200 }),
-    enabled: open,
-  })
 
   const save = useMutation({
     mutationFn: () =>
@@ -548,16 +677,11 @@ function DeductionFormDialog({
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5 md:col-span-2">
             <Label>{t('deductionsPage.employee')} *</Label>
-            <Select value={form.employee_id} onValueChange={(v) => setForm({ ...form, employee_id: v })}>
-              <SelectTrigger><SelectValue placeholder={t('common.select')} /></SelectTrigger>
-              <SelectContent>
-                {employeeOptions?.data?.map((e) => (
-                  <SelectItem key={e.id} value={String(e.id)}>
-                    {e.full_name} ({e.employee_code})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <EmployeeCombobox
+              value={form.employee_id}
+              onChange={(v) => setForm({ ...form, employee_id: v })}
+              disabled={Boolean(editing)}
+            />
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <Label>{t('deductionsPage.name')} *</Label>
@@ -565,11 +689,15 @@ function DeductionFormDialog({
           </div>
           <div className="space-y-1.5">
             <Label>{t('deductionsPage.type')}</Label>
-            <Select value={form.deduction_type} onValueChange={(v) => setForm({ ...form, deduction_type: v as DeductionType })}>
+            <Select
+              value={form.deduction_type}
+              onValueChange={(v) => setForm({ ...form, deduction_type: v as DeductionType })}
+              disabled={Boolean(fixedType && fixedType !== 'others')}
+            >
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {deductionTypeOptions.map((type) => (
-                  <SelectItem key={type} value={type}>{t(`deductionsPage.typeOptions.${type}`)}</SelectItem>
+                  <SelectItem key={type} value={type}>{t(`deductionsPage.typeOptions.${type}`, { defaultValue: type === 'debit' ? 'Débito' : type })}</SelectItem>
                 ))}
                 {customTypes.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
                 <SelectItem value={customTypeValue}>{t('deductionsPage.customType')}</SelectItem>

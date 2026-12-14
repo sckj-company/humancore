@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog,
   DialogContent,
@@ -22,13 +21,13 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import type { OnboardingTemplate, OnboardingTask, Paginated } from '@/types'
 
-export function OnboardingPage() {
+export function OnboardingPage({ view = 'templates' }: { view?: 'templates' | 'tasks' } = {}) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_training')
   const canUpdate = hasPermission(user, 'update_training')
 
-  const [tab, setTab] = useState<'templates' | 'tasks'>('templates')
+  const tab = view
 
   const templates = useQuery({
     queryKey: ['onboarding', 'templates'],
@@ -57,17 +56,8 @@ export function OnboardingPage() {
         }
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as 'templates' | 'tasks')}>
-        <TabsList>
-          <TabsTrigger value="templates">
-            <ListChecks className="mr-2 h-3.5 w-3.5" /> {t('onboarding.tabs.templates')} ({templates.data?.meta?.total ?? 0})
-          </TabsTrigger>
-          <TabsTrigger value="tasks">
-            <ClipboardList className="mr-2 h-3.5 w-3.5" /> {t('onboarding.tabs.tasks')} ({tasks.data?.meta?.total ?? 0})
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="templates" className="space-y-3">
+      {tab === 'templates' && (
+        <div className="space-y-3">
           {templates.isLoading ? (
             <LoadingState />
           ) : templates.isError ? (
@@ -81,9 +71,11 @@ export function OnboardingPage() {
               ))}
             </div>
           )}
-        </TabsContent>
+        </div>
+      )}
 
-        <TabsContent value="tasks" className="space-y-3">
+      {tab === 'tasks' && (
+        <div className="space-y-3">
           {tasks.isLoading ? (
             <LoadingState />
           ) : tasks.isError ? (
@@ -114,8 +106,8 @@ export function OnboardingPage() {
               </CardContent>
             </Card>
           )}
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
     </div>
   )
 }

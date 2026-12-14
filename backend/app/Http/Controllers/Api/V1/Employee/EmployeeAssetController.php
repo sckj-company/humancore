@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api\V1\Employee;
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\Employee;
 use App\Models\EmployeeAsset;
+use App\Services\Report\ModuleReportPdfService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class EmployeeAssetController extends BaseController
 {
@@ -141,6 +143,128 @@ class EmployeeAssetController extends BaseController
         return $this->success(null, 'Activo removido com sucesso.');
     }
 
+    public function indexGeneral(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Employee::class);
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+
+        $assets = EmployeeAsset::query()
+            ->with(['employee:id,first_name,last_name,employee_code,department_id', 'assignedByUser:id,name'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDepartmentIds)))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')->toString()))
+            ->when($request->filled('category'), fn ($q) => $q->where('category', $request->string('category')->toString()))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = $request->string('search')->toString();
+                $q->where(function ($sq) use ($term) {
+                    $sq->where('name', 'like', "%{$term}%")
+                        ->orWhere('asset_code', 'like', "%{$term}%")
+                        ->orWhere('serial_number', 'like', "%{$term}%")
+                        ->orWhereHas('employee', function ($eq) use ($term) {
+                            $eq->where('first_name', 'like', "%{$term}%")
+                                ->orWhere('last_name', 'like', "%{$term}%")
+                                ->orWhere('employee_code', 'like', "%{$term}%");
+                        });
+                });
+            })
+            ->orderByDesc('assigned_at')
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 20));
+
+        return $this->paginated($assets->through(fn (EmployeeAsset $asset) => $this->formatAsset($asset)));
+    }
+
+    public function storeGeneral(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'employee_id' => ['required', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
+        ]);
+        $employee = Employee::findOrFail($data['employee_id']);
+
+        return $this->store($request, $employee);
+    }
+
+    public function updateGeneral(Request $request, EmployeeAsset $asset): JsonResponse
+    {
+        $employee = Employee::findOrFail($asset->employee_id);
+
+        return $this->update($request, $employee, $asset);
+    }
+
+    public function destroyGeneral(Request $request, EmployeeAsset $asset): JsonResponse
+    {
+        $employee = Employee::findOrFail($asset->employee_id);
+
+        return $this->destroy($request, $employee, $asset);
+    }
+
+    public function reportPdf(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
+    {
+        $this->authorize('viewAny', Employee::class);
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+        $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
+
+        $assets = EmployeeAsset::query()
+            ->with(['employee:id,first_name,last_name,employee_code,department_id'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDepartmentIds)))
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', (string) $request->input('status')))
+            ->when($request->filled('category'), fn ($q) => $q->where('category', (string) $request->input('category')))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = (string) $request->input('search');
+                $q->where(function ($sq) use ($term) {
+                    $sq->where('name', 'like', "%{$term}%")
+                        ->orWhere('asset_code', 'like', "%{$term}%")
+                        ->orWhereHas('employee', function ($eq) use ($term) {
+                            $eq->where('first_name', 'like', "%{$term}%")
+                                ->orWhere('last_name', 'like', "%{$term}%")
+                                ->orWhere('employee_code', 'like', "%{$term}%");
+                        });
+                });
+            })
+            ->orderByDesc('assigned_at')
+            ->get();
+
+        $rows = $assets->map(fn (EmployeeAsset $a) => [
+            $a->employee?->employee_code ?? '—',
+            $a->employee?->full_name ?? "#{$a->employee_id}",
+            $a->name,
+            EmployeeAsset::CATEGORIES[$a->category] ?? $a->category,
+            $a->asset_code ?? $a->serial_number ?? '—',
+            number_format((float) $a->estimated_value, 2, ',', '.').' AOA',
+            EmployeeAsset::STATUSES[$a->status] ?? $a->status,
+        ])->values()->all();
+
+        $totalValue = (float) $assets->sum('estimated_value');
+
+        return $pdfService->download(
+            request: $request,
+            title: 'Relatório de Activos e Bens Atribuídos',
+            subtitle: 'Inventário de equipamentos e bens sob responsabilidade de funcionários',
+            filename: 'relatorio-activos-'.now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Funcionário'],
+                ['label' => 'Activo'],
+                ['label' => 'Categoria'],
+                ['label' => 'Ref. / Série'],
+                ['label' => 'Valor Estimado', 'align' => 'right'],
+                ['label' => 'Estado'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            filtersSummary: [
+                'Categoria' => $request->input('category') ? (EmployeeAsset::CATEGORIES[$request->input('category')] ?? $request->input('category')) : '',
+                'Estado' => $request->input('status') ? (EmployeeAsset::STATUSES[$request->input('status')] ?? $request->input('status')) : '',
+            ],
+            totals: [
+                ['label' => 'Activos', 'value' => (string) count($rows)],
+                ['label' => 'Valor Total Estimado', 'value' => number_format($totalValue, 2, ',', '.').' AOA'],
+            ],
+        );
+    }
+
     protected function formatAsset(EmployeeAsset $asset): array
     {
         return [
@@ -168,6 +292,11 @@ class EmployeeAssetController extends BaseController
             'assigned_by' => $asset->assignedByUser ? [
                 'id' => $asset->assignedByUser->id,
                 'name' => $asset->assignedByUser->name,
+            ] : null,
+            'employee' => $asset->relationLoaded('employee') && $asset->employee ? [
+                'id' => $asset->employee->id,
+                'full_name' => $asset->employee->full_name,
+                'employee_code' => $asset->employee->employee_code,
             ] : null,
             'return_notes' => $asset->return_notes,
             'notes' => $asset->notes,

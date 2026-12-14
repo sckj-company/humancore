@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\PasswordResetController;
 use App\Http\Controllers\Api\V1\Chat\ChatController;
 use App\Http\Controllers\Api\V1\Compensation\BenefitController;
+use App\Http\Controllers\Api\V1\Compensation\BonusController;
 use App\Http\Controllers\Api\V1\Compensation\DeductionController;
 use App\Http\Controllers\Api\V1\Contract\ContractController;
 use App\Http\Controllers\Api\V1\Dashboard\DashboardController;
@@ -257,6 +258,11 @@ Route::prefix('v1')->group(function () {
                 Route::post('employees/{employee}/contracts', [EmployeeController::class, 'storeContract']);
 
                 // Activos atribuídos aos funcionários
+                Route::get('assets', [EmployeeAssetController::class, 'indexGeneral']);
+                Route::post('assets', [EmployeeAssetController::class, 'storeGeneral']);
+                Route::put('assets/{asset}', [EmployeeAssetController::class, 'updateGeneral']);
+                Route::delete('assets/{asset}', [EmployeeAssetController::class, 'destroyGeneral']);
+                Route::post('assets/report.pdf', [EmployeeAssetController::class, 'reportPdf']);
                 Route::get('employees/{employee}/assets', [EmployeeAssetController::class, 'index']);
                 Route::post('employees/{employee}/assets', [EmployeeAssetController::class, 'store']);
                 Route::put('employees/{employee}/assets/{asset}', [EmployeeAssetController::class, 'update']);
@@ -264,6 +270,7 @@ Route::prefix('v1')->group(function () {
 
                 // Contratos & Rescisão Contratual
                 Route::apiResource('contracts', ContractController::class);
+                Route::post('contracts/report.pdf', [ContractController::class, 'reportPdf']);
                 Route::post('contracts/{contract}/homologate', [ContractController::class, 'homologate']);
                 Route::post('contracts/{contract}/deactivate', [ContractController::class, 'deactivate']);
                 Route::post('contracts/{contract}/termination-preview', [ContractController::class, 'terminationPreview']);
@@ -284,6 +291,7 @@ Route::prefix('v1')->group(function () {
 
                 Route::get('educations', [EmployeeEducationController::class, 'indexGeneral']);
                 Route::post('educations', [EmployeeEducationController::class, 'storeGeneral']);
+                Route::post('educations/report.pdf', [EmployeeEducationController::class, 'reportPdfGeneral']);
                 Route::put('educations/{education}', [EmployeeEducationController::class, 'updateGeneral']);
                 Route::delete('educations/{education}', [EmployeeEducationController::class, 'destroyGeneral']);
                 Route::get('educations/{education}/receipt.pdf', [EmployeeEducationController::class, 'receiptPdfGeneral']);
@@ -397,6 +405,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('attendance/my-history', [AttendanceController::class, 'myHistory']);
                 Route::get('attendance/report', [AttendanceReportController::class, 'index']);
                 Route::get('attendance/report.pdf', [AttendanceReportController::class, 'pdf']);
+                Route::post('attendance/list-report.pdf', [AttendanceController::class, 'listReportPdf']);
                 Route::get('attendance', [AttendanceController::class, 'index']);
                 Route::put('attendance/{record}', [AttendanceController::class, 'update']);
                 Route::post('attendance/{record}/justify', [AttendanceController::class, 'justify']);
@@ -453,6 +462,7 @@ Route::prefix('v1')->group(function () {
                 Route::put('leave/{leave}', [LeaveController::class, 'update']);
                 Route::get('leave/{leave}/receipt.pdf', [LeaveController::class, 'receiptPdf']);
                 Route::post('leave/receipt-preview.pdf', [LeaveController::class, 'receiptPreviewPdf']);
+                Route::post('leave/report.pdf', [LeaveController::class, 'reportPdf']);
                 Route::get('leave/{leave}/documents/{kind}', [LeaveController::class, 'downloadDocument'])->whereIn('kind', ['justification', 'signed']);
                 Route::post('leave/{leave}/documents/{kind}', [LeaveController::class, 'uploadDocument'])->whereIn('kind', ['justification', 'signed']);
                 Route::post('leave/{leave}/approve', [LeaveController::class, 'approve']);
@@ -466,6 +476,7 @@ Route::prefix('v1')->group(function () {
                 Route::put('leaves/{leave}', [LeaveController::class, 'update']);
                 Route::get('leaves/{leave}/receipt.pdf', [LeaveController::class, 'receiptPdf']);
                 Route::post('leaves/receipt-preview.pdf', [LeaveController::class, 'receiptPreviewPdf']);
+                Route::post('leaves/report.pdf', [LeaveController::class, 'reportPdf']);
             });
 
             // Settings
@@ -477,6 +488,7 @@ Route::prefix('v1')->group(function () {
             Route::middleware('plan.feature:documents_storage')->group(function () {
                 Route::get('documents', [EmployeeDocumentController::class, 'index']);
                 Route::post('documents', [EmployeeDocumentController::class, 'store'])->middleware('plan.quota:max_storage_mb');
+                Route::post('documents/report.pdf', [EmployeeDocumentController::class, 'reportPdf']);
                 Route::patch('documents/{document}/verify', [EmployeeDocumentController::class, 'toggleVerify']);
                 Route::get('documents/{document}/preview', [EmployeeDocumentController::class, 'preview']);
                 Route::get('documents/{document}/download', [EmployeeDocumentController::class, 'download']);
@@ -507,6 +519,7 @@ Route::prefix('v1')->group(function () {
             Route::middleware('plan.feature:schedules_shifts')->group(function () {
                 Route::apiResource('shifts', ShiftController::class);
                 Route::apiResource('employee-schedules', EmployeeScheduleController::class);
+                Route::post('employee-schedules/report.pdf', [EmployeeScheduleController::class, 'reportPdf']);
                 Route::get('my-schedule', [EmployeeScheduleController::class, 'mySchedule']);
             });
             Route::apiResource('holidays', HolidayController::class)
@@ -535,10 +548,14 @@ Route::prefix('v1')->group(function () {
                 Route::post('trainings/assignments/{assignment}/complete', [TrainingController::class, 'complete']);
             });
 
-            // Benefícios e Descontos
+            // Benefícios, Bónus e Descontos
             Route::apiResource('benefits', BenefitController::class)->middleware('plan.feature:benefits');
+            Route::post('benefits/report.pdf', [BenefitController::class, 'reportPdf'])->middleware('plan.feature:benefits');
+            Route::apiResource('bonuses', BonusController::class);
+            Route::post('bonuses/report.pdf', [BonusController::class, 'reportPdf']);
             Route::middleware('plan.feature:deductions_installments')->group(function () {
                 Route::apiResource('deductions', DeductionController::class);
+                Route::post('deductions/report.pdf', [DeductionController::class, 'reportPdf']);
                 Route::post('deductions/{deduction}/approve', [DeductionController::class, 'approve']);
                 Route::post('deductions/{deduction}/cancel', [DeductionController::class, 'cancel']);
                 Route::get('deductions/{deduction}/receipt.pdf', [DeductionController::class, 'receiptPdf']);

@@ -32,7 +32,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { NationalitySelect } from '@/components/shared/nationality-select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select,
   SelectContent,
@@ -656,30 +655,40 @@ export function EmployeeCreatePage() {
         description={t('employeeCreate.pageDescription')}
       />
 
-      {/* Main Two-Tab Form */}
+      {/* Stepper Linear (sem Tabs) */}
       <form onSubmit={handleSaveAll} className="space-y-6">
-        <Tabs value={activeTab} onValueChange={(v) => switchTab(v as 'dados-basicos' | 'contrato')}>
-          <TabsList className="grid w-full grid-cols-2 max-w-md h-11 p-1 bg-muted">
-            <TabsTrigger value="dados-basicos" className="gap-2 text-sm font-medium">
+        <div className="space-y-6">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant={activeTab === 'dados-basicos' ? 'default' : 'outline'}
+              className="gap-2 text-sm font-medium"
+              onClick={() => switchTab('dados-basicos')}
+            >
               <User className="h-4 w-4" />
-              {t('employeeCreate.tabs.basicData')}
+              1. {t('employeeCreate.tabs.basicData')}
               {Object.keys(formErrors).some((k) => ['first_name', 'email', 'phone'].includes(k)) && (
                 <span className="h-2 w-2 rounded-full bg-destructive" />
               )}
-            </TabsTrigger>
-            <TabsTrigger value="contrato" className="gap-2 text-sm font-medium">
+            </Button>
+            <Button
+              type="button"
+              variant={activeTab === 'contrato' ? 'default' : 'outline'}
+              className="gap-2 text-sm font-medium"
+              onClick={() => switchTab('contrato')}
+            >
               <FileText className="h-4 w-4" />
-              {t('employeeCreate.tabs.contractDocuments')}
+              2. {t('employeeCreate.tabs.contractDocuments')}
               {documents.length > 0 && (
                 <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[10px]">
                   {documents.length}
                 </Badge>
               )}
-            </TabsTrigger>
-          </TabsList>
+            </Button>
+          </div>
 
-          {/* ================= ABA 1: DADOS BÁSICOS ================= */}
-          <TabsContent value="dados-basicos" className="space-y-6 mt-4">
+          {activeTab === 'dados-basicos' && (
+            <div className="space-y-6">
             {/* Card 1: Foto e Identificação */}
             <Card>
               <CardHeader>
@@ -1292,10 +1301,11 @@ export function EmployeeCreatePage() {
                 </div>
               </CardContent>
             </Card>
-          </TabsContent>
+            </div>
+          )}
 
-          {/* ================= ABA 2: CONTRATO & DOCUMENTOS ================= */}
-          <TabsContent value="contrato" className="space-y-6 mt-4">
+          {activeTab === 'contrato' && (
+            <div className="space-y-6">
             {/* Card 1: Termos e Condições do Contrato */}
             <Card>
               <CardHeader>
@@ -1817,8 +1827,9 @@ export function EmployeeCreatePage() {
                 </div>
               </CardContent>
             </Card>
-          </TabsContent>
-        </Tabs>
+            </div>
+          )}
+        </div>
 
         {/* Global Footer Actions with SINGLE Save Button (Non-sticky to avoid jumping) */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl border border-border bg-card shadow-sm mt-8">

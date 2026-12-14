@@ -8,6 +8,7 @@ use App\Models\Deduction;
 use App\Models\DeductionInstallment;
 use App\Models\Employee;
 use App\Services\CloudinaryService;
+use App\Services\Report\ModuleReportPdfService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -50,7 +51,20 @@ class DeductionController extends BaseController
                         });
                 });
             })
-            ->when($request->filled('deduction_type'), fn ($q) => $q->where('deduction_type', $request->string('deduction_type')))
+            ->when($request->filled('deduction_type'), function ($q) use ($request) {
+                $type = $request->string('deduction_type')->toString();
+                if ($type === 'other_group') {
+                    $q->whereNotIn('deduction_type', ['advance', 'fine', 'debit']);
+                } else {
+                    $q->where('deduction_type', $type);
+                }
+            })
+            ->when($request->filled('exclude_types'), function ($q) use ($request) {
+                $excluded = array_filter(array_map('trim', explode(',', $request->string('exclude_types')->toString())));
+                if (count($excluded) > 0) {
+                    $q->whereNotIn('deduction_type', $excluded);
+                }
+            })
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->orderBy($request->string('sort_by', 'created_at'), $request->string('sort_dir', 'desc'))
@@ -655,5 +669,89 @@ class DeductionController extends BaseController
                 'status' => $deduction->status === 'cancelled' ? 'cancelled' : 'pending',
             ]);
         }
+    }
+
+    public function reportPdf(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
+    {
+        $this->authorize('viewAny', Deduction::class);
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+
+        $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
+        $type = $request->input('deduction_type');
+
+        $items = Deduction::query()
+            ->with(['employee:id,first_name,last_name,employee_code,department_id'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDepartmentIds)))
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
+            ->when($type, function ($q) use ($type) {
+                if ($type === 'other_group') {
+                    $q->whereNotIn('deduction_type', ['advance', 'fine', 'debit']);
+                } else {
+                    $q->where('deduction_type', $type);
+                }
+            })
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = (string) $request->input('search');
+                $q->where(function ($sq) use ($term) {
+                    $sq->where('name', 'like', "%{$term}%")
+                        ->orWhereHas('employee', function ($eq) use ($term) {
+                            $eq->where('first_name', 'like', "%{$term}%")
+                                ->orWhere('last_name', 'like', "%{$term}%")
+                                ->orWhere('employee_code', 'like', "%{$term}%");
+                        });
+                });
+            })
+            ->orderByDesc('created_at')
+            ->get();
+
+        $typeTitle = match ($type) {
+            'advance' => 'Vales / Adiantamentos',
+            'fine' => 'Multas',
+            'debit' => 'Débitos',
+            'other_group' => 'Outros Descontos',
+            default => 'Descontos',
+        };
+
+        $rows = $items->map(fn (Deduction $d) => [
+            $d->employee?->employee_code ?? '—',
+            $d->employee?->full_name ?? "#{$d->employee_id}",
+            $d->name,
+            Deduction::TYPES[$d->deduction_type] ?? $d->deduction_type,
+            $d->amount_type === 'percentage'
+                ? number_format((float) $d->percentage, 2, ',', '.').'%'
+                : number_format((float) $d->amount, 2, ',', '.').' AOA',
+            $d->total_amount !== null ? number_format((float) $d->total_amount, 2, ',', '.').' AOA' : '—',
+            Deduction::STATUSES[$d->status] ?? $d->status,
+        ])->values()->all();
+
+        $totalSum = (float) $items->sum(fn (Deduction $d) => $d->total_amount !== null ? (float) $d->total_amount : (float) $d->amount);
+
+        return $pdfService->download(
+            request: $request,
+            title: "Relatório de {$typeTitle}",
+            subtitle: 'Controlo de descontos e deduções salariais',
+            filename: 'relatorio-descontos-'.now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Funcionário'],
+                ['label' => 'Descrição'],
+                ['label' => 'Tipo'],
+                ['label' => 'Valor / Parcela', 'align' => 'right'],
+                ['label' => 'Montante Total', 'align' => 'right'],
+                ['label' => 'Estado'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            filtersSummary: [
+                'Categoria' => $typeTitle,
+                'Estado' => $request->input('status') ? (Deduction::STATUSES[$request->input('status')] ?? $request->input('status')) : '',
+            ],
+            totals: [
+                ['label' => 'Registos', 'value' => (string) count($rows)],
+                ['label' => 'Soma Total', 'value' => number_format($totalSum, 2, ',', '.').' AOA'],
+            ],
+        );
     }
 }

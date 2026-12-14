@@ -22,6 +22,7 @@ class Deduction extends Model
         'loan' => 'Empréstimo',
         'advance' => 'Adiantamento',
         'fine' => 'Multa',
+        'debit' => 'Débito',
         'pension' => 'Pensão Alimentícia',
         'insurance' => 'Seguro',
         'garnishment' => 'Penhora',

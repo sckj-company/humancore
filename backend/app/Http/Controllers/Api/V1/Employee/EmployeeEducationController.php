@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\EmployeeEducation;
 use App\Models\Tenant;
 use App\Services\DocumentStorageService;
+use App\Services\Report\ModuleReportPdfService;
 use App\Services\Tenant\TenantManager;
 use App\Support\PdfDocument;
 use Illuminate\Http\JsonResponse;
@@ -36,8 +37,9 @@ class EmployeeEducationController extends BaseController
         $this->authorizeGeneralView($request);
 
         $educations = EmployeeEducation::query()
-            ->whereNull('employee_id')
-            ->with('creator:id,name')
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when(! $request->filled('employee_id') && ! $request->boolean('include_employees'), fn ($q) => $q->whereNull('employee_id'))
+            ->with(['creator:id,name', 'employee:id,first_name,last_name,employee_code'])
             ->orderByDesc('occurred_on')
             ->orderByDesc('id')
             ->get();
@@ -412,5 +414,48 @@ class EmployeeEducationController extends BaseController
         }
 
         $this->authorizeGeneralManage($request);
+    }
+
+    public function reportPdfGeneral(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
+    {
+        $this->authorizeGeneralView($request);
+        $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
+
+        $educations = EmployeeEducation::query()
+            ->with(['employee:id,first_name,last_name,employee_code'])
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when(! $request->filled('employee_id') && ! $request->boolean('include_employees') && count($ids) === 0, fn ($q) => $q->whereNull('employee_id'))
+            ->orderByDesc('occurred_on')
+            ->get();
+
+        $rows = $educations->map(fn (EmployeeEducation $e) => [
+            $e->employee?->employee_code ?? 'Geral',
+            $e->employee?->full_name ?? 'Registo Geral',
+            $e->title,
+            $e->category ?? '—',
+            $e->severity ?? '—',
+            $e->occurred_on?->format('d/m/Y') ?? '—',
+        ])->values()->all();
+
+        return $pdfService->download(
+            request: $request,
+            title: 'Relatório de Educação & Advertências',
+            subtitle: 'Registos disciplinares, advertências e formações internas',
+            filename: 'relatorio-educacao-'.now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Funcionário'],
+                ['label' => 'Título'],
+                ['label' => 'Categoria'],
+                ['label' => 'Gravidade'],
+                ['label' => 'Data'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            totals: [
+                ['label' => 'Total de Registos', 'value' => (string) count($rows)],
+            ],
+        );
     }
 }

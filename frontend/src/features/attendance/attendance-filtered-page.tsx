@@ -1,0 +1,357 @@
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertCircle, CheckCircle2, FileDown, Loader2, Plus } from 'lucide-react'
+import { toast } from 'sonner'
+import { api, getApiErrorMessage } from '@/lib/api'
+import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
+import { Card, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Switch } from '@/components/ui/switch'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
+import { ReportExportBar } from '@/components/shared/report-export-bar'
+import type { Paginated } from '@/types'
+
+interface AttendanceRow {
+  id: number
+  employee_id: number
+  date: string
+  clock_in: string | null
+  clock_out: string | null
+  total_worked: number | null
+  status: string
+  late_minutes: number
+  deduct_from_salary?: boolean
+  notes: string | null
+  late_document_path?: string | null
+  shift?: { id: number; name: string; start_time: string; end_time: string } | null
+  employee?: { id: number; full_name: string; employee_code: string }
+}
+
+interface AttendanceFilteredPageProps {
+  statusFilter: 'late' | 'absent'
+}
+
+export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageProps) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const qc = useQueryClient()
+  const user = useAuthStore((s) => s.user)
+  const canManage = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager', 'manager'])
+
+  const [search, setSearch] = useState('')
+  const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [manualForm, setManualForm] = useState({
+    employee_id: '',
+    date: new Date().toISOString().slice(0, 10),
+    clock_in: statusFilter === 'late' ? '08:30' : '',
+    clock_out: statusFilter === 'late' ? '17:00' : '',
+    deduct_from_salary: statusFilter === 'absent',
+    notes: '',
+  })
+
+  useEffect(() => {
+    const paramEmp = searchParams.get('employee_id') ?? ''
+    setEmployeeId(paramEmp)
+    setSelectedIds([])
+    setManualForm((prev) => ({ ...prev, employee_id: paramEmp }))
+  }, [statusFilter, searchParams])
+
+  const query = useQuery({
+    queryKey: ['attendance-filtered', statusFilter, search, employeeId, dateFrom, dateTo],
+    queryFn: () =>
+      api.get<Paginated<AttendanceRow>>('attendance', {
+        status: statusFilter,
+        search: search || undefined,
+        employee_id: employeeId ? Number(employeeId) : undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+        per_page: 30,
+      }),
+  })
+
+  const createManual = useMutation({
+    mutationFn: () =>
+      api.post('attendance/manual', {
+        employee_id: Number(manualForm.employee_id),
+        date: manualForm.date,
+        status: statusFilter,
+        clock_in: manualForm.clock_in || null,
+        clock_out: manualForm.clock_out || null,
+        deduct_from_salary: manualForm.deduct_from_salary,
+        notes: manualForm.notes || null,
+      }),
+    onSuccess: () => {
+      toast.success(statusFilter === 'late' ? 'Atraso registado com sucesso.' : 'Falta injustificada registada com sucesso.')
+      setDialogOpen(false)
+      qc.invalidateQueries({ queryKey: ['attendance-filtered'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao registar ocorrência.')),
+  })
+
+  const isLate = statusFilter === 'late'
+  const title = isLate ? 'Atrasos' : 'Faltas Injustificadas'
+  const description = isLate
+    ? 'Controlo de atrasos registados, minutos acumulados e comprovativos'
+    : 'Registo e acompanhamento de faltas injustificadas por funcionário'
+
+  const rows = query.data?.data ?? []
+  const allIds = rows.map((r) => r.id)
+  const allSelected = allIds.length > 0 && allIds.every((id) => selectedIds.includes(id))
+
+  const toggleAll = () => {
+    setSelectedIds((prev) => (allSelected ? prev.filter((id) => !allIds.includes(id)) : [...new Set([...prev, ...allIds])]))
+  }
+  const toggleOne = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Presença"
+        title={title}
+        description={description}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <ReportExportBar
+              endpoint="attendance/list-report.pdf"
+              filenamePrefix={isLate ? 'relatorio-atrasos' : 'relatorio-faltas-injustificadas'}
+              selectedIds={selectedIds}
+              onClearSelection={() => setSelectedIds([])}
+              filters={{
+                status: statusFilter,
+                employee_id: employeeId ? Number(employeeId) : undefined,
+                date_from: dateFrom || undefined,
+                date_to: dateTo || undefined,
+                search: search || undefined,
+              }}
+            />
+            {canManage && (
+              <Button onClick={() => setDialogOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                {isLate ? 'Registar Atraso' : 'Registar Falta'}
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      <Card>
+        <CardContent className="flex flex-wrap items-end gap-3 pt-6">
+          <div className="flex-1 min-w-[200px] space-y-1.5">
+            <Label className="text-xs">Pesquisar</Label>
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Nome ou código do funcionário..."
+            />
+          </div>
+          <div className="w-[240px] space-y-1.5">
+            <Label className="text-xs">Funcionário</Label>
+            <EmployeeCombobox
+              allowAll
+              value={employeeId}
+              onChange={(v) => {
+                setEmployeeId(v)
+                const next = new URLSearchParams(searchParams)
+                if (v) next.set('employee_id', v)
+                else next.delete('employee_id')
+                setSearchParams(next, { replace: true })
+              }}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">De</Label>
+            <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-[150px]" />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Até</Label>
+            <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-[150px]" />
+          </div>
+        </CardContent>
+      </Card>
+
+      {query.isLoading && <LoadingState />}
+      {query.isError && <ErrorState message="Não foi possível carregar os registos." onRetry={query.refetch} />}
+      {!query.isLoading && rows.length === 0 && (
+        <EmptyState
+          title={`Sem ${title.toLowerCase()}`}
+          description="Não existem registos para os filtros selecionados."
+        />
+      )}
+
+      {rows.length > 0 && (
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px]">
+                <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="w-10 px-4 py-3">
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                    </th>
+                    <th className="px-4 py-3 font-medium">Funcionário</th>
+                    <th className="px-4 py-3 font-medium">Data</th>
+                    <th className="px-4 py-3 font-medium">Turno</th>
+                    <th className="px-4 py-3 font-medium">Entrada / Saída</th>
+                    <th className="px-4 py-3 font-medium text-right">{isLate ? 'Atraso' : 'Desconto Salarial'}</th>
+                    <th className="px-4 py-3 font-medium">Observações</th>
+                    <th className="px-4 py-3 font-medium text-right">Comprovativo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border text-sm">
+                  {rows.map((r) => (
+                    <tr key={r.id} className="hover:bg-muted/30">
+                      <td className="px-4 py-3">
+                        <Checkbox
+                          checked={selectedIds.includes(r.id)}
+                          onCheckedChange={() => toggleOne(r.id)}
+                          aria-label={`Selecionar registo ${r.id}`}
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium">{r.employee?.full_name ?? `#${r.employee_id}`}</p>
+                        <p className="text-xs text-muted-foreground">{r.employee?.employee_code}</p>
+                      </td>
+                      <td className="px-4 py-3 font-medium">{r.date}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{r.shift?.name ?? '—'}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {r.clock_in ? r.clock_in.slice(0, 5) : '—'} – {r.clock_out ? r.clock_out.slice(0, 5) : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {isLate ? (
+                          <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30">
+                            {r.late_minutes} min
+                          </Badge>
+                        ) : (
+                          <Badge variant={r.deduct_from_salary ? 'destructive' : 'secondary'}>
+                            {r.deduct_from_salary ? 'Com desconto' : 'Sem desconto'}
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 max-w-[220px] truncate text-xs text-muted-foreground">
+                        {r.notes || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              api.downloadFile(`attendance/${r.id}/late-declaration.pdf`, `comprovativo-${r.date}.pdf`)
+                            }
+                          >
+                            <FileDown className="h-3.5 w-3.5 mr-1" />
+                            PDF
+                          </Button>
+                          {r.late_document_path ? (
+                            <CheckCircle2 className="h-4 w-4 text-success" />
+                          ) : (
+                            <AlertCircle className="h-4 w-4 text-muted-foreground/40" />
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{isLate ? 'Registar Atraso' : 'Registar Falta Injustificada'}</DialogTitle>
+            <DialogDescription>Pesquise e selecione o funcionário para registar a ocorrência.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Funcionário *</Label>
+              <EmployeeCombobox
+                value={manualForm.employee_id}
+                onChange={(v) => setManualForm((p) => ({ ...p, employee_id: v }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Data *</Label>
+              <Input
+                type="date"
+                value={manualForm.date}
+                onChange={(e) => setManualForm((p) => ({ ...p, date: e.target.value }))}
+              />
+            </div>
+            {isLate && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Hora de Entrada</Label>
+                  <Input
+                    type="time"
+                    value={manualForm.clock_in}
+                    onChange={(e) => setManualForm((p) => ({ ...p, clock_in: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Hora de Saída</Label>
+                  <Input
+                    type="time"
+                    value={manualForm.clock_out}
+                    onChange={(e) => setManualForm((p) => ({ ...p, clock_out: e.target.value }))}
+                  />
+                </div>
+              </div>
+            )}
+            <div className="flex items-center justify-between rounded-lg border border-border p-3">
+              <div>
+                <Label className="text-sm font-medium">Descontar no salário</Label>
+                <p className="text-xs text-muted-foreground">Aplicar impacto financeiro no processamento salarial</p>
+              </div>
+              <Switch
+                checked={manualForm.deduct_from_salary}
+                onCheckedChange={(checked) => setManualForm((p) => ({ ...p, deduct_from_salary: checked }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Observações</Label>
+              <Textarea
+                rows={2}
+                value={manualForm.notes}
+                onChange={(e) => setManualForm((p) => ({ ...p, notes: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
+            <Button
+              disabled={!manualForm.employee_id || !manualForm.date || createManual.isPending}
+              onClick={() => createManual.mutate()}
+            >
+              {createManual.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

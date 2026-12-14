@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Gift, Plus, Pencil, Trash2, Loader2 } from 'lucide-react'
@@ -26,8 +27,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PageHeader, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
+import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DataTable } from '@/components/data/data-table'
-import type { Benefit, BenefitType, AmountType, Paginated, EmployeeSummary } from '@/types'
+import type { Benefit, BenefitType, AmountType, Paginated } from '@/types'
 
 const benefitTypeOptions: BenefitType[] = [
   'health_insurance',
@@ -107,6 +111,7 @@ function toPayload(form: BenefitFormState) {
 
 export function BenefitsPage() {
   const { t } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_benefit')
   const canUpdate = hasPermission(user, 'update_benefit')
@@ -115,16 +120,23 @@ export function BenefitsPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editTarget, setEditTarget] = useState<Benefit | null>(null)
   const qc = useQueryClient()
 
+  useEffect(() => {
+    setEmployeeFilter(searchParams.get('employee_id') ?? '')
+  }, [searchParams])
+
   const benefits = useQuery({
-    queryKey: ['benefits', search, statusFilter, typeFilter],
+    queryKey: ['benefits', search, statusFilter, typeFilter, employeeFilter],
     queryFn: () =>
       api.get<Paginated<Benefit>>('benefits', {
         search: search || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
         benefit_type: typeFilter !== 'all' ? typeFilter : undefined,
+        employee_id: employeeFilter ? Number(employeeFilter) : undefined,
         per_page: 30,
       }),
   })
@@ -138,13 +150,39 @@ export function BenefitsPage() {
     onError: (e) => toast.error(getApiErrorMessage(e, t('benefitsPage.error'))),
   })
 
+  const rows = benefits.data?.data ?? []
+  const allIds = rows.map((r) => r.id)
+  const allSelected = allIds.length > 0 && allIds.every((id) => selectedIds.includes(id))
+  const toggleAll = () => {
+    setSelectedIds((prev) => (allSelected ? prev.filter((id) => !allIds.includes(id)) : [...new Set([...prev, ...allIds])]))
+  }
+  const toggleOne = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow={t('benefitsPage.eyebrow')}
         title={t('benefitsPage.title')}
         description={t('benefitsPage.description')}
-        actions={canCreate ? <NewBenefitDialog onCreated={() => benefits.refetch()} /> : undefined}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <ReportExportBar
+              endpoint="benefits/report.pdf"
+              filenamePrefix="relatorio-beneficios"
+              selectedIds={selectedIds}
+              onClearSelection={() => setSelectedIds([])}
+              filters={{
+                search: search || undefined,
+                status: statusFilter !== 'all' ? statusFilter : undefined,
+                benefit_type: typeFilter !== 'all' ? typeFilter : undefined,
+                employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+              }}
+            />
+            {canCreate ? <NewBenefitDialog onCreated={() => benefits.refetch()} /> : undefined}
+          </div>
+        }
       />
 
       <Card>
@@ -155,6 +193,20 @@ export function BenefitsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('benefitsPage.searchPlaceholder')}
+            />
+          </div>
+          <div className="w-[240px] space-y-1.5">
+            <Label className="text-xs">{t('benefitsPage.employee')}</Label>
+            <EmployeeCombobox
+              allowAll
+              value={employeeFilter}
+              onChange={(v) => {
+                setEmployeeFilter(v)
+                const next = new URLSearchParams(searchParams)
+                if (v) next.set('employee_id', v)
+                else next.delete('employee_id')
+                setSearchParams(next, { replace: true })
+              }}
             />
           </div>
           <div className="space-y-1.5">
@@ -194,6 +246,19 @@ export function BenefitsPage() {
         emptyTitle={t('benefitsPage.empty')}
         emptyDescription={t('benefitsPage.emptyDescription')}
         columns={[
+          {
+            id: 'select',
+            header: (
+              <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+            ) as unknown as string,
+            cell: (r) => (
+              <Checkbox
+                checked={selectedIds.includes(r.id)}
+                onCheckedChange={() => toggleOne(r.id)}
+                aria-label={`Selecionar ${r.name}`}
+              />
+            ),
+          },
           {
             id: 'employee',
             header: t('benefitsPage.employee'),
@@ -328,12 +393,6 @@ function BenefitFormDialog({
   const qc = useQueryClient()
   const [form, setForm] = useState<BenefitFormState>(initial ?? emptyForm)
 
-  const { data: employeeOptions } = useQuery({
-    queryKey: ['employees', 'select'],
-    queryFn: () => api.get<Paginated<EmployeeSummary>>('employees', { per_page: 200 }),
-    enabled: open,
-  })
-
   const save = useMutation({
     mutationFn: () =>
       editing
@@ -362,16 +421,11 @@ function BenefitFormDialog({
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5 md:col-span-2">
             <Label>{t('benefitsPage.employee')} *</Label>
-            <Select value={form.employee_id} onValueChange={(v) => setForm({ ...form, employee_id: v })}>
-              <SelectTrigger><SelectValue placeholder={t('common.select')} /></SelectTrigger>
-              <SelectContent>
-                {employeeOptions?.data?.map((e) => (
-                  <SelectItem key={e.id} value={String(e.id)}>
-                    {e.full_name} ({e.employee_code})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <EmployeeCombobox
+              value={form.employee_id}
+              onChange={(v) => setForm({ ...form, employee_id: v })}
+              disabled={Boolean(editing)}
+            />
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <Label>{t('benefitsPage.name')} *</Label>

@@ -53,7 +53,13 @@
         };
         $startFmt = $leave->start_date ? \Carbon\Carbon::parse($leave->start_date)->format('d/m/Y') : '—';
         $endFmt = $leave->end_date ? \Carbon\Carbon::parse($leave->end_date)->format('d/m/Y') : '—';
-        $totalDays = (int) ($leave->total_days ?? 1);
+        $totalDaysFloat = (float) ($leave->total_days ?? 1);
+        $totalDaysFormatted = rtrim(rtrim(number_format($totalDaysFloat, 2, ',', '.'), '0'), ',');
+        $isHourly = (bool) ($leave->is_hourly ?? false);
+        $totalHoursFormatted = $leave->total_hours !== null
+            ? rtrim(rtrim(number_format((float) $leave->total_hours, 2, ',', '.'), '0'), ',')
+            : null;
+        $hourlyWindow = ($leave->start_time && $leave->end_time) ? "{$leave->start_time} – {$leave->end_time}" : null;
         $documentCode = $leave->id ? sprintf('AUS-%05d', $leave->id) : 'AUS-PREV';
     @endphp
     <style>
@@ -276,7 +282,16 @@
                 </td>
                 <td>
                     <span class="info-label">{!! $bi('Duração Total', '总天数') !!}</span>
-                    <div class="summary-val">{{ $totalDays }} {!! $bi('dia(s)', '天') !!}</div>
+                    @if($isHourly)
+                        <div class="summary-val">
+                            {{ $totalHoursFormatted ? $totalHoursFormatted.'h' : '' }} ({{ $totalDaysFormatted }} {!! $bi('dia', '天') !!})
+                        </div>
+                        @if($hourlyWindow)
+                            <div style="font-size: 7.5px; color: #475569; margin-top: 2px;">{{ $hourlyWindow }}</div>
+                        @endif
+                    @else
+                        <div class="summary-val">{{ $totalDaysFormatted }} {!! $bi('dia(s)', '天') !!}</div>
+                    @endif
                 </td>
                 <td>
                     <span class="info-label">{!! $bi('Enquadramento', '处理方式') !!}</span>

@@ -26,7 +26,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageHeader } from '@/components/shared/page-header'
 import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
@@ -232,29 +231,16 @@ export function ProfilePage() {
           </CardContent>
         </Card>
 
-        {/* Settings Tabs */}
-        <Card className="lg:col-span-2">
-          <Tabs defaultValue="personal" className="w-full">
+        {/* Settings Sections (sem Tabs) */}
+        <div className="lg:col-span-2 space-y-6">
+          <Card>
             <CardHeader>
-              <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="personal">
-                  <User className="mr-2 h-4 w-4" />
-                  {t('profilePage.personal')}
-                </TabsTrigger>
-                <TabsTrigger value="security">
-                  <Lock className="mr-2 h-4 w-4" />
-                  {t('profilePage.security')}
-                </TabsTrigger>
-                <TabsTrigger value="preferences">
-                  <MapPin className="mr-2 h-4 w-4" />
-                  {t('profilePage.preferences')}
-                </TabsTrigger>
-              </TabsList>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <User className="h-4 w-4 text-primary" />
+                {t('profilePage.personal')}
+              </CardTitle>
             </CardHeader>
-
-            {/* Personal Info */}
-            <TabsContent value="personal">
-              <CardContent>
+            <CardContent>
                 <form
                   onSubmit={profileForm.handleSubmit((data) => updateProfileMutation.mutate(data))}
                   className="space-y-4"
@@ -338,11 +324,16 @@ export function ProfilePage() {
                   </div>
                 </form>
               </CardContent>
-            </TabsContent>
+          </Card>
 
-            {/* Security */}
-            <TabsContent value="security">
-              <CardContent>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Lock className="h-4 w-4 text-primary" />
+                {t('profilePage.security')}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
                 <form
                   onSubmit={passwordForm.handleSubmit((data) => updatePasswordMutation.mutate(data))}
                   className="space-y-4"
@@ -428,11 +419,16 @@ export function ProfilePage() {
                   </div>
                 </form>
               </CardContent>
-            </TabsContent>
+          </Card>
 
-            {/* Preferences */}
-            <TabsContent value="preferences">
-              <CardContent>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <MapPin className="h-4 w-4 text-primary" />
+                {t('profilePage.preferences')}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
                 <div className="space-y-4">
                   <div>
                     <Label>{t('profilePage.language')}</Label>
@@ -460,9 +456,8 @@ export function ProfilePage() {
                   </div>
                 </div>
               </CardContent>
-            </TabsContent>
-          </Tabs>
-        </Card>
+          </Card>
+        </div>
       </div>
     </div>
   )
