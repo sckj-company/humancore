@@ -379,8 +379,10 @@ function CopyPermissionsControls({
 
 export function SuperAdminPage({
   section = 'tenants',
+  listModeProp = 'companies',
 }: {
   section?: 'tenants' | 'plans' | 'relationships' | 'billing' | 'permission-groups' | 'platform-users'
+  listModeProp?: 'companies' | 'compliance' | 'monthly_companies' | 'inss_approval'
 } = {}) {
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -404,8 +406,14 @@ export function SuperAdminPage({
       : 'active',
   )
   const [initialNow] = useState(() => new Date())
-  const [listMode, setListMode] = useState<'companies' | 'compliance' | 'monthly_companies' | 'inss_approval'>('companies')
+  const listMode = listModeProp
   const [reportPeriodicity, setReportPeriodicity] = useState<CompanyPayrollReportPeriodicity>('monthly')
+
+  useEffect(() => {
+    if ((listMode === 'monthly_companies' || listMode === 'inss_approval') && reportPeriodicity !== 'monthly') {
+      setReportPeriodicity('monthly')
+    }
+  }, [listMode, reportPeriodicity])
   const [reportYearInput, setReportYearInput] = useState<string>(() => String(new Date().getFullYear()))
   const [reportMonth, setReportMonth] = useState<number>(() => new Date().getMonth() + 1)
   const [reportQuarter, setReportQuarter] = useState<number>(() => Math.floor(new Date().getMonth() / 3) + 1)
@@ -1402,56 +1410,6 @@ export function SuperAdminPage({
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* Botões de contexto acima da listagem */}
-              <div className="flex flex-wrap items-center gap-2 border-b pb-3">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={listMode === 'companies' ? 'default' : 'outline'}
-                  onClick={() => setListMode('companies')}
-                >
-                  <Building2 className="mr-1.5 h-3.5 w-3.5" />
-                  {t('superAdminPage.registeredTenantsTab', { defaultValue: 'Lista de empresas' })}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={listMode === 'compliance' ? 'default' : 'outline'}
-                  onClick={() => setListMode('compliance')}
-                >
-                  <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
-                  {t('companyReports.monthlyReportModeBtn', { defaultValue: 'Relatório Mensal' })}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={listMode === 'monthly_companies' ? 'default' : 'outline'}
-                  onClick={() => {
-                    if (reportPeriodicity !== 'monthly') {
-                      setReportPeriodicity('monthly')
-                    }
-                    setListMode('monthly_companies')
-                  }}
-                >
-                  <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
-                  {t('companyReports.monthlyFormModeBtn', { defaultValue: 'Formulário Mensal' })}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={listMode === 'inss_approval' ? 'default' : 'outline'}
-                  onClick={() => {
-                    if (reportPeriodicity !== 'monthly') {
-                      setReportPeriodicity('monthly')
-                    }
-                    setListMode('inss_approval')
-                  }}
-                >
-                  <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
-                  {t('companyReports.inssApprovalModeBtn', { defaultValue: 'Relatório Aprovação INSS' })}
-                </Button>
-              </div>
-
               {/* Pesquisa + Estado */}
               <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                 <div className="relative flex-1 min-w-[200px]">
@@ -1533,7 +1491,7 @@ export function SuperAdminPage({
                       setReportPeriodicity(next)
                       setPage(1)
                       if (next !== 'monthly' && (listMode === 'monthly_companies' || listMode === 'inss_approval')) {
-                        setListMode('compliance')
+                        navigate('/admin/tenants/monthly-report')
                       }
                     }}
                   >

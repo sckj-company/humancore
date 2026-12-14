@@ -19,6 +19,7 @@ export const useUiStore = create<UiState>((set) => ({
     presence: true,
     deductions: true,
     bonuses: true,
+    'company-summary': true,
   },
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   setSidebarOpen: (open) => set({ sidebarOpen: open }),

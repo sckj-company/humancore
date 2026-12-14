@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Clock, ExternalLink, FileText, Filter, Fingerprint, Loader2, LogIn, LogOut, Pencil, Upload } from 'lucide-react'
+import { AlertCircle, Clock, ExternalLink, FileText, Filter, Fingerprint, Loader2, LogIn, LogOut, Pencil, Plus, Upload } from 'lucide-react'
 import { BiometricDevicesPanel } from './biometric-devices-panel'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -14,6 +14,8 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
@@ -357,7 +359,15 @@ function EmployeeAttendanceView() {
                       <td className="px-6 py-3 text-right font-mono">
                         {r.overtime_amount != null ? r.overtime_amount.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
                       </td>
-                      <td className="px-6 py-3 text-right font-mono text-muted-foreground">{formatMinutesToHours(r.late_minutes)}</td>
+                      <td className="px-6 py-3 text-right font-mono">
+                        {r.late_minutes > 0 ? (
+                          <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30 font-mono">
+                            {formatMinutesToHours(r.late_minutes)}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="px-6 py-3 text-right">
                         <Badge className={statusStyle[r.status] ?? ''} variant="secondary">
                           {r.status}
@@ -390,10 +400,24 @@ function AdminAttendanceView() {
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editing, setEditing] = useState<AttendanceDTO | null>(null)
   const [editForm, setEditForm] = useState({ clock_in: '', clock_out: '', status: 'present', notes: '', shift_id: '', deduct_from_salary: false })
+  const [createOpen, setCreateOpen] = useState(false)
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const [createForm, setCreateForm] = useState({
+    employee_id: '',
+    date: todayIso,
+    shift_id: '',
+    clock_in: '08:00',
+    clock_out: '17:00',
+    status: 'present',
+    deduct_from_salary: false,
+    notes: '',
+  })
   const queryClient = useQueryClient()
 
   useEffect(() => {
-    setEmployeeFilter(searchParams.get('employee_id') ?? '')
+    const paramEmp = searchParams.get('employee_id') ?? ''
+    setEmployeeFilter(paramEmp)
+    setCreateForm((p) => ({ ...p, employee_id: paramEmp }))
   }, [searchParams])
 
   const params: Record<string, string | number> = { per_page: 30 }
@@ -417,6 +441,66 @@ function AdminAttendanceView() {
     && schedule.shift,
   )
 
+  const { data: createScheduleData, isLoading: isLoadingCreateSchedules } = useQuery({
+    queryKey: ['attendance-creator-schedules', createForm.employee_id],
+    queryFn: () => api.get<Paginated<EmployeeSchedule>>('employee-schedules', { employee_id: createForm.employee_id, per_page: 100 }),
+    enabled: createOpen && Boolean(createForm.employee_id),
+  })
+  const createShifts = (createScheduleData?.data ?? []).filter((schedule) =>
+    schedule.is_active
+    && schedule.effective_from <= createForm.date
+    && (!schedule.effective_to || schedule.effective_to >= createForm.date)
+    && schedule.shift,
+  )
+
+  useEffect(() => {
+    if (createShifts.length === 1 && !createForm.shift_id) {
+      setCreateForm((p) => ({ ...p, shift_id: String(createShifts[0].shift_id) }))
+    } else if (createShifts.length > 0 && createForm.shift_id && !createShifts.some((s) => String(s.shift_id) === createForm.shift_id)) {
+      setCreateForm((p) => ({ ...p, shift_id: createShifts.length === 1 ? String(createShifts[0].shift_id) : '' }))
+    }
+  }, [createShifts.length, createForm.employee_id, createForm.date])
+
+  const selectedCreateShift = createShifts.find((s) => String(s.shift_id) === createForm.shift_id)?.shift ?? createShifts[0]?.shift ?? null
+  const estimatedLateMinutes = (() => {
+    if (!createForm.clock_in || !selectedCreateShift?.start_time) return 0
+    const [ih, im] = createForm.clock_in.split(':').map(Number)
+    const [sh, sm] = selectedCreateShift.start_time.split(':').map(Number)
+    if ([ih, im, sh, sm].some((n) => Number.isNaN(n))) return 0
+    return Math.max(0, (ih * 60 + im) - (sh * 60 + sm))
+  })()
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      api.post('attendance/manual', {
+        employee_id: Number(createForm.employee_id),
+        date: createForm.date,
+        shift_id: createForm.shift_id ? Number(createForm.shift_id) : undefined,
+        clock_in: createForm.clock_in || null,
+        clock_out: createForm.clock_out || null,
+        status: estimatedLateMinutes > 0 && createForm.status === 'present' ? 'late' : createForm.status,
+        deduct_from_salary: createForm.deduct_from_salary,
+        notes: createForm.notes || null,
+      }),
+    onSuccess: () => {
+      toast.success('Presença registada com sucesso.')
+      queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance-filtered'] })
+      setCreateOpen(false)
+      setCreateForm({
+        employee_id: employeeFilter || '',
+        date: todayIso,
+        shift_id: '',
+        clock_in: '08:00',
+        clock_out: '17:00',
+        status: 'present',
+        deduct_from_salary: false,
+        notes: '',
+      })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao registar presença.')),
+  })
+
   const editMutation = useMutation({
     mutationFn: () => {
       if (!editing) throw new Error(t('attendance.editError'))
@@ -433,6 +517,7 @@ function AdminAttendanceView() {
     onSuccess: () => {
       toast.success(t('attendance.updated'))
       queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance-filtered'] })
       setEditing(null)
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('attendance.editError'))),
@@ -491,17 +576,23 @@ function AdminAttendanceView() {
                 </Select>
               </div>
             </div>
-            <ReportExportBar
-              endpoint="attendance/list-report.pdf"
-              filenamePrefix="relatorio-presencas"
-              selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              filters={{
-                status: status !== 'all' ? status : undefined,
-                employee_id: employeeFilter ? Number(employeeFilter) : undefined,
-                search: search || undefined,
-              }}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportExportBar
+                endpoint="attendance/list-report.pdf"
+                filenamePrefix="relatorio-presencas"
+                selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
+                filters={{
+                  status: status !== 'all' ? status : undefined,
+                  employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+                  search: search || undefined,
+                }}
+              />
+              <Button onClick={() => setCreateOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                Registar Presença
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -570,7 +661,15 @@ function AdminAttendanceView() {
                       <td className="px-6 py-3 text-right font-mono">
                         {r.overtime_amount != null ? r.overtime_amount.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
                       </td>
-                      <td className="px-6 py-3 text-right font-mono text-muted-foreground">{formatMinutesToHours(r.late_minutes)}</td>
+                      <td className="px-6 py-3 text-right font-mono">
+                        {r.late_minutes > 0 ? (
+                          <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30 font-mono">
+                            {formatMinutesToHours(r.late_minutes)}
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="px-6 py-3 text-right">
                         <Badge className={statusStyle[r.status] ?? ''} variant="secondary">
                           {r.status}
@@ -598,6 +697,134 @@ function AdminAttendanceView() {
           </CardContent>
         </Card>
       )}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Registar Presença</DialogTitle>
+            <DialogDescription>
+              Pesquise o funcionário e registe a marcação. Atrasos e horas extras são calculados automaticamente pelo turno.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
+            <div className="space-y-1.5">
+              <Label>Funcionário *</Label>
+              <EmployeeCombobox
+                value={createForm.employee_id}
+                onChange={(v) => setCreateForm((p) => ({ ...p, employee_id: v, shift_id: '' }))}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Data *</Label>
+                <Input
+                  type="date"
+                  max={todayIso}
+                  value={createForm.date}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, date: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Estado</Label>
+                <Select value={createForm.status} onValueChange={(v) => setCreateForm((p) => ({ ...p, status: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {['present', 'late', 'absent', 'half_day', 'justified', 'sick', 'vacation', 'holiday'].map((v) => (
+                      <SelectItem key={v} value={v}>{t(`employeeDetail.attendanceStatus.${v}`, { defaultValue: v })}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {createForm.employee_id && (
+              createShifts.length > 0 ? (
+                <div className="space-y-1.5">
+                  <Label>Turno *</Label>
+                  <Select value={createForm.shift_id} onValueChange={(v) => setCreateForm((p) => ({ ...p, shift_id: v }))}>
+                    <SelectTrigger><SelectValue placeholder={t('attendance.selectShift')} /></SelectTrigger>
+                    <SelectContent>
+                      {createShifts.map((s) => (
+                        <SelectItem key={s.id} value={String(s.shift_id)}>
+                          {s.shift?.name} ({s.shift?.start_time}–{s.shift?.end_time})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : !isLoadingCreateSchedules && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>Este funcionário não possui turno ativo atribuído para esta data. Atribua um turno antes de registar presença.</span>
+                </div>
+              )
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Hora de Entrada</Label>
+                <Input
+                  type="time"
+                  value={createForm.clock_in}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, clock_in: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Hora de Saída</Label>
+                <Input
+                  type="time"
+                  value={createForm.clock_out}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, clock_out: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            {estimatedLateMinutes > 0 && (
+              <div className="flex items-center justify-between rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+                <span>Atraso detetado face ao turno ({selectedCreateShift?.start_time}):</span>
+                <strong>{formatMinutesToHours(estimatedLateMinutes)} (será listado em Atrasos)</strong>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between rounded-lg border border-border p-3">
+              <div>
+                <Label className="text-sm font-medium">{t('employeeDetail.text.deductSalary')}</Label>
+                <p className="text-xs text-muted-foreground">Aplicar impacto financeiro no processamento salarial</p>
+              </div>
+              <Switch
+                checked={createForm.deduct_from_salary}
+                onCheckedChange={(checked) => setCreateForm((p) => ({ ...p, deduct_from_salary: checked }))}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>{t('common.notes')}</Label>
+              <Textarea
+                rows={2}
+                value={createForm.notes}
+                onChange={(e) => setCreateForm((p) => ({ ...p, notes: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateOpen(false)}>{t('common.cancel')}</Button>
+            <Button
+              disabled={
+                !createForm.employee_id
+                || !createForm.date
+                || isLoadingCreateSchedules
+                || createShifts.length === 0
+                || (createShifts.length > 1 && !createForm.shift_id)
+                || createMutation.isPending
+              }
+              onClick={() => createMutation.mutate()}
+            >
+              {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Guardar Presença
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!editing} onOpenChange={(open) => { if (!open) setEditing(null) }}>
         <DialogContent>
           <DialogHeader>

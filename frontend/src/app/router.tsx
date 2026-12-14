@@ -198,7 +198,10 @@ export function AppRouter() {
           <Route path="/profile" element={<ProfilePage />} />
 
           {/* Rota exclusiva do Super Admin */}
-          <Route path="/admin/tenants" element={<SuperAdminRoute><SuperAdminPage section="tenants" /></SuperAdminRoute>} />
+          <Route path="/admin/tenants" element={<SuperAdminRoute><SuperAdminPage section="tenants" listModeProp="companies" /></SuperAdminRoute>} />
+          <Route path="/admin/tenants/monthly-report" element={<SuperAdminRoute><SuperAdminPage section="tenants" listModeProp="compliance" /></SuperAdminRoute>} />
+          <Route path="/admin/tenants/monthly-form" element={<SuperAdminRoute><SuperAdminPage section="tenants" listModeProp="monthly_companies" /></SuperAdminRoute>} />
+          <Route path="/admin/tenants/inss-approval" element={<SuperAdminRoute><SuperAdminPage section="tenants" listModeProp="inss_approval" /></SuperAdminRoute>} />
           <Route path="/admin/plans" element={<SuperAdminRoute><SuperAdminPage section="plans" /></SuperAdminRoute>} />
           <Route path="/admin/relationships" element={<SuperAdminRoute><SuperAdminPage section="relationships" /></SuperAdminRoute>} />
           <Route path="/admin/billing" element={<SuperAdminRoute><SuperAdminPage section="billing" /></SuperAdminRoute>} />

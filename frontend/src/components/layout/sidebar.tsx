@@ -49,6 +49,8 @@ import {
   ListChecks,
   Landmark,
   SlidersHorizontal,
+  FileSpreadsheet,
+  ClipboardList,
 } from 'lucide-react'
 import { useUiStore } from '@/stores/ui-store'
 import {
@@ -225,13 +227,25 @@ const tenantGroups: NavGroup[] = [
   },
 ]
 
+const companySummaryGroup: NavGroup = {
+  id: 'company-summary',
+  titleKey: 'nav.group_company_summary',
+  defaultTitle: 'Resumo Empresa',
+  icon: Building2,
+  items: [
+    { titleKey: 'superAdminPage.registeredTenantsTab', defaultTitle: 'Lista de Empresas', href: '/admin/tenants', icon: Building2, permission: 'view_any_tenant', exact: true },
+    { titleKey: 'companyReports.monthlyReportModeBtn', defaultTitle: 'Relatório Mensal', href: '/admin/tenants/monthly-report', icon: FileSpreadsheet, permission: 'view_any_tenant' },
+    { titleKey: 'companyReports.monthlyFormModeBtn', defaultTitle: 'Formulário Mensal', href: '/admin/tenants/monthly-form', icon: ClipboardList, permission: 'view_any_tenant' },
+    { titleKey: 'companyReports.inssApprovalModeBtn', defaultTitle: 'Relatório Aprovação INSS', href: '/admin/tenants/inss-approval', icon: ShieldCheck, permission: 'view_any_tenant' },
+  ],
+}
+
 const platformGroup: NavGroup = {
   id: 'platform',
   titleKey: 'nav.section_platform',
   defaultTitle: 'Plataforma',
   icon: Globe2,
   items: [
-    { titleKey: 'nav.tenants', defaultTitle: 'Empresas', href: '/admin/tenants', icon: Globe2, permission: 'view_any_tenant' },
     { titleKey: 'nav.admin_plans', defaultTitle: 'Planos', href: '/admin/plans', icon: Layers, permission: 'view_any_tenant' },
     { titleKey: 'nav.admin_relationships', defaultTitle: 'Relações', href: '/admin/relationships', icon: Building2, permission: 'view_any_tenant' },
     { titleKey: 'nav.admin_billing', defaultTitle: 'Faturação', href: '/admin/billing', icon: CreditCard, permission: 'view_any_tenant' },
@@ -245,6 +259,7 @@ const allNavHrefs: string[] = [
   ...directTopItems,
   ...platformDirectTopItems,
   ...tenantGroups.flatMap((g) => g.items),
+  ...companySummaryGroup.items,
   ...platformGroup.items,
 ].map((i) => i.href)
 
@@ -342,7 +357,9 @@ export function Sidebar() {
 
   const activeDirectItems = hasPlatformRole ? platformDirectTopItems : directTopItems
   const activeGroups: NavGroup[] = hasPlatformRole
-    ? (hasSelectedTenant ? [...tenantGroups, platformGroup] : [platformGroup])
+    ? (hasSelectedTenant
+        ? [...tenantGroups, companySummaryGroup, platformGroup]
+        : [companySummaryGroup, platformGroup])
     : tenantGroups
 
   useEffect(() => {

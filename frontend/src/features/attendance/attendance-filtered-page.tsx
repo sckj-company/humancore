@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -60,6 +61,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
   const [dialogOpen, setDialogOpen] = useState(false)
   const [manualForm, setManualForm] = useState({
     employee_id: '',
+    shift_id: '',
     date: new Date().toISOString().slice(0, 10),
     clock_in: statusFilter === 'late' ? '08:30' : '',
     clock_out: statusFilter === 'late' ? '17:00' : '',
@@ -71,8 +73,27 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
     const paramEmp = searchParams.get('employee_id') ?? ''
     setEmployeeId(paramEmp)
     setSelectedIds([])
-    setManualForm((prev) => ({ ...prev, employee_id: paramEmp }))
+    setManualForm((prev) => ({ ...prev, employee_id: paramEmp, shift_id: '' }))
   }, [statusFilter, searchParams])
+
+  const { data: scheduleData } = useQuery({
+    queryKey: ['attendance-filtered-schedules', manualForm.employee_id],
+    queryFn: () =>
+      api.get<Paginated<{ id: number; shift_id: number; effective_from: string; effective_to: string | null; is_active: boolean; shift?: { id: number; name: string; start_time: string; end_time: string } | null }>>(
+        'employee-schedules',
+        { employee_id: manualForm.employee_id, per_page: 100 },
+      ),
+    enabled: dialogOpen && Boolean(manualForm.employee_id),
+  })
+  const manualShifts = (scheduleData?.data ?? []).filter(
+    (s) => s.is_active && s.effective_from <= manualForm.date && (!s.effective_to || s.effective_to >= manualForm.date) && s.shift,
+  )
+
+  useEffect(() => {
+    if (manualShifts.length === 1 && !manualForm.shift_id) {
+      setManualForm((p) => ({ ...p, shift_id: String(manualShifts[0].shift_id) }))
+    }
+  }, [manualShifts.length, manualForm.employee_id, manualForm.date])
 
   const query = useQuery({
     queryKey: ['attendance-filtered', statusFilter, search, employeeId, dateFrom, dateTo],
@@ -91,6 +112,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
     mutationFn: () =>
       api.post('attendance/manual', {
         employee_id: Number(manualForm.employee_id),
+        shift_id: manualForm.shift_id ? Number(manualForm.shift_id) : undefined,
         date: manualForm.date,
         status: statusFilter,
         clock_in: manualForm.clock_in || null,
@@ -102,6 +124,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
       toast.success(statusFilter === 'late' ? 'Atraso registado com sucesso.' : 'Falta injustificada registada com sucesso.')
       setDialogOpen(false)
       qc.invalidateQueries({ queryKey: ['attendance-filtered'] })
+      qc.invalidateQueries({ queryKey: ['attendance'] })
     },
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao registar ocorrência.')),
   })
@@ -290,9 +313,24 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
               <Label>Funcionário *</Label>
               <EmployeeCombobox
                 value={manualForm.employee_id}
-                onChange={(v) => setManualForm((p) => ({ ...p, employee_id: v }))}
+                onChange={(v) => setManualForm((p) => ({ ...p, employee_id: v, shift_id: '' }))}
               />
             </div>
+            {manualShifts.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>Turno</Label>
+                <Select value={manualForm.shift_id} onValueChange={(v) => setManualForm((p) => ({ ...p, shift_id: v }))}>
+                  <SelectTrigger><SelectValue placeholder="Selecionar turno..." /></SelectTrigger>
+                  <SelectContent>
+                    {manualShifts.map((s) => (
+                      <SelectItem key={s.id} value={String(s.shift_id)}>
+                        {s.shift?.name} ({s.shift?.start_time}–{s.shift?.end_time})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>Data *</Label>
               <Input

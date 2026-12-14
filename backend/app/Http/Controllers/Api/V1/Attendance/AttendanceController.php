@@ -179,7 +179,7 @@ class AttendanceController extends BaseController
             ]
         );
 
-        return $this->success(new AttendanceResource($record), 'Presença registada com sucesso.', 201);
+        return $this->success(new AttendanceResource($record->load(['employee', 'shift'])), 'Presença registada com sucesso.', 201);
     }
 
     public function index(Request $request): JsonResponse
@@ -194,7 +194,13 @@ class AttendanceController extends BaseController
             ->when($request->string('date')->toString(), fn ($q, $d) => $q->whereDate('date', $d))
             ->when($request->filled('date_from'), fn ($q) => $q->whereDate('date', '>=', $request->string('date_from')->toString()))
             ->when($request->filled('date_to'), fn ($q) => $q->whereDate('date', '<=', $request->string('date_to')->toString()))
-            ->when($request->string('status')->toString(), fn ($q, $s) => $q->where('status', $s))
+            ->when($request->string('status')->toString(), function ($q, $s) {
+                if ($s === 'late') {
+                    $q->where(fn ($sub) => $sub->where('status', 'late')->orWhere('late_minutes', '>', 0));
+                } else {
+                    $q->where('status', $s);
+                }
+            })
             ->when($request->string('search')->toString(), function ($q, $s) {
                 $q->whereHas('employee', function ($e) use ($s) {
                     $e->where(function ($inner) use ($s) {
@@ -550,7 +556,14 @@ class AttendanceController extends BaseController
             ->when($request->filled('date'), fn ($q) => $q->whereDate('date', (string) $request->input('date')))
             ->when($request->filled('date_from'), fn ($q) => $q->whereDate('date', '>=', (string) $request->input('date_from')))
             ->when($request->filled('date_to'), fn ($q) => $q->whereDate('date', '<=', (string) $request->input('date_to')))
-            ->when($request->filled('status'), fn ($q) => $q->where('status', (string) $request->input('status')))
+            ->when($request->filled('status'), function ($q) use ($request) {
+                $s = (string) $request->input('status');
+                if ($s === 'late') {
+                    $q->where(fn ($sub) => $sub->where('status', 'late')->orWhere('late_minutes', '>', 0));
+                } else {
+                    $q->where('status', $s);
+                }
+            })
             ->when($request->filled('search'), function ($q) use ($request) {
                 $s = (string) $request->input('search');
                 $q->whereHas('employee', function ($e) use ($s) {
