@@ -48,6 +48,7 @@ class StoreEmployeeRequest extends FormRequest
             'social_security_id' => ['nullable', 'string', 'max:100'],
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'status' => ['required', Rule::in(['active', 'inactive', 'suspended', 'terminated'])],
+            'is_in_rent' => ['sometimes', 'boolean'],
             'hired_at' => ['nullable', 'date'],
             'probation_end' => ['nullable', 'date', 'after_or_equal:hired_at'],
             'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->where('tenant_id', tenant_id())],

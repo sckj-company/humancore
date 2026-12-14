@@ -27,6 +27,7 @@ class EmployeeListResource extends JsonResource
             'photo_path' => $this->photo_path,
             'status' => $this->status,
             'hide_from_listing' => (bool) $this->hide_from_listing,
+            'is_in_rent' => (bool) $this->is_in_rent,
             'foreign_residency_type' => $this->foreign_residency_type,
             'is_foreign' => $this->isForeign(),
             'approval_status' => $this->approval_status ?? 'approved',
@@ -45,6 +46,12 @@ class EmployeeListResource extends JsonResource
                 'is_active' => $this->activeContract->is_active,
                 'is_homologated' => (bool) $this->activeContract->is_homologated,
             ] : null),
+            'contract_days_remaining' => $this->whenLoaded(
+                'activeContract',
+                fn () => $this->activeContract?->end_date
+                    ? (int) today()->diffInDays($this->activeContract->end_date->copy()->startOfDay(), false)
+                    : null,
+            ),
             'is_contract_expired' => $this->when(
                 $this->relationLoaded('activeContract') || $this->relationLoaded('latestContract'),
                 fn () => $this->isContractExpired(),

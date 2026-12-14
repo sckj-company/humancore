@@ -67,6 +67,7 @@ class Employee extends Model
         'photo_path',
         'status',
         'hide_from_listing',
+        'is_in_rent',
         'approval_status',
         'approved_by',
         'approved_at',
@@ -88,6 +89,7 @@ class Employee extends Model
             'overtime_hourly_rate' => 'decimal:2',
             'sort_order' => 'integer',
             'hide_from_listing' => 'boolean',
+            'is_in_rent' => 'boolean',
         ];
     }
 

@@ -43,6 +43,7 @@ type EmployeeEditForm = Record<
   | 'tax_id'
   | 'social_security_id'
   | 'status'
+  | 'is_in_rent'
   | 'approval_status'
   | 'hired_at'
   | 'probation_end'
@@ -82,6 +83,7 @@ export function EmployeeEditDialog({ employee, open, onOpenChange }: EmployeeEdi
       department_id: form.department_id ? Number(form.department_id) : null,
       position_id: form.position_id ? Number(form.position_id) : null,
       manager_id: form.manager_id ? Number(form.manager_id) : null,
+      is_in_rent: form.is_in_rent === '1',
     }),
     onSuccess: () => {
       toast.success(t('employeeEdit.updated'))
@@ -97,7 +99,7 @@ export function EmployeeEditDialog({ employee, open, onOpenChange }: EmployeeEdi
     setForm((current) => ({ ...current, [key]: value }))
   }
 
-  const selectValue = (key: 'gender' | 'marital_status' | 'foreign_residency_type' | 'state' | 'status' | 'approval_status' | 'department_id' | 'position_id' | 'manager_id') =>
+  const selectValue = (key: 'gender' | 'marital_status' | 'foreign_residency_type' | 'state' | 'status' | 'is_in_rent' | 'approval_status' | 'department_id' | 'position_id' | 'manager_id') =>
     form[key] || 'none'
   const setSelectValue = (key: keyof EmployeeEditForm, value: string) => update(key, value === 'none' ? '' : value)
   const normalizedNationality = form.nationality.trim().toLowerCase()
@@ -218,6 +220,16 @@ export function EmployeeEditDialog({ employee, open, onOpenChange }: EmployeeEdi
                     ['pending', t('employeesPage.approval.pending', { defaultValue: 'Pendente' })],
                   ]}
                 />
+                <SelectField
+                  label={t('employeesPage.rentCol', { defaultValue: 'Lista RENT' })}
+                  value={selectValue('is_in_rent')}
+                  onChange={(value) => setSelectValue('is_in_rent', value)}
+                  allowClear={false}
+                  options={[
+                    ['0', t('common.no', { defaultValue: 'Não' })],
+                    ['1', t('common.yes', { defaultValue: 'Sim' })],
+                  ]}
+                />
                 <TextField label={t('employees.hired_at')} type="date" value={form.hired_at} onChange={(value) => update('hired_at', value)} />
                 <TextField label={t('employeeEdit.probationEnd')} type="date" value={form.probation_end} onChange={(value) => update('probation_end', value)} />
               </div>
@@ -315,6 +327,7 @@ function createForm(employee: Employee): EmployeeEditForm {
     tax_id: employee.tax_id ?? '',
     social_security_id: employee.social_security_id ?? '',
     status: employee.status ?? 'active',
+    is_in_rent: employee.is_in_rent ? '1' : '0',
     approval_status: employee.approval_status ?? 'approved',
     hired_at: toFormValue(employee.hired_at),
     probation_end: toFormValue(employee.probation_end),

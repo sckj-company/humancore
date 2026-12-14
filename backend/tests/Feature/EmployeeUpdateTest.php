@@ -162,4 +162,44 @@ class EmployeeUpdateTest extends TestCase
             'status' => 'terminated',
         ]);
     }
+
+    public function test_employee_list_includes_homologation_contract_days_remaining_and_rent_toggle(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+        $employee = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'active',
+            'is_in_rent' => false,
+        ]);
+        EmployeeContract::factory()->create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'contract_type' => 'fixed_term',
+            'start_date' => today()->subMonths(5)->toDateString(),
+            'end_date' => today()->addDays(28)->toDateString(),
+            'is_active' => true,
+            'is_homologated' => true,
+        ]);
+
+        $admin = User::factory()->create(['tenant_id' => $tenant->id]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin, 'sanctum');
+
+        $this->getJson('/api/v1/employees')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.is_in_rent', false)
+            ->assertJsonPath('data.data.0.active_contract.is_homologated', true)
+            ->assertJsonPath('data.data.0.contract_days_remaining', 28);
+
+        $this->patchJson("/api/v1/employees/{$employee->id}/rent", [
+            'is_in_rent' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.is_in_rent', true);
+
+        $this->assertDatabaseHas('employees', [
+            'id' => $employee->id,
+            'is_in_rent' => true,
+        ]);
+    }
 }

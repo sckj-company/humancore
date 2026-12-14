@@ -307,7 +307,7 @@ class EmployeeController extends BaseController
             'personal_identity' => ['first_name', 'last_name', 'birth_date', 'gender', 'marital_status', 'nationality', 'foreign_residency_type', 'id_document_type', 'id_document_number', 'id_document_expiry'],
             'fiscal_ids' => ['tax_id', 'social_security_id'],
             'contact_address' => ['email', 'phone', 'alternative_phone', 'address', 'city', 'state', 'country', 'postal_code'],
-            'organization' => ['department_id', 'position_id', 'manager_id', 'hired_at', 'probation_end', 'status', 'termination_at', 'termination_reason'],
+            'organization' => ['department_id', 'position_id', 'manager_id', 'hired_at', 'probation_end', 'status', 'is_in_rent', 'termination_at', 'termination_reason'],
             'salary' => ['overtime_hourly_rate'],
         ];
 
@@ -395,6 +395,32 @@ class EmployeeController extends BaseController
         $msg = $employee->hide_from_listing
             ? 'Funcionário ocultado da listagem.'
             : 'Funcionário restaurado na listagem.';
+
+        return $this->success(
+            new EmployeeListResource($employee->fresh(['department', 'departments:id,name', 'position', 'activeContract', 'latestContract'])),
+            $msg,
+        );
+    }
+
+    public function toggleRent(Request $request, Employee $employee): JsonResponse
+    {
+        $this->authorize('update', $employee);
+
+        if (! $request->user()->hasFieldPermission('employee', 'organization', 'edit')) {
+            return $this->error('Sem permissão para alterar a situação RENT do funcionário.', 403);
+        }
+
+        $validated = $request->validate([
+            'is_in_rent' => ['required', 'boolean'],
+        ]);
+
+        $employee->update([
+            'is_in_rent' => (bool) $validated['is_in_rent'],
+        ]);
+
+        $msg = $employee->is_in_rent
+            ? 'Funcionário marcado como incluído na lista RENT.'
+            : 'Funcionário marcado como não incluído na lista RENT.';
 
         return $this->success(
             new EmployeeListResource($employee->fresh(['department', 'departments:id,name', 'position', 'activeContract', 'latestContract'])),

@@ -143,7 +143,7 @@
                 @php([$apLabel, $apClass] = match ($apStatus) {
                     'autorizado' => ['AUTORIZADO', 'b-ok'],
                     'pendente' => ['PENDENTE', 'b-na'],
-                    default => ['NÃO PRECISA', 'b-na'],
+                    default => ['NÃO PRECISA', 'b-ok'],
                 })
                 <tr>
                     <td class="center">{{ $idx + 1 }}</td>

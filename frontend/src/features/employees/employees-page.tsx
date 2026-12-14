@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, Search, Eye, EyeOff, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical } from 'lucide-react'
+import { Plus, Search, Eye, EyeOff, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical, AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { hasFieldPermission, hasPermission, useAuthStore } from '@/stores/auth-store'
@@ -45,6 +45,28 @@ function getDisplayStatus(e: EmployeeSummary): string {
   return e.status
 }
 
+function getContractDaysRemaining(e: EmployeeSummary): number | null {
+  if (typeof e.contract_days_remaining === 'number') {
+    return e.contract_days_remaining
+  }
+
+  const endDate = e.active_contract?.end_date
+  if (!endDate) {
+    return null
+  }
+
+  const [y, m, d] = endDate.slice(0, 10).split('-').map(Number)
+  if (!y || !m || !d) {
+    return null
+  }
+
+  const now = new Date()
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  const endUtc = Date.UTC(y, m - 1, d)
+
+  return Math.round((endUtc - todayUtc) / 86_400_000)
+}
+
 export function EmployeesPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
@@ -74,6 +96,20 @@ export function EmployeesPage() {
         vars.hide
           ? t('employeesPage.hiddenFromListing', { defaultValue: 'Funcionário ocultado da listagem.' })
           : t('employeesPage.restoredToListing', { defaultValue: 'Funcionário restaurado na listagem.' }),
+      )
+      qc.invalidateQueries({ queryKey: ['employees'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, t('common.error'))),
+  })
+
+  const toggleRentMutation = useMutation({
+    mutationFn: ({ employeeId, isInRent }: { employeeId: number; isInRent: boolean }) =>
+      api.patch(`employees/${employeeId}/rent`, { is_in_rent: isInRent }),
+    onSuccess: (_res, vars) => {
+      toast.success(
+        vars.isInRent
+          ? t('employeesPage.markedInRent', { defaultValue: 'Marcado como incluído na lista RENT.' })
+          : t('employeesPage.unmarkedInRent', { defaultValue: 'Marcado como não incluído na lista RENT.' }),
       )
       qc.invalidateQueries({ queryKey: ['employees'] })
     },
@@ -454,6 +490,9 @@ export function EmployeesPage() {
                     {canViewSalary && (
                       <th className="px-6 py-3 font-medium text-right">{t('employeesPage.salary')}</th>
                     )}
+                    <th className="px-4 py-3 font-medium text-center">{t('employeesPage.homologationCol', { defaultValue: 'Homologação' })}</th>
+                    <th className="px-4 py-3 font-medium text-center">{t('employeesPage.contractValidityCol', { defaultValue: 'Validade' })}</th>
+                    <th className="px-4 py-3 font-medium text-center">{t('employeesPage.rentCol', { defaultValue: 'RENT' })}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.actions')}</th>
                   </tr>
                 </thead>
@@ -551,6 +590,108 @@ export function EmployeesPage() {
                             : '—'}
                         </td>
                       )}
+                      <td className="px-4 py-3 text-center">
+                        {e.active_contract?.is_homologated ? (
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" variant="secondary">
+                            {t('common.yes', { defaultValue: 'Sim' })}
+                          </Badge>
+                        ) : (
+                          <Badge
+                            className={
+                              e.active_contract
+                                ? 'bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                                : 'bg-muted text-muted-foreground'
+                            }
+                            variant="secondary"
+                          >
+                            {t('common.no', { defaultValue: 'Não' })}
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {(() => {
+                          if (!e.active_contract) {
+                            return <span className="text-xs text-muted-foreground">—</span>
+                          }
+                          const endDate = e.active_contract.end_date
+                          if (!endDate) {
+                            return (
+                              <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-normal" variant="secondary">
+                                {t('employeesPage.noFixedTerm', { defaultValue: 'Sem termo' })}
+                              </Badge>
+                            )
+                          }
+                          const daysLeft = getContractDaysRemaining(e)
+                          const formattedEnd = new Intl.DateTimeFormat(i18n.language).format(new Date(`${endDate.slice(0, 10)}T00:00:00`))
+                          if (daysLeft !== null && daysLeft < 0) {
+                            return (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <Badge className="bg-destructive/15 text-destructive inline-flex items-center gap-1" variant="secondary">
+                                  <AlertTriangle className="h-3 w-3" />
+                                  {t('employeesPage.contractExpiredBadge', { defaultValue: 'Expirado' })}
+                                </Badge>
+                                <span className="text-[11px] text-muted-foreground">{formattedEnd}</span>
+                              </div>
+                            )
+                          }
+                          if (daysLeft !== null && daysLeft <= 31) {
+                            const warningLabel =
+                              daysLeft === 0
+                                ? t('employeesPage.expiresToday', { defaultValue: 'Expira hoje' })
+                                : daysLeft >= 25
+                                  ? t('employeesPage.expiresInOneMonth', { defaultValue: 'Falta 1 mês' })
+                                  : t('employeesPage.expiresInDays', { count: daysLeft, defaultValue: `Faltam ${daysLeft}d` })
+                            return (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 inline-flex items-center gap-1" variant="secondary">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  {warningLabel}
+                                </Badge>
+                                <span className="text-[11px] text-muted-foreground">{formattedEnd}</span>
+                              </div>
+                            )
+                          }
+                          return <span className="text-xs text-muted-foreground whitespace-nowrap">{formattedEnd}</span>
+                        })()}
+                      </td>
+                      <td className="px-4 py-3 text-center" onClick={(ev) => ev.stopPropagation()}>
+                        {canUpdateEmployee ? (
+                          <button
+                            type="button"
+                            disabled={toggleRentMutation.isPending}
+                            title={t('employeesPage.toggleRentTooltip', { defaultValue: 'Clique para alterar estado RENT' })}
+                            onClick={() =>
+                              toggleRentMutation.mutate({
+                                employeeId: e.id,
+                                isInRent: !e.is_in_rent,
+                              })
+                            }
+                            className="inline-flex cursor-pointer items-center justify-center rounded-md transition-opacity hover:opacity-80 disabled:opacity-50"
+                          >
+                            <Badge
+                              className={
+                                e.is_in_rent
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-muted text-muted-foreground'
+                              }
+                              variant="secondary"
+                            >
+                              {e.is_in_rent ? t('common.yes', { defaultValue: 'Sim' }) : t('common.no', { defaultValue: 'Não' })}
+                            </Badge>
+                          </button>
+                        ) : (
+                          <Badge
+                            className={
+                              e.is_in_rent
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-muted text-muted-foreground'
+                            }
+                            variant="secondary"
+                          >
+                            {e.is_in_rent ? t('common.yes', { defaultValue: 'Sim' }) : t('common.no', { defaultValue: 'Não' })}
+                          </Badge>
+                        )}
+                      </td>
                       <td className="px-6 py-3 text-right" onClick={(ev) => ev.stopPropagation()}>
                         <div className="inline-flex items-center justify-end gap-1">
                           {canUpdateEmployee && e.status !== 'active' && (

@@ -51,6 +51,7 @@ class UpdateEmployeeRequest extends FormRequest
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'status' => ['sometimes', Rule::in(['active', 'inactive', 'suspended', 'terminated'])],
             'hide_from_listing' => ['sometimes', 'boolean'],
+            'is_in_rent' => ['sometimes', 'boolean'],
             'approval_status' => ['sometimes', Rule::in(['pending', 'approved'])],
             'hired_at' => ['nullable', 'date'],
             'probation_end' => ['nullable', 'date', 'after_or_equal:hired_at'],

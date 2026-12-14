@@ -103,6 +103,7 @@ export interface EmployeeSummary {
   state?: string
   postal_code?: string
   status: EmployeeStatus
+  is_in_rent?: boolean
   foreign_residency_type?: ForeignResidencyType | null
   is_foreign?: boolean
   approval_status?: 'pending' | 'approved'
@@ -116,6 +117,7 @@ export interface EmployeeSummary {
     is_active?: boolean
     is_homologated?: boolean
   }
+  contract_days_remaining?: number | null
   is_contract_expired?: boolean
 }
 
@@ -159,6 +161,7 @@ export interface Employee {
   photo_path?: string
   photo_url?: string
   status: EmployeeStatus
+  is_in_rent?: boolean
   approval_status?: 'pending' | 'approved'
   approved_at?: string | null
   unverified_documents_count?: number

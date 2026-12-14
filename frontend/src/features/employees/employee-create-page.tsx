@@ -133,6 +133,7 @@ export function EmployeeCreatePage() {
     hired_at: new Date().toISOString().split('T')[0],
     probation_end: '',
     status: 'active' as 'active' | 'inactive' | 'suspended' | 'terminated',
+    is_in_rent: '0' as '0' | '1',
   })
 
   // Tab 2: Contrato Form State
@@ -1296,6 +1297,24 @@ export function EmployeeCreatePage() {
                       <SelectItem value="inactive">{t('employeeCreate.options.status.inactive')}</SelectItem>
                       <SelectItem value="suspended">{t('employeeCreate.options.status.suspended')}</SelectItem>
                       <SelectItem value="terminated">{t('employeeCreate.options.status.terminated')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="is_in_rent">{t('employeesPage.rentCol', { defaultValue: 'Lista RENT' })}</Label>
+                  <Select
+                    value={basicData.is_in_rent}
+                    onValueChange={(val: '0' | '1') =>
+                      setBasicData((p) => ({ ...p, is_in_rent: val }))
+                    }
+                  >
+                    <SelectTrigger id="is_in_rent">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">{t('common.no', { defaultValue: 'Não' })}</SelectItem>
+                      <SelectItem value="1">{t('common.yes', { defaultValue: 'Sim' })}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
