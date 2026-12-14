@@ -248,7 +248,7 @@ export function PayrollPeriodDetailPage({ section = 'summary' }: { section?: 'su
       toast.success(t('payroll.detail.messages.submitted', { defaultValue: 'Período submetido para aprovação' }))
       setWarningsAck(false)
       invalidate()
-      setSearchParams({ tab: 'validations' }, { replace: true })
+      navigate(`/payroll/${id}/validations`, { replace: true })
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('payroll.detail.messages.submitError', { defaultValue: 'Erro ao submeter' }))),
   })

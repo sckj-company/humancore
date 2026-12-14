@@ -306,7 +306,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <LeaveDocumentActions leave={r} canUpload={isAdmin} compact />
+                        <LeaveDocumentActions leave={r} />
                       </td>
                       <td className="px-4 py-3">
                         <Badge className={statusStyle[r.status] ?? ''}>
