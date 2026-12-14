@@ -642,6 +642,9 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
         $this->assertStringNotContainsString('table-header-group', $html);
         $this->assertStringNotContainsString('>Folhas', $html);
         $this->assertStringNotContainsString('期数', $html);
+        $this->assertStringNotContainsString('>Docs', $html);
+        $this->assertStringNotContainsString('文件', $html);
+        $this->assertStringContainsString('NÃO PRECISA', $html);
 
         // Nº appears as the first column before Empresa / NIF and rows are numbered 1, 2
         $posSection1 = strpos($html, '1. ESTADOS DE ENVIO E CONFORMIDADE POR EMPRESA');

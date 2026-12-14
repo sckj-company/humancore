@@ -19,7 +19,7 @@
             return match ($approval) {
                 'autorizado' => ['Autorizado', '已批准', 'b-ok'],
                 'pendente' => ['Pendente', '待处理', 'b-progress'],
-                default => ['Não', '未提交', 'b-cancel'],
+                default => ['Não precisa', '无需审批', 'b-cancel'],
             };
         };
         $fmtMoney = static fn (?float $v): string => $v !== null ? number_format($v, 2, ',', '.') : '—';

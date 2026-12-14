@@ -537,7 +537,7 @@ const MONTHLY_STATUS_SELECT_CLASSES: Record<CompanyMonthlyReportStatus, string> 
 const APPROVAL_STATUS_SELECT_CLASSES: Record<CompanyMonthlyApprovalStatus, string> = {
   autorizado: 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium',
   pendente: 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium',
-  nao: 'border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-medium',
+  nao: 'border-slate-400/50 bg-slate-500/10 text-slate-700 dark:text-slate-300 font-medium',
 }
 
 interface MonthlyEntryDraft {
@@ -2144,7 +2144,7 @@ export function CompanyPayrollReportsTab({
                                     {t('companyReports.approvalStates.autorizado', { defaultValue: 'Autorizado' })}
                                   </option>
                                   <option value="nao">
-                                    {t('companyReports.approvalStates.nao', { defaultValue: 'Não' })}
+                                    {t('companyReports.approvalStates.nao', { defaultValue: 'Não precisa' })}
                                   </option>
                                 </select>
                               </td>

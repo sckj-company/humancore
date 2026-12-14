@@ -128,15 +128,14 @@
         <tbody>
             <tr>
                 <th class="center" style="width: 4%;">{!! $bi('Nº', '序号') !!}</th>
-                <th style="width: 25%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
+                <th style="width: 26%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('Guia INSS', '社保单') !!}</th>
-                <th class="center" style="width: 11%;">{!! $bi('Comp. INSS', '付款凭证') !!}</th>
+                <th class="center" style="width: 10%;">{!! $bi('Comp. INSS', '付款凭证') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('INSS Pago', '社保已缴') !!}</th>
-                <th class="center" style="width: 11%;">{!! $bi('PDF Recibos', '工资单') !!}</th>
-                <th class="center" style="width: 10%;">{!! $bi('Folha Sal.', '工资表') !!}</th>
-                <th class="center" style="width: 11%;">{!! $bi('Sit. Resumo', '汇总状态') !!}</th>
+                <th class="center" style="width: 10%;">{!! $bi('PDF Recibos', '工资单') !!}</th>
+                <th class="center" style="width: 9%;">{!! $bi('Folha Sal.', '工资表') !!}</th>
+                <th class="center" style="width: 10%;">{!! $bi('Sit. Resumo', '汇总状态') !!}</th>
                 <th class="center" style="width: 11%;">{!! $bi('Situação de Aprovação', '审批状态') !!}</th>
-                <th class="center" style="width: 6%;">{!! $bi('Docs', '文件') !!}</th>
             </tr>
             @foreach($companies as $idx => $c)
                 @php($comp = $c['compliance'])
@@ -144,7 +143,7 @@
                 @php([$apLabel, $apClass] = match ($apStatus) {
                     'autorizado' => ['AUTORIZADO', 'b-ok'],
                     'pendente' => ['PENDENTE', 'b-na'],
-                    default => ['NÃO', 'b-no'],
+                    default => ['NÃO PRECISA', 'b-na'],
                 })
                 <tr>
                     <td class="center">{{ $idx + 1 }}</td>
@@ -155,7 +154,6 @@
                     @if(! $c['has_approved_payroll'])
                         <td class="center" colspan="6"><span class="badge b-na">{!! $bi('Sem folha aprovada no período', '所选期间无已批工资表') !!}</span></td>
                         <td class="center"><span class="badge {{ $apClass }}">{{ $apLabel }}</span></td>
-                        <td class="center">{{ $c['documents_count'] }}</td>
                     @else
                         <td class="center">
                             @if(! empty($comp['inss_guide_not_needed']))
@@ -194,7 +192,6 @@
                         </td>
                         <td class="center"><span class="badge {{ $comp['is_summary_complete'] ? 'b-ok' : 'b-no' }}">{{ $comp['is_summary_complete'] ? 'CONCLUÍDO' : 'PENDENTE' }}</span></td>
                         <td class="center"><span class="badge {{ $apClass }}">{{ $apLabel }}</span></td>
-                        <td class="center">{{ $c['documents_count'] }}</td>
                     @endif
                 </tr>
             @endforeach
