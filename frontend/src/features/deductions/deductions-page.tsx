@@ -674,7 +674,7 @@ function DeductionFormDialog({
             {editing ? t('deductionsPage.editDeduction') : t('deductionsPage.newDeduction')}
           </DialogTitle>
         </DialogHeader>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 min-w-0 [&>*]:min-w-0">
           <div className="space-y-1.5 md:col-span-2">
             <Label>{t('deductionsPage.employee')} *</Label>
             <EmployeeCombobox

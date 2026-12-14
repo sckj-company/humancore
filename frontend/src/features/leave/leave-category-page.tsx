@@ -367,7 +367,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                 : 'Pesquise o funcionário e defina o período de férias.'}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-2">
+          <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
             <div className="space-y-1.5">
               <Label>Funcionário *</Label>
               <EmployeeCombobox

@@ -72,7 +72,7 @@ export function EmployeeCombobox({
   }, [value, employees, selectedEmployee, allowAll, allLabel, placeholder])
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -81,19 +81,19 @@ export function EmployeeCombobox({
           aria-expanded={open}
           disabled={disabled}
           className={cn(
-            'w-full justify-between font-normal',
+            'flex w-full min-w-0 max-w-full shrink overflow-hidden justify-between font-normal',
             (!value || value === 'all') && !allowAll && 'text-muted-foreground',
             className,
           )}
         >
-          <span className="flex min-w-0 items-center gap-2 truncate">
+          <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             <User className="h-3.5 w-3.5 shrink-0 opacity-60" />
-            <span className="truncate">{selectedLabel}</span>
+            <span className="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
           </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[280px] p-0" align="start">
+      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[260px] max-w-[calc(100vw-2rem)] p-0" align="start">
         <Command shouldFilter={false}>
           <CommandInput
             placeholder="Escreva nome ou código..."

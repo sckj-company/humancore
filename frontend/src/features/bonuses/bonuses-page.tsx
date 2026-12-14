@@ -341,7 +341,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
             <DialogTitle>{editing ? `Editar ${meta.title}` : `Novo ${meta.title}`}</DialogTitle>
             <DialogDescription>Pesquise e selecione o funcionário beneficiário do bónus.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-2">
+          <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
             <div className="space-y-1.5">
               <Label>Funcionário *</Label>
               <EmployeeCombobox

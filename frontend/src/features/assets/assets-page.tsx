@@ -343,7 +343,7 @@ export function AssetsPage() {
             <DialogTitle>{editing ? 'Editar Activo' : 'Atribuir Activo'}</DialogTitle>
             <DialogDescription>Pesquise e selecione o funcionário responsável pelo bem.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-2">
+          <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
             <div className="space-y-1.5">
               <Label>Funcionário *</Label>
               <EmployeeCombobox

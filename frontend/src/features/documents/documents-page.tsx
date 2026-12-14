@@ -356,7 +356,7 @@ function UploadDialog({
           <DialogTitle>{t('documents.upload')}</DialogTitle>
           <DialogDescription>{t('documents.uploadDescription')}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="space-y-4 min-w-0 [&>*]:min-w-0">
           <div className="space-y-2">
             <Label>{t('documents.employee')}</Label>
             <EmployeeCombobox value={employeeId} onChange={setEmployeeId} />
