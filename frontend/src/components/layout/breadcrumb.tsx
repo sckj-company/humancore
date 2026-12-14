@@ -31,6 +31,7 @@ const segments: Record<string, string> = {
   'caminha-juntos': 'nav.bonuses_caminha_juntos',
   benefits: 'nav.benefits',
   payroll: 'nav.payroll',
+  'employee-remuneration': 'nav.employee_remuneration',
   inss: 'nav.payroll_inss',
   irt: 'nav.tax_rules_irt',
   documents: 'nav.documents',

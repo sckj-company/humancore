@@ -23,6 +23,7 @@ const PositionsPage = lazy(() => import('@/features/organization/positions-page'
 const BranchesPage = lazy(() => import('@/features/organization/branches-page').then((m) => ({ default: m.BranchesPage })))
 const ExternalTeamPage = lazy(() => import('@/features/organization/external-team-page').then((m) => ({ default: m.ExternalTeamPage })))
 const PayrollPeriodsPage = lazy(() => import('@/features/payroll/payroll-periods-page').then((m) => ({ default: m.PayrollPeriodsPage })))
+const EmployeePayrollPage = lazy(() => import('@/features/payroll/employee-payroll-page').then((m) => ({ default: m.EmployeePayrollPage })))
 const PayrollInssPage = lazy(() => import('@/features/payroll/payroll-inss-page').then((m) => ({ default: m.PayrollInssPage })))
 const PayrollPeriodDetailPage = lazy(() => import('@/features/payroll/payroll-period-detail-page').then((m) => ({ default: m.PayrollPeriodDetailPage })))
 const PayslipsPage = lazy(() => import('@/features/payslips/payslips-page').then((m) => ({ default: m.PayslipsPage })))
@@ -143,6 +144,7 @@ export function AppRouter() {
           <Route path="/employee-schedules" element={<TenantRoute><EmployeeSchedulesPage /></TenantRoute>} />
 
           <Route path="/payroll" element={<TenantRoute><PayrollPeriodsPage /></TenantRoute>} />
+          <Route path="/payroll/employee-remuneration" element={<TenantRoute><EmployeePayrollPage /></TenantRoute>} />
           <Route path="/payroll/inss" element={<TenantRoute><PayrollInssPage /></TenantRoute>} />
           <Route path="/payroll/:id" element={<TenantRoute><PayrollPeriodDetailPage section="summary" /></TenantRoute>} />
           <Route path="/payroll/:id/validations" element={<TenantRoute><PayrollPeriodDetailPage section="validations" /></TenantRoute>} />

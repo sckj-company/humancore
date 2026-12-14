@@ -165,6 +165,7 @@ const tenantGroups: NavGroup[] = [
     icon: Wallet,
     items: [
       { titleKey: 'nav.payroll_periods', defaultTitle: 'Períodos Salariais', href: '/payroll', icon: Wallet, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll', exact: true },
+      { titleKey: 'nav.employee_remuneration', defaultTitle: 'Subsídios & Histórico', href: '/payroll/employee-remuneration', icon: CircleDollarSign, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll' },
       { titleKey: 'nav.payroll_inss', defaultTitle: 'Comparação INSS', href: '/payroll/inss', icon: Landmark, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll' },
       { titleKey: 'nav.salaryComponents', defaultTitle: 'Componentes Salariais', href: '/settings/payroll-components', icon: CircleDollarSign, roles: ['admin', 'hr-manager'], permission: 'view_any_salary-component', planFeature: 'salary_regulations' },
       { titleKey: 'nav.tax_rules_inss', defaultTitle: 'Regras INSS', href: '/settings/payroll-tax-rules/inss', icon: ShieldCheck, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll_inss_irt_custom' },

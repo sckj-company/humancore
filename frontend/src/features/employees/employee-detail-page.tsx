@@ -1119,6 +1119,7 @@ export function EmployeeDetailPage() {
           <CardContent className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { label: 'Contratos', href: `/contracts?employee_id=${data.id}` },
+              { label: 'Subsídios & Histórico Salarial', href: `/payroll/employee-remuneration?employee_id=${data.id}` },
               { label: 'Activos & Bens', href: `/assets?employee_id=${data.id}` },
               { label: 'Documentos', href: `/documents?employee_id=${data.id}` },
               { label: 'Educação & Advertências', href: `/educations?employee_id=${data.id}` },
