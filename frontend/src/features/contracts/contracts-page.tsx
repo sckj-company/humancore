@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Loader2, Plus } from 'lucide-react'
+import { ExternalLink, Loader2, Pencil, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -36,6 +36,7 @@ interface ContractRow {
   work_hours_per_week: number
   start_date: string
   end_date?: string | null
+  notes?: string | null
   is_active: boolean
   is_homologated?: boolean
   employee?: { id: number; full_name: string; employee_code: string } | null
@@ -64,6 +65,7 @@ export function ContractsPage() {
   const [typeFilter, setTypeFilter] = useState('all')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingContract, setEditingContract] = useState<ContractRow | null>(null)
 
   const [form, setForm] = useState({
     employee_id: '',
@@ -95,9 +97,41 @@ export function ContractsPage() {
       }),
   })
 
-  const createMutation = useMutation({
-    mutationFn: () =>
-      api.post(`employees/${form.employee_id}/contracts`, {
+  const openCreate = () => {
+    setEditingContract(null)
+    setForm({
+      employee_id: employeeId || '',
+      contract_type: 'permanent',
+      base_salary: '',
+      annual_bonus_target: '',
+      salary_frequency: 'monthly',
+      work_hours_per_week: '40',
+      start_date: new Date().toISOString().slice(0, 10),
+      end_date: '',
+      notes: '',
+    })
+    setDialogOpen(true)
+  }
+
+  const openEdit = (contract: ContractRow) => {
+    setEditingContract(contract)
+    setForm({
+      employee_id: String(contract.employee_id),
+      contract_type: contract.contract_type,
+      base_salary: contract.base_salary != null ? String(contract.base_salary) : '',
+      annual_bonus_target: contract.annual_bonus_target != null ? String(contract.annual_bonus_target) : '',
+      salary_frequency: contract.salary_frequency ?? 'monthly',
+      work_hours_per_week: contract.work_hours_per_week != null ? String(contract.work_hours_per_week) : '40',
+      start_date: contract.start_date ? String(contract.start_date).slice(0, 10) : '',
+      end_date: contract.end_date ? String(contract.end_date).slice(0, 10) : '',
+      notes: contract.notes ?? '',
+    })
+    setDialogOpen(true)
+  }
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
         contract_type: form.contract_type,
         base_salary: Number(form.base_salary),
         annual_bonus_target: form.annual_bonus_target !== '' ? Number(form.annual_bonus_target) : null,
@@ -106,13 +140,19 @@ export function ContractsPage() {
         start_date: form.start_date,
         end_date: form.end_date || null,
         notes: form.notes || null,
-      }),
+      }
+      if (editingContract) {
+        return api.put(`contracts/${editingContract.id}`, payload)
+      }
+      return api.post(`employees/${form.employee_id}/contracts`, payload)
+    },
     onSuccess: () => {
-      toast.success('Contrato criado com sucesso.')
+      toast.success(editingContract ? 'Contrato atualizado com sucesso.' : 'Contrato criado com sucesso.')
       setDialogOpen(false)
+      setEditingContract(null)
       qc.invalidateQueries({ queryKey: ['contracts-global'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao criar contrato.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, editingContract ? 'Erro ao atualizar contrato.' : 'Erro ao criar contrato.')),
   })
 
   const rows = query.data?.data ?? []
@@ -146,7 +186,7 @@ export function ContractsPage() {
               }}
             />
             {canManage && (
-              <Button onClick={() => setDialogOpen(true)}>
+              <Button onClick={openCreate}>
                 <Plus className="mr-2 h-4 w-4" />
                 Novo Contrato
               </Button>
@@ -226,8 +266,9 @@ export function ContractsPage() {
                     <th className="px-4 py-3 font-medium">Cargo / Depto.</th>
                     <th className="px-4 py-3 font-medium">Vigência</th>
                     <th className="px-4 py-3 font-medium text-right">Salário Base</th>
+                    <th className="px-4 py-3 font-medium text-right">Bónus Anual</th>
                     <th className="px-4 py-3 font-medium">Estado</th>
-                    <th className="px-4 py-3 font-medium text-right">Ficha</th>
+                    <th className="px-4 py-3 font-medium text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -254,18 +295,31 @@ export function ContractsPage() {
                       <td className="px-4 py-3 text-right font-mono font-medium">
                         {Number(r.base_salary).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
                       </td>
+                      <td className="px-4 py-3 text-right font-mono text-muted-foreground">
+                        {r.annual_bonus_target != null
+                          ? `${Number(r.annual_bonus_target).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA`
+                          : '—'}
+                      </td>
                       <td className="px-4 py-3">
                         <Badge className={r.is_active ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}>
                           {r.is_active ? 'Ativo' : 'Inativo'}
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button asChild variant="ghost" size="sm">
-                          <Link to={`/employees/${r.employee_id}`}>
-                            <ExternalLink className="h-3.5 w-3.5 mr-1" />
-                            Perfil
-                          </Link>
-                        </Button>
+                        <div className="flex justify-end gap-1">
+                          {canManage && (
+                            <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>
+                              <Pencil className="h-3.5 w-3.5 mr-1" />
+                              Editar
+                            </Button>
+                          )}
+                          <Button asChild variant="ghost" size="sm">
+                            <Link to={`/employees/${r.employee_id}`}>
+                              <ExternalLink className="h-3.5 w-3.5 mr-1" />
+                              Perfil
+                            </Link>
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -279,17 +333,23 @@ export function ContractsPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Novo Contrato</DialogTitle>
-            <DialogDescription>Pesquise e selecione o funcionário para registar um contrato.</DialogDescription>
+            <DialogTitle>{editingContract ? 'Editar Contrato' : 'Novo Contrato'}</DialogTitle>
+            <DialogDescription>
+              {editingContract
+                ? `Atualize os dados do contrato de ${editingContract.employee?.full_name ?? `#${editingContract.employee_id}`}.`
+                : 'Pesquise e selecione o funcionário para registar um contrato.'}
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
-            <div className="space-y-1.5">
-              <Label>Funcionário *</Label>
-              <EmployeeCombobox
-                value={form.employee_id}
-                onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
-              />
-            </div>
+            {!editingContract && (
+              <div className="space-y-1.5">
+                <Label>Funcionário *</Label>
+                <EmployeeCombobox
+                  value={form.employee_id}
+                  onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
+                />
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Tipo de Contrato</Label>
@@ -355,11 +415,11 @@ export function ContractsPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
             <Button
-              disabled={!form.employee_id || !form.base_salary || !form.start_date || createMutation.isPending}
-              onClick={() => createMutation.mutate()}
+              disabled={!form.employee_id || !form.base_salary || !form.start_date || saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
             >
-              {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Guardar
+              {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {editingContract ? 'Atualizar' : 'Guardar'}
             </Button>
           </DialogFooter>
         </DialogContent>

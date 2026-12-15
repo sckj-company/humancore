@@ -422,7 +422,7 @@ export function Sidebar() {
                 const GroupIcon = group.icon
                 const groupLabel = t(group.titleKey, { defaultValue: group.defaultTitle })
                 const hasActiveChild = visibleItems.some((item) => isHrefActive(location.pathname, item))
-                const isOpen = Boolean(openMenuGroups[group.id])
+                const isOpen = openMenuGroups[group.id] ?? true
 
                 if (!sidebarOpen) {
                   return (

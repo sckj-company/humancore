@@ -59,6 +59,7 @@ export function PerformanceAnnualPage() {
         year,
         search: search || undefined,
       }),
+    refetchOnMount: 'always',
   })
 
   const calculateMutation = useMutation({

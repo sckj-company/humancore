@@ -150,6 +150,7 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
     onSuccess: () => {
       toast.success('Avaliação submetida.')
       qc.invalidateQueries({ queryKey: ['performance'] })
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onChange()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
@@ -159,6 +160,7 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
     onSuccess: () => {
       toast.success('Avaliação aprovada.')
       qc.invalidateQueries({ queryKey: ['performance'] })
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onChange()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
@@ -168,6 +170,7 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
     onSuccess: () => {
       toast.success('Avaliação rejeitada.')
       qc.invalidateQueries({ queryKey: ['performance'] })
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onChange()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
@@ -218,6 +221,7 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
 
 function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string; onCreated: () => void }) {
   const { t } = useTranslation()
+  const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({
     employee_id: '',
@@ -248,6 +252,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
       toast.success('Avaliação mensal registada com sucesso.')
       setOpen(false)
       setForm({ ...form, employee_id: '', score: '', strengths: '', improvements: '' })
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onCreated()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
@@ -341,6 +346,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
 }
 
 function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; onCreated: () => void }) {
+  const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const [referenceMonth, setReferenceMonth] = useState(defaultMonth)
   const [status, setStatus] = useState<'submitted' | 'approved'>('approved')
@@ -371,6 +377,7 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
       toast.success('Avaliações mensais registadas em lote.')
       setOpen(false)
       setScores({})
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onCreated()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao registar avaliações em lote.')),

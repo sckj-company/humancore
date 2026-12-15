@@ -19,14 +19,19 @@ export const useUiStore = create<UiState>((set) => ({
     presence: true,
     deductions: true,
     bonuses: true,
+    payroll: true,
+    organization: true,
+    development: true,
+    reports: true,
     'company-summary': true,
+    platform: true,
   },
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   toggleMenuGroup: (id) =>
     set((s) => ({
-      openMenuGroups: { ...s.openMenuGroups, [id]: !s.openMenuGroups[id] },
+      openMenuGroups: { ...s.openMenuGroups, [id]: !(s.openMenuGroups[id] ?? true) },
     })),
   setMenuGroupOpen: (id, open) =>
     set((s) => {
