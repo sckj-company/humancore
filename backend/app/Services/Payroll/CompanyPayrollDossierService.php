@@ -158,16 +158,33 @@ class CompanyPayrollDossierService
         $start = Carbon::create($year, $month, 1)->toDateString();
         $end = Carbon::create($year, $month, 1)->endOfMonth()->toDateString();
 
-        $approved = PayrollPeriod::withoutGlobalScope(TenantScope::class)
+        $approvedPeriods = PayrollPeriod::withoutGlobalScope(TenantScope::class)
             ->where('tenant_id', $tenant->id)
             ->whereIn('status', PayrollPeriodReport::REPORTABLE_PERIOD_STATUSES)
             ->whereDate('period_start', '<=', $end)
             ->whereDate('period_end', '>=', $start)
-            ->orderByDesc('period_end')
-            ->first();
+            ->with([
+                'report' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'report.documents' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+            ])
+            ->get();
 
-        if ($approved) {
-            return $approved;
+        if ($approvedPeriods->isNotEmpty()) {
+            return $approvedPeriods->sortByDesc(function (PayrollPeriod $p): array {
+                $report = $p->report;
+                if ($report) {
+                    $report->setRelation('period', $p);
+                }
+                $hasProof = ($report?->hasInssPaymentProof() ?? false)
+                    || ($report?->isDocumentNotNeeded('inss_payment_proof') ?? false);
+
+                return [
+                    $hasProof ? 1 : 0,
+                    $report !== null ? 1 : 0,
+                    $p->period_end?->timestamp ?? 0,
+                    $p->id,
+                ];
+            })->first();
         }
 
         return PayrollPeriod::withoutGlobalScope(TenantScope::class)
@@ -185,85 +202,97 @@ class CompanyPayrollDossierService
      */
     public function inspectTenantMonth(Tenant $tenant, int $year, int $month, ?int $periodId = null): array
     {
-        $period = $this->findPeriodForTenantMonth($tenant, $year, $month, $periodId);
+        return $this->withTenantContext($tenant, function () use ($tenant, $year, $month, $periodId): array {
+            $period = $this->findPeriodForTenantMonth($tenant, $year, $month, $periodId);
 
-        $availablePeriods = PayrollPeriod::withoutGlobalScope(TenantScope::class)
-            ->where('tenant_id', $tenant->id)
-            ->whereIn('status', PayrollPeriodReport::REPORTABLE_PERIOD_STATUSES)
-            ->with('report.documents')
-            ->orderByDesc('period_end')
-            ->limit(24)
-            ->get()
-            ->map(fn (PayrollPeriod $p) => [
-                'id' => $p->id,
-                'name' => $p->displayName(),
-                'status' => $p->status,
-                'period_start' => $p->period_start?->format('Y-m-d'),
-                'period_end' => $p->period_end?->format('Y-m-d'),
-                'has_inss_payment_proof' => (bool) ($p->report?->hasInssPaymentProof() ?? false),
-                'inss_paid' => (bool) ($p->report?->inss_paid ?? false),
-            ])
-            ->values()
-            ->all();
+            $availablePeriods = PayrollPeriod::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $tenant->id)
+                ->whereIn('status', PayrollPeriodReport::REPORTABLE_PERIOD_STATUSES)
+                ->with('report.documents')
+                ->orderByDesc('period_end')
+                ->limit(24)
+                ->get()
+                ->map(function (PayrollPeriod $p): array {
+                    $pReport = $p->report;
+                    if ($pReport) {
+                        $pReport->setRelation('period', $p);
+                    }
 
-        $report = $period?->report()->with(['documents.uploadedBy:id,name', 'updatedBy:id,name'])->first();
-        if ($report && $period) {
-            $report->setRelation('period', $period);
-        }
-        $inssProofNotNeeded = $report?->isDocumentNotNeeded('inss_payment_proof') ?? false;
-        $hasProof = ($report?->hasInssPaymentProof() ?? false) || $inssProofNotNeeded;
-        $isReportable = $period?->isReportable() ?? false;
-        $inssPaid = ! ($report?->isFlagNotNeeded('inss_payment_proof', 'paid') ?? false)
-            && (bool) ($report?->inss_paid || ($report?->inssPaymentProofDocument()?->is_paid ?? false));
-        $inssProofSent = ! $inssProofNotNeeded
-            && (bool) ($report?->inss_payment_proof_sent || ($report?->inssPaymentProofDocument()?->is_sent ?? false));
+                    return [
+                        'id' => $p->id,
+                        'name' => $p->displayName(),
+                        'status' => $p->status,
+                        'period_start' => $p->period_start?->format('Y-m-d'),
+                        'period_end' => $p->period_end?->format('Y-m-d'),
+                        'has_inss_payment_proof' => (bool) (
+                            ($pReport?->hasInssPaymentProof() ?? false)
+                            || ($pReport?->isDocumentNotNeeded('inss_payment_proof') ?? false)
+                        ),
+                        'inss_paid' => (bool) ($pReport?->inss_paid ?? false),
+                    ];
+                })
+                ->values()
+                ->all();
 
-        $blockingReason = null;
-        if (! $period) {
-            $blockingReason = 'Nenhum período salarial encontrado para esta empresa no mês selecionado.';
-        } elseif (! $isReportable) {
-            $blockingReason = 'A folha salarial do período selecionado ainda não foi aprovada.';
-        } elseif (! $hasProof) {
-            $blockingReason = 'Não é possível imprimir o resumo completo sem o comprovativo de pagamento do INSS anexado no relatório da folha.';
-        }
+            $report = $period?->report()->with(['documents.uploadedBy:id,name', 'updatedBy:id,name'])->first();
+            if ($report && $period) {
+                $report->setRelation('period', $period);
+            }
+            $inssProofNotNeeded = $report?->isDocumentNotNeeded('inss_payment_proof') ?? false;
+            $hasProof = ($report?->hasInssPaymentProof() ?? false) || $inssProofNotNeeded;
+            $isReportable = $period?->isReportable() ?? false;
+            $inssPaid = ! ($report?->isFlagNotNeeded('inss_payment_proof', 'paid') ?? false)
+                && (bool) ($report?->inss_paid || ($report?->inssPaymentProofDocument()?->is_paid ?? false));
+            $inssProofSent = ! $inssProofNotNeeded
+                && (bool) ($report?->inss_payment_proof_sent || ($report?->inssPaymentProofDocument()?->is_sent ?? false));
 
-        $periodFinancials = $period ? $this->extractPeriodFinancials(
-            $period->loadMissing(['records.employee.department', 'records.contract.position', 'records.items.deduction'])
-        ) : null;
+            $blockingReason = null;
+            if (! $period) {
+                $blockingReason = 'Nenhum período salarial encontrado para esta empresa no mês selecionado.';
+            } elseif (! $isReportable) {
+                $blockingReason = 'A folha salarial do período selecionado ainda não foi aprovada.';
+            } elseif (! $hasProof) {
+                $blockingReason = 'Não é possível imprimir o resumo completo sem o comprovativo de pagamento do INSS anexado no relatório da folha.';
+            }
 
-        return [
-            'tenant' => [
-                'id' => $tenant->id,
-                'name' => $tenant->name,
-                'slug' => $tenant->slug,
-                'tax_id' => $tenant->tax_id,
-                'inss_number' => $tenant->inss_number,
-                'currency' => $tenant->currency ?? 'AOA',
-            ],
-            'period' => $period ? [
-                'id' => $period->id,
-                'name' => $period->displayName(),
-                'period_type' => $period->period_type,
-                'period_start' => $period->period_start?->format('Y-m-d'),
-                'period_end' => $period->period_end?->format('Y-m-d'),
-                'status' => $period->status,
-                'is_reportable' => $isReportable,
-                'is_external' => $period->isExternalHistorical(),
-                'records_count' => $period->records->count(),
-                'employees_count' => $periodFinancials['employees_count'] ?? 0,
-                'total_gross' => $periodFinancials['total_gross'] ?? 0.0,
-                'total_net' => $periodFinancials['total_net'] ?? 0.0,
-                'total_inss' => $periodFinancials['total_inss'] ?? 0.0,
-                'total_irt' => $periodFinancials['total_irt'] ?? 0.0,
-            ] : null,
-            'has_inss_payment_proof' => $hasProof,
-            'inss_paid' => $inssPaid,
-            'inss_payment_proof_sent' => $inssProofSent,
-            'mandatory_status' => $report?->mandatoryStatus(),
-            'can_print' => $blockingReason === null,
-            'blocking_reason' => $blockingReason,
-            'available_periods' => $availablePeriods,
-        ];
+            $periodFinancials = $period ? $this->extractPeriodFinancials(
+                $period->loadMissing(['records.employee.department', 'records.contract.position', 'records.items.deduction'])
+            ) : null;
+
+            return [
+                'tenant' => [
+                    'id' => $tenant->id,
+                    'name' => $tenant->name,
+                    'slug' => $tenant->slug,
+                    'tax_id' => $tenant->tax_id,
+                    'inss_number' => $tenant->inss_number,
+                    'currency' => $tenant->currency ?? 'AOA',
+                ],
+                'period' => $period ? [
+                    'id' => $period->id,
+                    'name' => $period->displayName(),
+                    'period_type' => $period->period_type,
+                    'period_start' => $period->period_start?->format('Y-m-d'),
+                    'period_end' => $period->period_end?->format('Y-m-d'),
+                    'status' => $period->status,
+                    'is_reportable' => $isReportable,
+                    'is_external' => $period->isExternalHistorical(),
+                    'records_count' => $period->records->count(),
+                    'employees_count' => $periodFinancials['employees_count'] ?? 0,
+                    'total_gross' => $periodFinancials['total_gross'] ?? 0.0,
+                    'total_net' => $periodFinancials['total_net'] ?? 0.0,
+                    'total_inss' => $periodFinancials['total_inss'] ?? 0.0,
+                    'total_irt' => $periodFinancials['total_irt'] ?? 0.0,
+                ] : null,
+                'has_inss_payment_proof' => $hasProof,
+                'inss_paid' => $inssPaid,
+                'inss_payment_proof_sent' => $inssProofSent,
+                'mandatory_status' => $report?->mandatoryStatus(),
+                'can_print' => $blockingReason === null,
+                'blocking_reason' => $blockingReason,
+                'available_periods' => $availablePeriods,
+            ];
+        });
     }
 
     /**
@@ -415,188 +444,72 @@ class CompanyPayrollDossierService
         ?string $lang,
         User $actor,
     ): array {
-        $period = $this->findPeriodForTenantMonth($tenant, $year, $month, $periodId);
+        return $this->withTenantContext($tenant, function () use ($tenant, $periodId, $year, $month, $sections, $lang, $actor): array {
+            $period = $this->findPeriodForTenantMonth($tenant, $year, $month, $periodId);
 
-        if (! $period || ! $period->isReportable()) {
-            throw ValidationException::withMessages([
-                'period' => 'A empresa selecionada não possui uma folha salarial aprovada para o período indicado.',
+            if (! $period || ! $period->isReportable()) {
+                throw ValidationException::withMessages([
+                    'period' => 'A empresa selecionada não possui uma folha salarial aprovada para o período indicado.',
+                ]);
+            }
+
+            $period->load([
+                'tenant',
+                'processedBy:id,name',
+                'approvedBy:id,name',
+                'records.employee.department',
+                'records.contract.position',
+                'records.items.deduction',
+                'report.documents.uploadedBy:id,name',
+                'report.updatedBy:id,name',
             ]);
-        }
 
-        $period->load([
-            'tenant',
-            'processedBy:id,name',
-            'approvedBy:id,name',
-            'records.employee.department',
-            'records.contract.position',
-            'records.items.deduction',
-            'report.documents.uploadedBy:id,name',
-            'report.updatedBy:id,name',
-        ]);
-
-        $report = $period->report;
-        if ($report) {
-            $report->setRelation('period', $period);
-        }
-        $inssProofDoc = $report?->inssPaymentProofDocument();
-        $inssProofNotNeeded = $report?->isDocumentNotNeeded('inss_payment_proof') ?? false;
-        if (! $inssProofDoc && ! $inssProofNotNeeded) {
-            throw ValidationException::withMessages([
-                'inss_payment_proof' => 'Não é possível imprimir o resumo completo sem o comprovativo de pagamento do INSS enviado no relatório da folha salarial.',
-            ]);
-        }
-
-        $normalizedSections = collect($sections)
-            ->filter(fn ($s) => in_array($s, self::DOSSIER_SECTIONS, true))
-            ->values()
-            ->all();
-
-        if ($normalizedSections === []) {
-            $normalizedSections = self::DOSSIER_SECTIONS;
-        }
-
-        $financials = $this->extractPeriodFinancials($period);
-        $mandatoryStatus = $report ? $report->mandatoryStatus() : [];
-        $inssPaidNotNeeded = (bool) ($mandatoryStatus['inss_paid_not_needed'] ?? false);
-        $inssProofSentNotNeeded = (bool) ($mandatoryStatus['inss_payment_proof_not_needed'] ?? false);
-        $inssPaid = ! $inssPaidNotNeeded && (bool) (($report?->inss_paid ?? false) || ($inssProofDoc?->is_paid ?? false));
-        $inssProofSent = ! $inssProofSentNotNeeded && (bool) (($report?->inss_payment_proof_sent ?? false) || ($inssProofDoc?->is_sent ?? false));
-        $operatorName = $actor->name ?: 'Sistema';
-
-        $chunks = [];
-
-        // 1. Cover & Compliance Executive Sheet
-        $chunks[] = PdfDocument::make(
-            view: 'pdf.company-dossier-cover',
-            data: [
-                'tenant' => $tenant,
-                'period' => $period,
-                'report' => $report,
-                'mandatoryStatus' => $mandatoryStatus,
-                'financials' => $financials,
-                'sections' => $normalizedSections,
-                'inssPaid' => $inssPaid,
-                'inssPaidNotNeeded' => $inssPaidNotNeeded,
-                'inssProofSent' => $inssProofSent,
-                'inssProofSentNotNeeded' => $inssProofSentNotNeeded,
-                'inssProofDoc' => $inssProofDoc,
-                'operatorName' => $operatorName,
-            ],
-            paper: 'a4',
-            orientation: 'portrait',
-            lang: $lang,
-        )->output();
-
-        // Historical single complete report PDF: return cover + uploaded complete PDF directly
-        if ($period->records->isEmpty() && $report?->completeReportDocument() !== null) {
-            $completePdf = $this->extractUploadedPdfBinary($report, 'complete_report');
-            if ($completePdf !== null) {
-                $chunks[] = $completePdf;
-                $mergedBinary = $this->merger->merge($chunks);
-                $ym = $period->period_start?->format('Y-m') ?? sprintf('%04d-%02d', $year, $month);
-                $slug = preg_replace('/[^a-z0-9-]+/i', '-', strtolower($tenant->slug ?: "empresa-{$tenant->id}"));
-
-                return [
-                    'binary' => $mergedBinary,
-                    'filename' => "resumo-completo-{$slug}-{$ym}.pdf",
-                    'period' => $period,
-                    'inss_paid' => $inssPaid,
-                ];
+            $report = $period->report;
+            if ($report) {
+                $report->setRelation('period', $period);
             }
-        }
-
-        // 2. Payroll Sheet (Landscape)
-        if (in_array('payroll_sheet', $normalizedSections, true)) {
-            if ($period->records->isEmpty()) {
-                $uploadedSheet = $this->extractUploadedPdfBinary($report, 'payroll_sheet');
-                if ($uploadedSheet !== null) {
-                    $chunks[] = $uploadedSheet;
-                }
-            } else {
-                $chunks[] = $this->payslipPdf->renderPeriod($period, $lang)->output();
+            $inssProofDoc = $report?->inssPaymentProofDocument();
+            $inssProofNotNeeded = $report?->isDocumentNotNeeded('inss_payment_proof') ?? false;
+            if (! $inssProofDoc && ! $inssProofNotNeeded) {
+                throw ValidationException::withMessages([
+                    'inss_payment_proof' => 'Não é possível imprimir o resumo completo sem o comprovativo de pagamento do INSS enviado no relatório da folha salarial.',
+                ]);
             }
-        }
 
-        // 3. Employee Payslips (Portrait, mirrored)
-        if (in_array('payslips', $normalizedSections, true)) {
-            if ($period->records->isNotEmpty()) {
-                $sortedRecords = EmployeeNameSorter::sortPayrollRecords($period->records);
-                $chunks[] = $this->payslipPdf->renderBulkBinary($sortedRecords, $lang);
-            } else {
-                $uploadedPayslips = $this->extractUploadedPdfBinary($report, 'payslips_summary_pdf');
-                if ($uploadedPayslips !== null) {
-                    $chunks[] = $uploadedPayslips;
-                }
+            $normalizedSections = collect($sections)
+                ->filter(fn ($s) => in_array($s, self::DOSSIER_SECTIONS, true))
+                ->values()
+                ->all();
+
+            if ($normalizedSections === []) {
+                $normalizedSections = self::DOSSIER_SECTIONS;
             }
-        }
 
-        // 4. INSS Map (Landscape)
-        if (in_array('inss_map', $normalizedSections, true) && ! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
+            $financials = $this->extractPeriodFinancials($period);
+            $mandatoryStatus = $report ? $report->mandatoryStatus() : [];
+            $inssPaidNotNeeded = (bool) ($mandatoryStatus['inss_paid_not_needed'] ?? false);
+            $inssProofSentNotNeeded = (bool) ($mandatoryStatus['inss_payment_proof_not_needed'] ?? false);
+            $inssPaid = ! $inssPaidNotNeeded && (bool) (($report?->inss_paid ?? false) || ($inssProofDoc?->is_paid ?? false));
+            $inssProofSent = ! $inssProofSentNotNeeded && (bool) (($report?->inss_payment_proof_sent ?? false) || ($inssProofDoc?->is_sent ?? false));
+            $operatorName = $actor->name ?: 'Sistema';
+
+            $chunks = [];
+
+            // 1. Cover & Compliance Executive Sheet
             $chunks[] = PdfDocument::make(
-                view: 'pdf.inss-map',
+                view: 'pdf.company-dossier-cover',
                 data: [
                     'tenant' => $tenant,
                     'period' => $period,
-                    'rows' => $financials['inss_rows'],
-                    'totals' => $financials['totals'],
+                    'report' => $report,
+                    'mandatoryStatus' => $mandatoryStatus,
+                    'financials' => $financials,
+                    'sections' => $normalizedSections,
                     'inssPaid' => $inssPaid,
+                    'inssPaidNotNeeded' => $inssPaidNotNeeded,
                     'inssProofSent' => $inssProofSent,
-                    'operatorName' => $operatorName,
-                ],
-                paper: 'a4',
-                orientation: 'landscape',
-                lang: $lang,
-            )->output();
-        }
-
-        // 5. IRT Map (Landscape)
-        if (in_array('irt_map', $normalizedSections, true) && ! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
-            $chunks[] = PdfDocument::make(
-                view: 'pdf.irt-map',
-                data: [
-                    'tenant' => $tenant,
-                    'period' => $period,
-                    'rows' => $financials['irt_rows'],
-                    'totals' => $financials['totals'],
-                    'operatorName' => $operatorName,
-                ],
-                paper: 'a4',
-                orientation: 'landscape',
-                lang: $lang,
-            )->output();
-        }
-
-        // 6. INSS Payment Proof (Cover + Embedded image or appended PDF)
-        if (in_array('inss_payment_proof', $normalizedSections, true) && $inssProofDoc !== null) {
-            $proofFile = $this->storage->readBinary($inssProofDoc->file_path);
-            $imageDataUri = null;
-            $externalPdfBinary = null;
-
-            if ($proofFile !== null) {
-                if (in_array($proofFile['extension'], ['png', 'jpg', 'jpeg', 'webp'], true) || str_starts_with($proofFile['mime'], 'image/')) {
-                    $mime = $proofFile['mime'] !== 'application/octet-stream'
-                        ? $proofFile['mime']
-                        : 'image/'.($proofFile['extension'] === 'jpg' ? 'jpeg' : $proofFile['extension']);
-                    $imageDataUri = 'data:'.$mime.';base64,'.base64_encode($proofFile['contents']);
-                } elseif (
-                    ($proofFile['extension'] === 'pdf' || str_contains($proofFile['mime'], 'pdf'))
-                    && $this->merger->isValidPdf($proofFile['contents'])
-                ) {
-                    $externalPdfBinary = $proofFile['contents'];
-                }
-            }
-
-            $chunks[] = PdfDocument::make(
-                view: 'pdf.inss-proof-sheet',
-                data: [
-                    'tenant' => $tenant,
-                    'period' => $period,
-                    'document' => $inssProofDoc,
-                    'inssPaid' => $inssPaid,
-                    'inssProofSent' => $inssProofSent,
-                    'imageDataUri' => $imageDataUri,
-                    'hasAttachedPdf' => $externalPdfBinary !== null,
-                    'hasFile' => $proofFile !== null,
+                    'inssProofSentNotNeeded' => $inssProofSentNotNeeded,
+                    'inssProofDoc' => $inssProofDoc,
                     'operatorName' => $operatorName,
                 ],
                 paper: 'a4',
@@ -604,45 +517,163 @@ class CompanyPayrollDossierService
                 lang: $lang,
             )->output();
 
-            if ($externalPdfBinary !== null) {
-                $chunks[] = $externalPdfBinary;
+            // Historical single complete report PDF: return cover + uploaded complete PDF directly
+            if ($period->records->isEmpty() && $report?->completeReportDocument() !== null) {
+                $completePdf = $this->extractUploadedPdfBinary($report, 'complete_report');
+                if ($completePdf !== null) {
+                    $chunks[] = $completePdf;
+                    $mergedBinary = $this->merger->merge($chunks);
+                    $ym = $period->period_start?->format('Y-m') ?? sprintf('%04d-%02d', $year, $month);
+                    $slug = preg_replace('/[^a-z0-9-]+/i', '-', strtolower($tenant->slug ?: "empresa-{$tenant->id}"));
+
+                    return [
+                        'binary' => $mergedBinary,
+                        'filename' => "resumo-completo-{$slug}-{$ym}.pdf",
+                        'period' => $period,
+                        'inss_paid' => $inssPaid,
+                    ];
+                }
             }
-        }
 
-        // 7. Attendance Report (Landscape)
-        if (in_array('attendance', $normalizedSections, true)) {
-            $uploadedAttendance = $period->records->isEmpty()
-                ? $this->extractUploadedPdfBinary($report, 'attendance_report')
-                : null;
+            // 2. Payroll Sheet (Landscape)
+            if (in_array('payroll_sheet', $normalizedSections, true)) {
+                if ($period->records->isEmpty()) {
+                    $uploadedSheet = $this->extractUploadedPdfBinary($report, 'payroll_sheet');
+                    if ($uploadedSheet !== null) {
+                        $chunks[] = $uploadedSheet;
+                    }
+                } else {
+                    $chunks[] = $this->payslipPdf->renderPeriod($period, $lang)->output();
+                }
+            }
 
-            if ($uploadedAttendance !== null) {
-                $chunks[] = $uploadedAttendance;
-            } elseif (! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
-                $attendanceData = $this->buildTenantAttendanceReport($tenant, $period);
+            // 3. Employee Payslips (Portrait, mirrored)
+            if (in_array('payslips', $normalizedSections, true)) {
+                if ($period->records->isNotEmpty()) {
+                    $sortedRecords = EmployeeNameSorter::sortPayrollRecords($period->records);
+                    $chunks[] = $this->payslipPdf->renderBulkBinary($sortedRecords, $lang);
+                } else {
+                    $uploadedPayslips = $this->extractUploadedPdfBinary($report, 'payslips_summary_pdf');
+                    if ($uploadedPayslips !== null) {
+                        $chunks[] = $uploadedPayslips;
+                    }
+                }
+            }
+
+            // 4. INSS Map (Landscape)
+            if (in_array('inss_map', $normalizedSections, true) && ! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
                 $chunks[] = PdfDocument::make(
-                    view: 'pdf.attendance-report',
+                    view: 'pdf.inss-map',
                     data: [
-                        'report' => $attendanceData,
+                        'tenant' => $tenant,
+                        'period' => $period,
+                        'rows' => $financials['inss_rows'],
+                        'totals' => $financials['totals'],
+                        'inssPaid' => $inssPaid,
+                        'inssProofSent' => $inssProofSent,
                         'operatorName' => $operatorName,
-                        'isSingleEmployee' => false,
                     ],
                     paper: 'a4',
                     orientation: 'landscape',
                     lang: $lang,
                 )->output();
             }
-        }
 
-        $mergedBinary = $this->merger->merge($chunks);
-        $ym = $period->period_start?->format('Y-m') ?? sprintf('%04d-%02d', $year, $month);
-        $slug = preg_replace('/[^a-z0-9-]+/i', '-', strtolower($tenant->slug ?: "empresa-{$tenant->id}"));
+            // 5. IRT Map (Landscape)
+            if (in_array('irt_map', $normalizedSections, true) && ! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
+                $chunks[] = PdfDocument::make(
+                    view: 'pdf.irt-map',
+                    data: [
+                        'tenant' => $tenant,
+                        'period' => $period,
+                        'rows' => $financials['irt_rows'],
+                        'totals' => $financials['totals'],
+                        'operatorName' => $operatorName,
+                    ],
+                    paper: 'a4',
+                    orientation: 'landscape',
+                    lang: $lang,
+                )->output();
+            }
 
-        return [
-            'binary' => $mergedBinary,
-            'filename' => "resumo-completo-{$slug}-{$ym}.pdf",
-            'period' => $period,
-            'inss_paid' => $inssPaid,
-        ];
+            // 6. INSS Payment Proof (Cover + Embedded image or appended PDF)
+            if (in_array('inss_payment_proof', $normalizedSections, true) && $inssProofDoc !== null) {
+                $proofFile = $this->storage->readBinary($inssProofDoc->file_path);
+                $imageDataUri = null;
+                $externalPdfBinary = null;
+
+                if ($proofFile !== null) {
+                    if (in_array($proofFile['extension'], ['png', 'jpg', 'jpeg', 'webp'], true) || str_starts_with($proofFile['mime'], 'image/')) {
+                        $mime = $proofFile['mime'] !== 'application/octet-stream'
+                            ? $proofFile['mime']
+                            : 'image/'.($proofFile['extension'] === 'jpg' ? 'jpeg' : $proofFile['extension']);
+                        $imageDataUri = 'data:'.$mime.';base64,'.base64_encode($proofFile['contents']);
+                    } elseif (
+                        ($proofFile['extension'] === 'pdf' || str_contains($proofFile['mime'], 'pdf'))
+                        && $this->merger->isValidPdf($proofFile['contents'])
+                    ) {
+                        $externalPdfBinary = $proofFile['contents'];
+                    }
+                }
+
+                $chunks[] = PdfDocument::make(
+                    view: 'pdf.inss-proof-sheet',
+                    data: [
+                        'tenant' => $tenant,
+                        'period' => $period,
+                        'document' => $inssProofDoc,
+                        'inssPaid' => $inssPaid,
+                        'inssProofSent' => $inssProofSent,
+                        'imageDataUri' => $imageDataUri,
+                        'hasAttachedPdf' => $externalPdfBinary !== null,
+                        'hasFile' => $proofFile !== null,
+                        'operatorName' => $operatorName,
+                    ],
+                    paper: 'a4',
+                    orientation: 'portrait',
+                    lang: $lang,
+                )->output();
+
+                if ($externalPdfBinary !== null) {
+                    $chunks[] = $externalPdfBinary;
+                }
+            }
+
+            // 7. Attendance Report (Landscape)
+            if (in_array('attendance', $normalizedSections, true)) {
+                $uploadedAttendance = $period->records->isEmpty()
+                    ? $this->extractUploadedPdfBinary($report, 'attendance_report')
+                    : null;
+
+                if ($uploadedAttendance !== null) {
+                    $chunks[] = $uploadedAttendance;
+                } elseif (! ($period->records->isEmpty() && $report?->completeReportDocument() !== null)) {
+                    $attendanceData = $this->buildTenantAttendanceReport($tenant, $period);
+                    $chunks[] = PdfDocument::make(
+                        view: 'pdf.attendance-report',
+                        data: [
+                            'report' => $attendanceData,
+                            'operatorName' => $operatorName,
+                            'isSingleEmployee' => false,
+                        ],
+                        paper: 'a4',
+                        orientation: 'landscape',
+                        lang: $lang,
+                    )->output();
+                }
+            }
+
+            $mergedBinary = $this->merger->merge($chunks);
+            $ym = $period->period_start?->format('Y-m') ?? sprintf('%04d-%02d', $year, $month);
+            $slug = preg_replace('/[^a-z0-9-]+/i', '-', strtolower($tenant->slug ?: "empresa-{$tenant->id}"));
+
+            return [
+                'binary' => $mergedBinary,
+                'filename' => "resumo-completo-{$slug}-{$ym}.pdf",
+                'period' => $period,
+                'inss_paid' => $inssPaid,
+            ];
+        });
     }
 
     /**
@@ -1471,17 +1502,19 @@ class CompanyPayrollDossierService
         ?string $lang,
         User $actor,
     ): array {
-        $period = $this->findPeriodForTenantMonth($tenant, $year, $month, $periodId);
+        return $this->withTenantContext($tenant, function () use ($tenant, $mapType, $periodId, $year, $month, $lang, $actor): array {
+            $period = $this->findPeriodForTenantMonth($tenant, $year, $month, $periodId);
 
-        if (! $period) {
-            throw ValidationException::withMessages([
-                'period' => 'Nenhum período salarial encontrado para esta empresa no período indicado.',
-            ]);
-        }
+            if (! $period) {
+                throw ValidationException::withMessages([
+                    'period' => 'Nenhum período salarial encontrado para esta empresa no período indicado.',
+                ]);
+            }
 
-        return $mapType === 'inss'
-            ? $this->renderInssMapPdf($period, $lang, $actor)
-            : $this->renderIrtMapPdf($period, $lang, $actor);
+            return $mapType === 'inss'
+                ? $this->renderInssMapPdf($period, $lang, $actor)
+                : $this->renderIrtMapPdf($period, $lang, $actor);
+        });
     }
 
     /**

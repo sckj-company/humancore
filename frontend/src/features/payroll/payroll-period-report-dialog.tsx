@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
@@ -180,7 +180,7 @@ export function PayrollPeriodReportDialog({
           />
         ) : (
           <PayrollPeriodReportDialogBody
-            key={`${periodId}-${dataUpdatedAt}`}
+            key={`period-${periodId}`}
             periodId={periodId}
             initialReport={data}
             onRefetch={() => {
@@ -719,6 +719,69 @@ function HistoricalCompleteReportDialogBody({
   )
 }
 
+function buildInitialRowStates(
+  report: PayrollPeriodReport,
+): Record<string, { sent: FlagSelectValue; paid: FlagSelectValue }> {
+  const docsByType = new Map<PayrollPeriodReportDocumentType, PayrollPeriodReportDocument[]>()
+  for (const doc of report.documents) {
+    const list = docsByType.get(doc.document_type) ?? []
+    list.push(doc)
+    docsByType.set(doc.document_type, list)
+  }
+  const latestOf = (type: PayrollPeriodReportDocumentType): PayrollPeriodReportDocument | null => {
+    const list = docsByType.get(type)
+    return list && list.length > 0 ? list[list.length - 1] : null
+  }
+  const nn = report.not_needed_flags ?? {}
+
+  return {
+    inss_guide: {
+      sent: toFlagChoice(report.inss_guide_sent || Boolean(latestOf('inss_guide')?.is_sent), nn.inss_guide?.sent),
+      paid: toFlagChoice(Boolean(latestOf('inss_guide')?.is_paid), nn.inss_guide?.paid),
+    },
+    inss_payment_proof: {
+      sent: toFlagChoice(
+        report.inss_payment_proof_sent || Boolean(latestOf('inss_payment_proof')?.is_sent),
+        nn.inss_payment_proof?.sent,
+      ),
+      paid: toFlagChoice(
+        report.inss_paid || Boolean(latestOf('inss_payment_proof')?.is_paid),
+        nn.inss_payment_proof?.paid,
+      ),
+    },
+    payslips_summary_pdf: {
+      sent: toFlagChoice(
+        report.payslips_summary_sent || Boolean(latestOf('payslips_summary_pdf')?.is_sent),
+        nn.payslips_summary_pdf?.sent,
+      ),
+      paid: toFlagChoice(Boolean(latestOf('payslips_summary_pdf')?.is_paid), nn.payslips_summary_pdf?.paid),
+    },
+    payroll_sheet: {
+      sent: toFlagChoice(
+        report.payroll_sheet_sent || Boolean(latestOf('payroll_sheet')?.is_sent),
+        nn.payroll_sheet?.sent,
+      ),
+      paid: toFlagChoice(Boolean(latestOf('payroll_sheet')?.is_paid), nn.payroll_sheet?.paid),
+    },
+    irt_guide: {
+      sent: toFlagChoice(Boolean(latestOf('irt_guide')?.is_sent), nn.irt_guide?.sent),
+      paid: toFlagChoice(Boolean(latestOf('irt_guide')?.is_paid), nn.irt_guide?.paid),
+    },
+    irt_payment_proof: {
+      sent: toFlagChoice(Boolean(latestOf('irt_payment_proof')?.is_sent), nn.irt_payment_proof?.sent),
+      paid: toFlagChoice(Boolean(latestOf('irt_payment_proof')?.is_paid), nn.irt_payment_proof?.paid),
+    },
+    bank_transfer_proof: {
+      sent: toFlagChoice(Boolean(latestOf('bank_transfer_proof')?.is_sent), nn.bank_transfer_proof?.sent),
+      paid: toFlagChoice(Boolean(latestOf('bank_transfer_proof')?.is_paid), nn.bank_transfer_proof?.paid),
+    },
+    attendance_report: {
+      sent: toFlagChoice(Boolean(latestOf('attendance_report')?.is_sent), nn.attendance_report?.sent),
+      paid: toFlagChoice(Boolean(latestOf('attendance_report')?.is_paid), nn.attendance_report?.paid),
+    },
+  }
+}
+
 function PayrollPeriodReportDialogBody({
   periodId,
   initialReport,
@@ -750,59 +813,22 @@ function PayrollPeriodReportDialogBody({
   const [notes, setNotes] = useState(initialReport.notes ?? '')
   const [isSummaryComplete, setIsSummaryComplete] = useState(initialReport.is_summary_complete)
 
-  const [rowStates, setRowStates] = useState<Record<string, { sent: FlagSelectValue; paid: FlagSelectValue }>>(() => {
-    const nn = initialReport.not_needed_flags ?? {}
-    return {
-      inss_guide: {
-        sent: toFlagChoice(initialReport.inss_guide_sent || Boolean(latestOf('inss_guide')?.is_sent), nn.inss_guide?.sent),
-        paid: toFlagChoice(Boolean(latestOf('inss_guide')?.is_paid), nn.inss_guide?.paid),
-      },
-      inss_payment_proof: {
-        sent: toFlagChoice(
-          initialReport.inss_payment_proof_sent || Boolean(latestOf('inss_payment_proof')?.is_sent),
-          nn.inss_payment_proof?.sent,
-        ),
-        paid: toFlagChoice(
-          initialReport.inss_paid || Boolean(latestOf('inss_payment_proof')?.is_paid),
-          nn.inss_payment_proof?.paid,
-        ),
-      },
-      payslips_summary_pdf: {
-        sent: toFlagChoice(
-          initialReport.payslips_summary_sent || Boolean(latestOf('payslips_summary_pdf')?.is_sent),
-          nn.payslips_summary_pdf?.sent,
-        ),
-        paid: toFlagChoice(Boolean(latestOf('payslips_summary_pdf')?.is_paid), nn.payslips_summary_pdf?.paid),
-      },
-      payroll_sheet: {
-        sent: toFlagChoice(
-          initialReport.payroll_sheet_sent || Boolean(latestOf('payroll_sheet')?.is_sent),
-          nn.payroll_sheet?.sent,
-        ),
-        paid: toFlagChoice(Boolean(latestOf('payroll_sheet')?.is_paid), nn.payroll_sheet?.paid),
-      },
-      irt_guide: {
-        sent: toFlagChoice(Boolean(latestOf('irt_guide')?.is_sent), nn.irt_guide?.sent),
-        paid: toFlagChoice(Boolean(latestOf('irt_guide')?.is_paid), nn.irt_guide?.paid),
-      },
-      irt_payment_proof: {
-        sent: toFlagChoice(Boolean(latestOf('irt_payment_proof')?.is_sent), nn.irt_payment_proof?.sent),
-        paid: toFlagChoice(Boolean(latestOf('irt_payment_proof')?.is_paid), nn.irt_payment_proof?.paid),
-      },
-      bank_transfer_proof: {
-        sent: toFlagChoice(Boolean(latestOf('bank_transfer_proof')?.is_sent), nn.bank_transfer_proof?.sent),
-        paid: toFlagChoice(Boolean(latestOf('bank_transfer_proof')?.is_paid), nn.bank_transfer_proof?.paid),
-      },
-      attendance_report: {
-        sent: toFlagChoice(Boolean(latestOf('attendance_report')?.is_sent), nn.attendance_report?.sent),
-        paid: toFlagChoice(Boolean(latestOf('attendance_report')?.is_paid), nn.attendance_report?.paid),
-      },
-    }
-  })
+  const [rowStates, setRowStates] = useState<Record<string, { sent: FlagSelectValue; paid: FlagSelectValue }>>(() =>
+    buildInitialRowStates(initialReport),
+  )
 
   const [pendingFiles, setPendingFiles] = useState<Record<string, File | null>>({})
+  const [fileInputKeys, setFileInputKeys] = useState<Record<string, number>>({})
   const [otherDrafts, setOtherDrafts] = useState<OtherDraftRow[]>([])
   const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null)
+
+  useEffect(() => {
+    setTitle(initialReport.title ?? '')
+    setNotes(initialReport.notes ?? '')
+    setIsSummaryComplete(initialReport.is_summary_complete)
+    setRowStates(buildInitialRowStates(initialReport))
+  }, [initialReport])
 
   const buildNotNeededFlagsPayload = () => {
     const flags: Record<string, { sent: boolean; paid: boolean }> = {}
@@ -830,9 +856,79 @@ function PayrollPeriodReportDialogBody({
     onRefetch()
   }
 
-  const saveReportMutation = useMutation({
-    mutationFn: () =>
-      api.put<PayrollPeriodReport>(`payroll/periods/${periodId}/report`, {
+  const bulkSaveMutation = useMutation({
+    mutationFn: async () => {
+      const pendingStandardDefs = STANDARD_DOC_DEFINITIONS.filter(
+        (def) => !latestOf(def.type) && Boolean(pendingFiles[def.type]),
+      )
+      const draftWithoutFile = otherDrafts.find((draft) => draft.title.trim() !== '' && !draft.file)
+      if (draftWithoutFile) {
+        throw new Error(
+          t('payrollReport.draftFileRequired', {
+            title: draftWithoutFile.title.trim(),
+            defaultValue: `Selecione um ficheiro para "${draftWithoutFile.title.trim()}" ou remova o rascunho.`,
+          }),
+        )
+      }
+      const pendingOtherDrafts = otherDrafts.filter((draft) => Boolean(draft.file))
+
+      const totalUploads = pendingStandardDefs.length + pendingOtherDrafts.length
+      if (totalUploads > 0) {
+        setUploadProgress({ done: 0, total: totalUploads })
+      }
+
+      let uploadedCount = 0
+      const newOtherNotNeeded: Record<string, { sent: boolean; paid: boolean }> = {}
+
+      for (const def of pendingStandardDefs) {
+        const file = pendingFiles[def.type]
+        if (!file) continue
+        const processed = await compressImageIfNeeded(file)
+        const state = rowStates[def.type] ?? { sent: '0' as FlagSelectValue, paid: '0' as FlagSelectValue }
+        const fd = new FormData()
+        fd.append('document_type', def.type)
+        fd.append('title', t(def.labelKey, { defaultValue: def.defaultLabel }))
+        fd.append('is_sent', state.sent === '1' ? '1' : '0')
+        fd.append('is_paid', state.paid === '1' ? '1' : '0')
+        fd.append('sent_not_needed', state.sent === 'not_needed' ? '1' : '0')
+        fd.append('paid_not_needed', state.paid === 'not_needed' ? '1' : '0')
+        fd.append('file', processed)
+
+        await api.upload(`payroll/periods/${periodId}/report/documents`, fd)
+        setPendingFiles((prev) => ({ ...prev, [def.type]: null }))
+        setFileInputKeys((prev) => ({ ...prev, [def.type]: (prev[def.type] ?? 0) + 1 }))
+        uploadedCount += 1
+        setUploadProgress({ done: uploadedCount, total: totalUploads })
+      }
+
+      for (const draft of pendingOtherDrafts) {
+        if (!draft.file) continue
+        const processed = await compressImageIfNeeded(draft.file)
+        const fd = new FormData()
+        fd.append('document_type', 'other')
+        fd.append('title', draft.title.trim() || t('payrollReport.types.other', { defaultValue: 'Outro Documento' }))
+        fd.append('is_sent', draft.sent === '1' ? '1' : '0')
+        fd.append('is_paid', draft.paid === '1' ? '1' : '0')
+        fd.append('sent_not_needed', draft.sent === 'not_needed' ? '1' : '0')
+        fd.append('paid_not_needed', draft.paid === 'not_needed' ? '1' : '0')
+        fd.append('file', processed)
+
+        const res = await api.upload<{ document?: { id: number } }>(
+          `payroll/periods/${periodId}/report/documents`,
+          fd,
+        )
+        if (res?.document?.id && (draft.sent === 'not_needed' || draft.paid === 'not_needed')) {
+          newOtherNotNeeded[`doc_${res.document.id}`] = {
+            sent: draft.sent === 'not_needed',
+            paid: draft.paid === 'not_needed',
+          }
+        }
+        setOtherDrafts((prev) => prev.filter((item) => item.uid !== draft.uid))
+        uploadedCount += 1
+        setUploadProgress({ done: uploadedCount, total: totalUploads })
+      }
+
+      await api.put<PayrollPeriodReport>(`payroll/periods/${periodId}/report`, {
         title: title.trim() || null,
         notes: notes.trim() || null,
         inss_guide_sent: rowStates.inss_guide?.sent === '1',
@@ -841,67 +937,32 @@ function PayrollPeriodReportDialogBody({
         payslips_summary_sent: rowStates.payslips_summary_pdf?.sent === '1',
         payroll_sheet_sent: rowStates.payroll_sheet?.sent === '1',
         is_summary_complete: isSummaryComplete,
-        not_needed_flags: buildNotNeededFlagsPayload(),
-      }),
-    onSuccess: () => {
-      toast.success(t('payrollReport.savedSuccess', { defaultValue: 'Estados do relatório guardados com sucesso.' }))
-      invalidateAll()
-    },
-    onError: (e) => toast.error(getApiErrorMessage(e, t('payrollReport.saveError', { defaultValue: 'Erro ao guardar relatório.' }))),
-  })
+        not_needed_flags: {
+          ...buildNotNeededFlagsPayload(),
+          ...newOtherNotNeeded,
+        },
+      })
 
-  const uploadStandardMutation = useMutation({
-    mutationFn: async (def: StandardDocDefinition) => {
-      const file = pendingFiles[def.type]
-      if (!file) {
-        throw new Error(t('payrollReport.fileRequired', { defaultValue: 'Selecione um ficheiro.' }))
-      }
-      const processed = await compressImageIfNeeded(file)
-      const state = rowStates[def.type] ?? { sent: '0' as FlagSelectValue, paid: '0' as FlagSelectValue }
-      const fd = new FormData()
-      fd.append('document_type', def.type)
-      fd.append('title', t(def.labelKey, { defaultValue: def.defaultLabel }))
-      fd.append('is_sent', state.sent === '1' ? '1' : '0')
-      fd.append('is_paid', state.paid === '1' ? '1' : '0')
-      fd.append('sent_not_needed', state.sent === 'not_needed' ? '1' : '0')
-      fd.append('paid_not_needed', state.paid === 'not_needed' ? '1' : '0')
-      fd.append('file', processed)
-      setBusyKey(`upload-${def.type}`)
-      return api.upload(`payroll/periods/${periodId}/report/documents`, fd)
+      return { uploadedCount }
     },
-    onSuccess: (_res, def) => {
-      setPendingFiles((prev) => ({ ...prev, [def.type]: null }))
-      toast.success(t('payrollReport.docUploaded', { defaultValue: 'Documento anexado ao relatório.' }))
+    onSuccess: ({ uploadedCount }) => {
+      if (uploadedCount > 0) {
+        toast.success(
+          t('payrollReport.bulkSavedSuccess', {
+            count: uploadedCount,
+            defaultValue: `${uploadedCount} documento(s) enviado(s) e estados guardados com sucesso.`,
+          }),
+        )
+      } else {
+        toast.success(t('payrollReport.savedSuccess', { defaultValue: 'Estados do relatório guardados com sucesso.' }))
+      }
       invalidateAll()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, t('payrollReport.docUploadError', { defaultValue: 'Erro ao subir documento.' }))),
-    onSettled: () => setBusyKey(null),
-  })
-
-  const uploadOtherDraftMutation = useMutation({
-    mutationFn: async (draft: OtherDraftRow) => {
-      if (!draft.file) {
-        throw new Error(t('payrollReport.fileRequired', { defaultValue: 'Selecione um ficheiro.' }))
-      }
-      const processed = await compressImageIfNeeded(draft.file)
-      const fd = new FormData()
-      fd.append('document_type', 'other')
-      fd.append('title', draft.title.trim() || t('payrollReport.types.other', { defaultValue: 'Outro Documento' }))
-      fd.append('is_sent', draft.sent === '1' ? '1' : '0')
-      fd.append('is_paid', draft.paid === '1' ? '1' : '0')
-      fd.append('sent_not_needed', draft.sent === 'not_needed' ? '1' : '0')
-      fd.append('paid_not_needed', draft.paid === 'not_needed' ? '1' : '0')
-      fd.append('file', processed)
-      setBusyKey(`other-${draft.uid}`)
-      return api.upload(`payroll/periods/${periodId}/report/documents`, fd)
-    },
-    onSuccess: (_res, draft) => {
-      setOtherDrafts((prev) => prev.filter((item) => item.uid !== draft.uid))
-      toast.success(t('payrollReport.docUploaded', { defaultValue: 'Documento anexado ao relatório.' }))
+    onError: (e) => {
+      toast.error(getApiErrorMessage(e, t('payrollReport.saveError', { defaultValue: 'Erro ao guardar relatório.' })))
       invalidateAll()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, t('payrollReport.docUploadError', { defaultValue: 'Erro ao subir documento.' }))),
-    onSettled: () => setBusyKey(null),
+    onSettled: () => setUploadProgress(null),
   })
 
   const attachSystemMutation = useMutation({
@@ -1018,6 +1079,11 @@ function PayrollPeriodReportDialogBody({
 
   const otherDocuments = docsByType.get('other') ?? []
   const hasProcessedRecords = (initialReport.records_count ?? (initialReport.is_external ? 0 : 1)) > 0
+  const pendingStandardCount = STANDARD_DOC_DEFINITIONS.filter(
+    (def) => !latestOf(def.type) && Boolean(pendingFiles[def.type]),
+  ).length
+  const pendingOtherCount = otherDrafts.filter((draft) => Boolean(draft.file)).length
+  const pendingUploadCount = pendingStandardCount + pendingOtherCount
 
   return (
     <div className="space-y-4">
@@ -1032,8 +1098,9 @@ function PayrollPeriodReportDialogBody({
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-3 py-2">
         <span className="text-xs text-muted-foreground">
-          {t('payrollReport.mandatoryChecklistDesc', {
-            defaultValue: 'Anexe ou gere diretamente em cada item, defina Enviado/Pago nos seletores e guarde a situação final.',
+          {t('payrollReport.mandatoryChecklistDescBulk', {
+            defaultValue:
+              'Selecione os ficheiros em cada item, defina Enviado/Pago nos seletores e clique no botão único abaixo para enviar todos os documentos e guardar os estados.',
           })}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1079,7 +1146,6 @@ function PayrollPeriodReportDialogBody({
           const state = rowStates[def.type] ?? { sent: '0' as FlagSelectValue, paid: '0' as FlagSelectValue }
           const isSentNotNeeded = state.sent === 'not_needed'
           const selectedFile = pendingFiles[def.type] ?? null
-          const isRowUploading = busyKey === `upload-${def.type}`
           const isRowSystem = busyKey === `sys-${def.systemAttachType}`
 
           return (
@@ -1205,34 +1271,43 @@ function PayrollPeriodReportDialogBody({
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
+                    key={fileInputKeys[def.type] ?? 0}
                     type="file"
                     accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.ods"
                     className="h-8 min-w-[200px] flex-1 text-xs"
+                    disabled={bulkSaveMutation.isPending}
                     onChange={(e: ChangeEvent<HTMLInputElement>) =>
                       setPendingFiles((prev) => ({ ...prev, [def.type]: e.target.files?.[0] ?? null }))
                     }
                   />
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-8 text-xs"
-                    disabled={!selectedFile || busyKey !== null}
-                    onClick={() => uploadStandardMutation.mutate(def)}
-                  >
-                    {isRowUploading ? (
-                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="mr-1.5 h-3.5 w-3.5" />
-                    )}
-                    {t('payrollReport.uploadNow', { defaultValue: 'Enviar' })}
-                  </Button>
+                  {selectedFile && (
+                    <div className="flex items-center gap-1">
+                      <Badge variant="secondary" className="text-[10px]">
+                        {t('payrollReport.readyToUpload', { defaultValue: 'Pronto a enviar' })}
+                      </Badge>
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        className="h-7 w-7"
+                        title={t('common.clear', { defaultValue: 'Limpar' })}
+                        disabled={bulkSaveMutation.isPending}
+                        onClick={() => {
+                          setPendingFiles((prev) => ({ ...prev, [def.type]: null }))
+                          setFileInputKeys((prev) => ({ ...prev, [def.type]: (prev[def.type] ?? 0) + 1 }))
+                        }}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
                   {def.systemAttachType && (hasProcessedRecords || def.systemAttachType === 'attendance_report') && (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       className="h-8 text-xs"
-                      disabled={busyKey !== null}
+                      disabled={busyKey !== null || bulkSaveMutation.isPending}
                       onClick={() =>
                         attachSystemMutation.mutate({
                           docType: def.systemAttachType!,
@@ -1355,87 +1430,84 @@ function PayrollPeriodReportDialogBody({
         })}
 
         {/* Novos rascunhos de "Outros" adicionados ao clicar em "+ Adicionar outro documento" */}
-        {otherDrafts.map((draft) => {
-          const isBusy = busyKey === `other-${draft.uid}`
-          return (
-            <div key={draft.uid} className="space-y-2.5 rounded-lg border border-dashed border-primary/50 bg-primary/5 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Input
-                  value={draft.title}
-                  placeholder={t('payrollReport.otherTitlePlaceholder', { defaultValue: 'Nome do documento extra (ex: Seguro / Declaração)...' })}
-                  className="h-8 min-w-[220px] flex-1 bg-background text-xs"
+        {otherDrafts.map((draft) => (
+          <div key={draft.uid} className="space-y-2.5 rounded-lg border border-dashed border-primary/50 bg-primary/5 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Input
+                value={draft.title}
+                disabled={bulkSaveMutation.isPending}
+                placeholder={t('payrollReport.otherTitlePlaceholder', { defaultValue: 'Nome do documento extra (ex: Seguro / Declaração)...' })}
+                className="h-8 min-w-[220px] flex-1 bg-background text-xs"
+                onChange={(e) =>
+                  setOtherDrafts((prev) =>
+                    prev.map((item) => (item.uid === draft.uid ? { ...item, title: e.target.value } : item)),
+                  )
+                }
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                  value={draft.sent}
+                  disabled={bulkSaveMutation.isPending}
                   onChange={(e) =>
                     setOtherDrafts((prev) =>
-                      prev.map((item) => (item.uid === draft.uid ? { ...item, title: e.target.value } : item)),
+                      prev.map((item) => (item.uid === draft.uid ? { ...item, sent: e.target.value as FlagSelectValue } : item)),
                     )
                   }
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                    value={draft.sent}
-                    onChange={(e) =>
-                      setOtherDrafts((prev) =>
-                        prev.map((item) => (item.uid === draft.uid ? { ...item, sent: e.target.value as FlagSelectValue } : item)),
-                      )
-                    }
-                  >
-                    <option value="0">{t('payrollReport.notSent', { defaultValue: 'Não enviado' })}</option>
-                    <option value="1">{t('payrollReport.sent', { defaultValue: 'Enviado' })}</option>
-                    <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
-                  </select>
-                  <select
-                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                    value={draft.paid}
-                    onChange={(e) =>
-                      setOtherDrafts((prev) =>
-                        prev.map((item) => (item.uid === draft.uid ? { ...item, paid: e.target.value as FlagSelectValue } : item)),
-                      )
-                    }
-                  >
-                    <option value="0">{t('payrollReport.notPaid', { defaultValue: 'Não pago' })}</option>
-                    <option value="1">{t('payrollReport.paid', { defaultValue: 'Pago' })}</option>
-                    <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
-                  </select>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="h-8 w-8"
-                    title={t('common.cancel', { defaultValue: 'Cancelar' })}
-                    onClick={() => setOtherDrafts((prev) => prev.filter((item) => item.uid !== draft.uid))}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.ods"
-                  className="h-8 min-w-[200px] flex-1 bg-background text-xs"
-                  onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                >
+                  <option value="0">{t('payrollReport.notSent', { defaultValue: 'Não enviado' })}</option>
+                  <option value="1">{t('payrollReport.sent', { defaultValue: 'Enviado' })}</option>
+                  <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
+                </select>
+                <select
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                  value={draft.paid}
+                  disabled={bulkSaveMutation.isPending}
+                  onChange={(e) =>
                     setOtherDrafts((prev) =>
-                      prev.map((item) =>
-                        item.uid === draft.uid ? { ...item, file: e.target.files?.[0] ?? null } : item,
-                      ),
+                      prev.map((item) => (item.uid === draft.uid ? { ...item, paid: e.target.value as FlagSelectValue } : item)),
                     )
                   }
-                />
+                >
+                  <option value="0">{t('payrollReport.notPaid', { defaultValue: 'Não pago' })}</option>
+                  <option value="1">{t('payrollReport.paid', { defaultValue: 'Pago' })}</option>
+                  <option value="not_needed">{t('payrollReport.notNeeded', { defaultValue: 'Não precisa' })}</option>
+                </select>
                 <Button
                   type="button"
-                  size="sm"
-                  className="h-8 text-xs"
-                  disabled={!draft.file || busyKey !== null}
-                  onClick={() => uploadOtherDraftMutation.mutate(draft)}
+                  size="icon-sm"
+                  variant="ghost"
+                  className="h-8 w-8"
+                  title={t('common.cancel', { defaultValue: 'Cancelar' })}
+                  disabled={bulkSaveMutation.isPending}
+                  onClick={() => setOtherDrafts((prev) => prev.filter((item) => item.uid !== draft.uid))}
                 >
-                  {isBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1.5 h-3.5 w-3.5" />}
-                  {t('payrollReport.uploadNow', { defaultValue: 'Enviar' })}
+                  <X className="h-3.5 w-3.5" />
                 </Button>
               </div>
             </div>
-          )
-        })}
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.ods"
+                className="h-8 min-w-[200px] flex-1 bg-background text-xs"
+                disabled={bulkSaveMutation.isPending}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setOtherDrafts((prev) =>
+                    prev.map((item) =>
+                      item.uid === draft.uid ? { ...item, file: e.target.files?.[0] ?? null } : item,
+                    ),
+                  )
+                }
+              />
+              {draft.file && (
+                <Badge variant="secondary" className="text-[10px]">
+                  {t('payrollReport.readyToUpload', { defaultValue: 'Pronto a enviar' })}
+                </Badge>
+              )}
+            </div>
+          </div>
+        ))}
 
         <Button
           type="button"
@@ -1492,15 +1564,33 @@ function PayrollPeriodReportDialogBody({
           <Button
             type="button"
             size="sm"
-            disabled={saveReportMutation.isPending}
-            onClick={() => saveReportMutation.mutate()}
+            disabled={
+              bulkSaveMutation.isPending ||
+              busyKey !== null ||
+              updateDocMutation.isPending ||
+              deleteDocMutation.isPending
+            }
+            onClick={() => bulkSaveMutation.mutate()}
           >
-            {saveReportMutation.isPending ? (
+            {bulkSaveMutation.isPending ? (
               <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : pendingUploadCount > 0 ? (
+              <Upload className="mr-1.5 h-3.5 w-3.5" />
             ) : (
               <Save className="mr-1.5 h-3.5 w-3.5" />
             )}
-            {t('payrollReport.saveStatesButton', { defaultValue: 'Guardar estados do relatório' })}
+            {uploadProgress
+              ? t('payrollReport.uploadingProgress', {
+                  done: uploadProgress.done,
+                  total: uploadProgress.total,
+                  defaultValue: `A enviar ${uploadProgress.done}/${uploadProgress.total}...`,
+                })
+              : pendingUploadCount > 0
+                ? t('payrollReport.uploadAllAndSave', {
+                    count: pendingUploadCount,
+                    defaultValue: `Enviar documentos e guardar estados (${pendingUploadCount})`,
+                  })
+                : t('payrollReport.saveStatesButton', { defaultValue: 'Guardar estados do relatório' })}
           </Button>
         </div>
       </div>

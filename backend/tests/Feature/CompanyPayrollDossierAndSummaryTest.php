@@ -169,6 +169,48 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $julyPdf->getContent());
     }
 
+    public function test_inspect_and_download_dossier_detects_inss_proof_when_different_x_tenant_id_is_active(): void
+    {
+        $proofImg = UploadedFile::fake()->image('proof-beta.png', 300, 200);
+        $req = Request::create('/', 'POST', [], [], ['file' => $proofImg]);
+        app(PayrollPeriodReportService::class)->addDocument(
+            period: $this->periodBJune,
+            validated: [
+                'document_type' => 'inss_payment_proof',
+                'title' => 'Comprovativo INSS Beta',
+                'is_paid' => true,
+                'is_sent' => true,
+            ],
+            request: $req,
+            actor: $this->superAdmin,
+        );
+
+        $this->actingAs($this->superAdmin, 'sanctum');
+
+        // Simulate user having Tenant A selected via X-Tenant-Id while inspecting Tenant B dossier
+        $this->withHeaders(['X-Tenant-Id' => (string) $this->tenantA->id])
+            ->getJson("/api/v1/superadmin/payroll-reports/tenants/{$this->tenantB->id}/inspect?year=2026&month=6")
+            ->assertOk()
+            ->assertJsonPath('data.has_inss_payment_proof', true)
+            ->assertJsonPath('data.can_print', true)
+            ->assertJsonPath('data.inss_paid', true)
+            ->assertJsonPath('data.blocking_reason', null)
+            ->assertJsonPath('data.available_periods.0.has_inss_payment_proof', true);
+
+        $dossierRes = $this->withHeaders(['X-Tenant-Id' => (string) $this->tenantA->id])
+            ->postJson("/api/v1/superadmin/payroll-reports/tenants/{$this->tenantB->id}/dossier.pdf", [
+                'year' => 2026,
+                'month' => 6,
+                'sections' => ['payroll_sheet', 'inss_map', 'inss_payment_proof'],
+                'lang' => 'pt',
+            ]);
+
+        $dossierRes->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('X-INSS-Paid', '1');
+        $this->assertStringStartsWith('%PDF-', $dossierRes->getContent());
+    }
+
     public function test_bulk_singular_zip_exports_eligible_companies_and_general_summary_supports_all_periodicities(): void
     {
         $this->actingAs($this->superAdmin, 'sanctum');
