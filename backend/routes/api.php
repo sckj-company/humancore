@@ -529,6 +529,10 @@ Route::prefix('v1')->group(function () {
 
             // Avaliação de Desempenho
             Route::middleware('plan.feature:performance')->group(function () {
+                Route::get('performance/annual-summary', [PerformanceEvaluationController::class, 'annualSummary']);
+                Route::post('performance/monthly-bulk', [PerformanceEvaluationController::class, 'monthlyBulk']);
+                Route::post('performance/annual-bonus/calculate', [PerformanceEvaluationController::class, 'calculateAnnualBonus']);
+                Route::post('performance/annual-bonus/{annualBonus}/approve', [PerformanceEvaluationController::class, 'approveAnnualBonus']);
                 Route::apiResource('performance', PerformanceEvaluationController::class);
                 Route::post('performance/{evaluation}/approve', [PerformanceEvaluationController::class, 'approve']);
                 Route::post('performance/{evaluation}/reject', [PerformanceEvaluationController::class, 'reject']);

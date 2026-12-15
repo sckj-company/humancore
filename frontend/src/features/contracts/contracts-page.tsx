@@ -31,6 +31,7 @@ interface ContractRow {
   employee_id: number
   contract_type: string
   base_salary: number
+  annual_bonus_target?: number | null
   salary_frequency: string
   work_hours_per_week: number
   start_date: string
@@ -68,6 +69,7 @@ export function ContractsPage() {
     employee_id: '',
     contract_type: 'permanent',
     base_salary: '',
+    annual_bonus_target: '',
     salary_frequency: 'monthly',
     work_hours_per_week: '40',
     start_date: new Date().toISOString().slice(0, 10),
@@ -98,6 +100,7 @@ export function ContractsPage() {
       api.post(`employees/${form.employee_id}/contracts`, {
         contract_type: form.contract_type,
         base_salary: Number(form.base_salary),
+        annual_bonus_target: form.annual_bonus_target !== '' ? Number(form.annual_bonus_target) : null,
         salary_frequency: form.salary_frequency,
         work_hours_per_week: Number(form.work_hours_per_week || 40),
         start_date: form.start_date,
@@ -309,6 +312,17 @@ export function ContractsPage() {
                   onChange={(e) => setForm((p) => ({ ...p, base_salary: e.target.value }))}
                 />
               </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Bónus Anual de Referência (AOA)</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Ex: 500000"
+                value={form.annual_bonus_target}
+                onChange={(e) => setForm((p) => ({ ...p, annual_bonus_target: e.target.value }))}
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">

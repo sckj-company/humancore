@@ -50,6 +50,7 @@ class StoreContractRequest extends FormRequest
         return [
             'contract_type' => [...$required, Rule::in(['permanent', 'fixed_term', 'temporary', 'probation', 'internship', 'outsourced'])],
             'base_salary' => [...$required, 'numeric', 'min:0'],
+            'annual_bonus_target' => ['nullable', 'numeric', 'min:0'],
             'salary_frequency' => [...$required, Rule::in(['monthly', 'biweekly', 'weekly', 'hourly'])],
             'work_hours_per_week' => ['nullable', 'numeric', 'min:1', 'max:168'],
             'start_date' => [...$required, 'date'],

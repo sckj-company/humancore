@@ -192,7 +192,8 @@ const tenantGroups: NavGroup[] = [
     defaultTitle: 'Desenvolvimento',
     icon: GraduationCap,
     items: [
-      { titleKey: 'nav.performance', defaultTitle: 'Avaliações', href: '/performance', icon: TrendingUp, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
+      { titleKey: 'nav.performance_monthly', defaultTitle: 'Avaliação Mensal', href: '/performance/monthly', icon: TrendingUp, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
+      { titleKey: 'nav.performance_annual', defaultTitle: 'Avaliação Anual & Bónus', href: '/performance/annual', icon: Award, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
       { titleKey: 'nav.onboarding_templates', defaultTitle: 'Modelos Onboarding', href: '/onboarding/templates', icon: ClipboardCheck, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
       { titleKey: 'nav.onboarding_tasks', defaultTitle: 'Tarefas Onboarding', href: '/onboarding/tasks', icon: ListChecks, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
       { titleKey: 'nav.trainings', defaultTitle: 'Formações', href: '/trainings', icon: GraduationCap, roles: ['admin', 'hr-manager'], permission: 'view_any_training', planFeature: 'trainings' },

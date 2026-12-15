@@ -12,12 +12,17 @@ class PerformanceEvaluationResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'employee_id' => $this->employee_id,
             'period' => $this->period,
+            'reference_year' => $this->reference_year,
+            'reference_month' => $this->reference_month,
             'cycle' => $this->cycle,
             'cycle_label' => PerformanceEvaluation::CYCLES[$this->cycle] ?? $this->cycle,
             'period_start' => $this->period_start?->toDateString(),
             'period_end' => $this->period_end?->toDateString(),
             'score' => (float) $this->score,
+            'max_score' => (float) ($this->max_score ?? 100),
+            'percentage' => $this->percentage !== null ? (float) $this->percentage : null,
             'criteria' => $this->criteria ?? new \stdClass,
             'strengths' => $this->strengths,
             'improvements' => $this->improvements,

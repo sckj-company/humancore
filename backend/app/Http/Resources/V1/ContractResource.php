@@ -21,6 +21,7 @@ class ContractResource extends JsonResource
             'tenant_id' => $this->tenant_id,
             'contract_type' => $this->contract_type,
             'base_salary' => $canBaseSalary ? (float) $this->base_salary : null,
+            'annual_bonus_target' => $canBaseSalary && $this->annual_bonus_target !== null ? (float) $this->annual_bonus_target : null,
             'salary_frequency' => $canTerms ? $this->salary_frequency : null,
             'work_hours_per_week' => $canTerms ? $this->work_hours_per_week : null,
             'start_date' => $canDates ? $this->start_date?->format('Y-m-d') : null,

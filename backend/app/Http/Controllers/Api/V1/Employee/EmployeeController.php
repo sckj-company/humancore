@@ -127,6 +127,7 @@ class EmployeeController extends BaseController
             $employeeData = collect($validated)->except([
                 'contract_type',
                 'base_salary',
+                'annual_bonus_target',
                 'salary_frequency',
                 'work_hours_per_week',
                 'contract_start_date',
@@ -206,6 +207,7 @@ class EmployeeController extends BaseController
                     'manager_id' => $employee->manager_id,
                     'contract_type' => $validated['contract_type'] ?? 'permanent',
                     'base_salary' => $validated['base_salary'] ?? 0,
+                    'annual_bonus_target' => $validated['annual_bonus_target'] ?? null,
                     'salary_frequency' => $validated['salary_frequency'] ?? 'monthly',
                     'work_hours_per_week' => $validated['work_hours_per_week'] ?? 40,
                     'start_date' => $validated['contract_start_date'] ?? ($employee->hired_at ?? now()->toDateString()),

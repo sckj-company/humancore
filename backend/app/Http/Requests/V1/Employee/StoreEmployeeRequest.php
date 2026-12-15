@@ -59,6 +59,7 @@ class StoreEmployeeRequest extends FormRequest
             // Informações Contratuais (Aba Contrato)
             'contract_type' => ['nullable', Rule::in(['permanent', 'fixed_term', 'temporary', 'probation', 'internship', 'outsourced'])],
             'base_salary' => ['nullable', 'numeric', 'min:0'],
+            'annual_bonus_target' => ['nullable', 'numeric', 'min:0'],
             'salary_frequency' => ['nullable', Rule::in(['monthly', 'biweekly', 'weekly', 'hourly'])],
             'work_hours_per_week' => ['nullable', 'numeric', 'min:1', 'max:168'],
             'contract_start_date' => ['nullable', 'date'],

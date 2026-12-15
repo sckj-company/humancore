@@ -254,6 +254,7 @@ export interface EmployeeContract {
   department_id?: number
   manager_id?: number
   base_salary: number
+  annual_bonus_target?: number | null
   salary_frequency: 'monthly' | 'biweekly' | 'weekly' | 'hourly'
   work_hours_per_week?: number
   start_date: string
@@ -1445,12 +1446,17 @@ export type PerformanceCycle = 'monthly' | 'quarterly' | 'semi_annual' | 'annual
 
 export interface PerformanceEvaluation {
   id: number
+  employee_id?: number
   period: string
+  reference_year?: number | null
+  reference_month?: string | null
   cycle: PerformanceCycle
   cycle_label: string
   period_start?: string | null
   period_end?: string | null
   score: number
+  max_score?: number
+  percentage?: number | null
   criteria: Record<string, number>
   strengths?: string | null
   improvements?: string | null
@@ -1465,6 +1471,41 @@ export interface PerformanceEvaluation {
   evaluator?: { id: number; name: string } | null
   approver?: { id: number; name: string } | null
   created_at?: string
+}
+
+export interface AnnualPerformanceMonthEntry {
+  id: number
+  score: number
+  percentage: number
+  status: PerformanceStatus
+}
+
+export interface AnnualPerformanceBonusRecord {
+  id: number
+  status: 'draft' | 'approved' | 'paid' | 'cancelled'
+  status_label: string
+  average_percentage: number
+  annual_bonus_target: number
+  calculated_amount: number
+  payment_reference_month?: string | null
+  employee_bonus_id?: number | null
+  approved_at?: string | null
+}
+
+export interface AnnualPerformanceSummaryRow {
+  employee_id: number
+  employee_code: string
+  full_name: string
+  department?: string | null
+  position?: string | null
+  reference_year: number
+  months: Record<string, AnnualPerformanceMonthEntry>
+  months_evaluated: number
+  pending_months: number
+  average_percentage: number
+  annual_bonus_target: number
+  projected_amount: number
+  annual_bonus?: AnnualPerformanceBonusRecord | null
 }
 
 // Onboarding

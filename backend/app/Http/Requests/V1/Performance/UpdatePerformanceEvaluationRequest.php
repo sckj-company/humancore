@@ -15,12 +15,15 @@ class UpdatePerformanceEvaluationRequest extends FormRequest
     {
         return [
             'period' => ['sometimes', 'string', 'max:50'],
+            'reference_year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'reference_month' => ['nullable', 'date_format:Y-m'],
             'cycle' => ['sometimes', 'in:monthly,quarterly,semi_annual,annual,probation'],
             'period_start' => ['nullable', 'date'],
             'period_end' => ['nullable', 'date', 'after_or_equal:period_start'],
-            'score' => ['nullable', 'numeric', 'min:0', 'max:5'],
+            'score' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'max_score' => ['nullable', 'numeric', 'gt:0', 'max:100'],
             'criteria' => ['nullable', 'array'],
-            'criteria.*' => ['numeric', 'min:0', 'max:5'],
+            'criteria.*' => ['numeric', 'min:0', 'max:100'],
             'strengths' => ['nullable', 'string', 'max:5000'],
             'improvements' => ['nullable', 'string', 'max:5000'],
             'goals' => ['nullable', 'string', 'max:5000'],

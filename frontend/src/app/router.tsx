@@ -45,6 +45,7 @@ const ReportsPage = lazy(() => import('@/features/reports/reports-page').then((m
 const RecruitmentPage = lazy(() => import('@/features/recruitment/recruitment-page').then((m) => ({ default: m.RecruitmentPage })))
 const RecruitmentDetailPage = lazy(() => import('@/features/recruitment/recruitment-detail-page').then((m) => ({ default: m.RecruitmentDetailPage })))
 const PerformancePage = lazy(() => import('@/features/performance/performance-page').then((m) => ({ default: m.PerformancePage })))
+const PerformanceAnnualPage = lazy(() => import('@/features/performance/performance-annual-page').then((m) => ({ default: m.PerformanceAnnualPage })))
 const OnboardingPage = lazy(() => import('@/features/onboarding/onboarding-page').then((m) => ({ default: m.OnboardingPage })))
 const TrainingCatalogPage = lazy(() => import('@/features/training/training-catalog-page').then((m) => ({ default: m.TrainingCatalogPage })))
 const BenefitsPage = lazy(() => import('@/features/benefits/benefits-page').then((m) => ({ default: m.BenefitsPage })))
@@ -153,7 +154,9 @@ export function AppRouter() {
           <Route path="/documents" element={<TenantRoute><DocumentsPage /></TenantRoute>} />
           <Route path="/recruitment" element={<TenantRoute><RecruitmentPage /></TenantRoute>} />
           <Route path="/recruitment/:id" element={<TenantRoute><RecruitmentDetailPage /></TenantRoute>} />
-          <Route path="/performance" element={<TenantRoute><PerformancePage /></TenantRoute>} />
+          <Route path="/performance" element={<Navigate to="/performance/monthly" replace />} />
+          <Route path="/performance/monthly" element={<TenantRoute><PerformancePage /></TenantRoute>} />
+          <Route path="/performance/annual" element={<TenantRoute><PerformanceAnnualPage /></TenantRoute>} />
 
           <Route path="/training" element={<Navigate to="/onboarding/templates" replace />} />
           <Route path="/onboarding/templates" element={<TenantRoute><OnboardingPage view="templates" /></TenantRoute>} />

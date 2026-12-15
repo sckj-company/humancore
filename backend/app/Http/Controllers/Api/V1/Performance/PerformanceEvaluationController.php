@@ -6,9 +6,13 @@ use App\Http\Controllers\Api\V1\BaseController;
 use App\Http\Requests\V1\Performance\StorePerformanceEvaluationRequest;
 use App\Http\Requests\V1\Performance\UpdatePerformanceEvaluationRequest;
 use App\Http\Resources\V1\PerformanceEvaluationResource;
+use App\Models\AnnualPerformanceBonus;
 use App\Models\PerformanceEvaluation;
+use App\Services\Performance\PerformanceBonusService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 
 class PerformanceEvaluationController extends BaseController
 {
@@ -32,6 +36,8 @@ class PerformanceEvaluationController extends BaseController
             })
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('cycle'), fn ($q) => $q->where('cycle', $request->string('cycle')))
+            ->when($request->filled('reference_year'), fn ($q) => $q->where('reference_year', $request->integer('reference_year')))
+            ->when($request->filled('reference_month'), fn ($q) => $q->where('reference_month', $request->string('reference_month')))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->orderBy($request->string('sort_by', 'period_end'), $request->string('sort_dir', 'desc'))
             ->paginate($request->integer('per_page', 15));
@@ -39,7 +45,7 @@ class PerformanceEvaluationController extends BaseController
         return $this->paginated(PerformanceEvaluationResource::collection($evaluations));
     }
 
-    public function store(StorePerformanceEvaluationRequest $request): JsonResponse
+    public function store(StorePerformanceEvaluationRequest $request, PerformanceBonusService $service): JsonResponse
     {
         $this->authorize('create', PerformanceEvaluation::class);
 
@@ -47,6 +53,38 @@ class PerformanceEvaluationController extends BaseController
         $data['tenant_id'] = tenant_id();
         $data['evaluator_id'] = $data['evaluator_id'] ?? $request->user()->id;
         $data['status'] = $data['status'] ?? 'draft';
+        $data['cycle'] = $data['cycle'] ?? 'annual';
+
+        if ($data['cycle'] === 'monthly') {
+            $refMonth = $data['reference_month'] ?? (preg_match('/^\d{4}-\d{2}$/', $data['period']) ? $data['period'] : null);
+            if ($refMonth !== null) {
+                $data['reference_month'] = $refMonth;
+                $data['reference_year'] = $data['reference_year'] ?? (int) substr($refMonth, 0, 4);
+
+                $exists = PerformanceEvaluation::query()
+                    ->where('tenant_id', tenant_id())
+                    ->where('employee_id', $data['employee_id'])
+                    ->where('cycle', 'monthly')
+                    ->where('reference_month', $refMonth)
+                    ->where('status', '!=', 'rejected')
+                    ->exists();
+
+                if ($exists) {
+                    return $this->error("Já existe uma avaliação mensal para este colaborador no mês {$refMonth}.", 422);
+                }
+            }
+        } elseif (empty($data['reference_year']) && preg_match('/^(\d{4})/', $data['period'], $m)) {
+            $data['reference_year'] = (int) $m[1];
+        }
+
+        $calc = $service->calculateScoreAndPercentage(
+            isset($data['score']) ? (float) $data['score'] : null,
+            (float) ($data['max_score'] ?? 100),
+            $data['criteria'] ?? null,
+        );
+        $data['score'] = $calc['score'];
+        $data['max_score'] = $calc['max_score'];
+        $data['percentage'] = $calc['percentage'];
 
         if ($data['status'] === 'submitted' && empty($data['submitted_at'])) {
             $data['submitted_at'] = now();
@@ -70,11 +108,22 @@ class PerformanceEvaluationController extends BaseController
         ));
     }
 
-    public function update(UpdatePerformanceEvaluationRequest $request, PerformanceEvaluation $evaluation): JsonResponse
+    public function update(UpdatePerformanceEvaluationRequest $request, PerformanceEvaluation $evaluation, PerformanceBonusService $service): JsonResponse
     {
         $this->authorize('update', $evaluation);
 
         $data = $request->validated();
+
+        if (array_key_exists('score', $data) || array_key_exists('max_score', $data) || array_key_exists('criteria', $data)) {
+            $calc = $service->calculateScoreAndPercentage(
+                array_key_exists('score', $data) ? ($data['score'] !== null ? (float) $data['score'] : null) : (float) $evaluation->score,
+                (float) ($data['max_score'] ?? $evaluation->max_score ?? 100),
+                $data['criteria'] ?? $evaluation->criteria,
+            );
+            $data['score'] = $calc['score'];
+            $data['max_score'] = $calc['max_score'];
+            $data['percentage'] = $calc['percentage'];
+        }
 
         if (isset($data['status']) && $data['status'] === 'submitted' && ! $evaluation->submitted_at) {
             $data['submitted_at'] = now();
@@ -131,5 +180,136 @@ class PerformanceEvaluationController extends BaseController
             new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'evaluator', 'approver')),
             'Avaliação rejeitada.'
         );
+    }
+
+    public function monthlyBulk(Request $request, PerformanceBonusService $service): JsonResponse
+    {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        $data = $request->validate([
+            'reference_month' => ['required', 'date_format:Y-m'],
+            'status' => ['nullable', 'in:draft,submitted,approved'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.employee_id' => ['required', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
+            'items.*.score' => ['required', 'numeric', 'min:0', 'max:100'],
+            'items.*.comments' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $refMonth = $data['reference_month'];
+        $refYear = (int) substr($refMonth, 0, 4);
+        $targetStatus = $data['status'] ?? 'submitted';
+        $userId = $request->user()->id;
+
+        $saved = [];
+        foreach ($data['items'] as $item) {
+            $calc = $service->calculateScoreAndPercentage((float) $item['score'], 100.0);
+
+            $existing = PerformanceEvaluation::query()
+                ->where('tenant_id', tenant_id())
+                ->where('employee_id', $item['employee_id'])
+                ->where('cycle', 'monthly')
+                ->where('reference_month', $refMonth)
+                ->where('status', '!=', 'rejected')
+                ->first();
+
+            $payload = [
+                'tenant_id' => tenant_id(),
+                'employee_id' => $item['employee_id'],
+                'evaluator_id' => $userId,
+                'period' => $refMonth,
+                'reference_year' => $refYear,
+                'reference_month' => $refMonth,
+                'cycle' => 'monthly',
+                'score' => $calc['score'],
+                'max_score' => 100.00,
+                'percentage' => $calc['percentage'],
+                'comments' => $item['comments'] ?? null,
+                'status' => $targetStatus,
+                'submitted_at' => in_array($targetStatus, ['submitted', 'approved'], true) ? now() : null,
+                'approved_at' => $targetStatus === 'approved' ? now() : null,
+                'approved_by' => $targetStatus === 'approved' ? $userId : null,
+            ];
+
+            if ($existing) {
+                $existing->update($payload);
+                $saved[] = $existing->fresh();
+            } else {
+                $saved[] = PerformanceEvaluation::query()->create($payload);
+            }
+        }
+
+        return $this->success(
+            PerformanceEvaluationResource::collection(collect($saved)->load('employee', 'evaluator')),
+            'Avaliações mensais registadas com sucesso.'
+        );
+    }
+
+    public function annualSummary(Request $request, PerformanceBonusService $service): JsonResponse
+    {
+        $this->authorize('viewAny', PerformanceEvaluation::class);
+
+        $year = $request->integer('year', (int) now()->format('Y'));
+        $departmentId = $request->filled('department_id') ? $request->integer('department_id') : null;
+        $search = $request->filled('search') ? $request->string('search')->toString() : null;
+        $allowedDeptIds = $request->user()?->allowedDepartmentIds();
+
+        $rows = $service->getAnnualSummary(
+            (int) tenant_id(),
+            $year,
+            $departmentId,
+            $search,
+            $allowedDeptIds
+        );
+
+        return $this->success($rows);
+    }
+
+    public function calculateAnnualBonus(Request $request, PerformanceBonusService $service): JsonResponse
+    {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        $data = $request->validate([
+            'employee_id' => ['required', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
+            'reference_year' => ['required', 'integer', 'min:2000', 'max:2100'],
+            'annual_bonus_target' => ['nullable', 'numeric', 'min:0'],
+            'payment_reference_month' => ['nullable', 'date_format:Y-m'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        try {
+            $annualBonus = $service->calculateAndSaveAnnualBonus(
+                (int) tenant_id(),
+                (int) $data['employee_id'],
+                (int) $data['reference_year'],
+                isset($data['annual_bonus_target']) ? (float) $data['annual_bonus_target'] : null,
+                $data['payment_reference_month'] ?? null,
+                $data['notes'] ?? null,
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success($annualBonus->load('employee:id,first_name,last_name,employee_code'), 'Bónus anual calculado com sucesso.');
+    }
+
+    public function approveAnnualBonus(Request $request, AnnualPerformanceBonus $annualBonus, PerformanceBonusService $service): JsonResponse
+    {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        $data = $request->validate([
+            'payment_reference_month' => ['nullable', 'date_format:Y-m'],
+        ]);
+
+        try {
+            $approved = $service->approveAndGenerateEmployeeBonus(
+                $annualBonus,
+                $data['payment_reference_month'] ?? null,
+                $request->user()
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+
+        return $this->success($approved, 'Bónus anual aprovado e enviado para Bónus de Desempenho.');
     }
 }

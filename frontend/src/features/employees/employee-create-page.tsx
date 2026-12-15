@@ -140,6 +140,7 @@ export function EmployeeCreatePage() {
   const [contractData, setContractData] = useState({
     contract_type: 'permanent',
     base_salary: '',
+    annual_bonus_target: '',
     salary_frequency: 'monthly',
     work_hours_per_week: '40',
     contract_start_date: new Date().toISOString().split('T')[0],
@@ -582,6 +583,7 @@ export function EmployeeCreatePage() {
       // Contract Data
       if (contractData.contract_type) formData.append('contract_type', contractData.contract_type)
       if (contractData.base_salary) formData.append('base_salary', contractData.base_salary)
+      if (contractData.annual_bonus_target) formData.append('annual_bonus_target', contractData.annual_bonus_target)
       if (contractData.salary_frequency) formData.append('salary_frequency', contractData.salary_frequency)
       if (contractData.work_hours_per_week) formData.append('work_hours_per_week', contractData.work_hours_per_week)
       if (contractData.contract_start_date) formData.append('contract_start_date', contractData.contract_start_date)
@@ -1393,6 +1395,22 @@ export function EmployeeCreatePage() {
                         placeholder="0.00"
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="annual_bonus_target">Bónus Anual de Referência ({currency})</Label>
+                    <Input
+                      id="annual_bonus_target"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={contractData.annual_bonus_target}
+                      onChange={(e) =>
+                        setContractData((c) => ({ ...c, annual_bonus_target: e.target.value }))
+                      }
+                      className="font-mono"
+                      placeholder="0.00"
+                    />
                   </div>
 
                   <div className="space-y-2">

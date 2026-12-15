@@ -50,6 +50,7 @@ interface ContractFormState {
   department_id: string
   manager_id: string
   base_salary: string
+  annual_bonus_target: string
   salary_frequency: string
   work_hours_per_week: string
   start_date: string
@@ -202,6 +203,7 @@ export function EmployeeDetailPage() {
     department_id: '',
     manager_id: '',
     base_salary: '',
+    annual_bonus_target: '',
     salary_frequency: 'monthly',
     work_hours_per_week: '40',
     start_date: new Date().toISOString().slice(0, 10),
@@ -441,6 +443,9 @@ export function EmployeeDetailPage() {
 
       if (!editingContract || (canEditContractSalary && contractForm.base_salary !== '')) {
         payload.base_salary = Number(contractForm.base_salary)
+      }
+      if (!editingContract || canEditContractSalary) {
+        payload.annual_bonus_target = contractForm.annual_bonus_target !== '' ? Number(contractForm.annual_bonus_target) : null
       }
 
       if (contractDocument || contractHomologationFile) {
@@ -727,6 +732,7 @@ export function EmployeeDetailPage() {
       department_id: String(contract?.department_id ?? data.department_id ?? ''),
       manager_id: String(contract?.manager_id ?? data.manager_id ?? ''),
       base_salary: contract?.base_salary != null ? String(contract.base_salary) : '',
+      annual_bonus_target: contract?.annual_bonus_target != null ? String(contract.annual_bonus_target) : '',
       salary_frequency: contract?.salary_frequency ?? 'monthly',
       work_hours_per_week: contract?.work_hours_per_week != null ? String(contract.work_hours_per_week) : '40',
       start_date: renew || !contract ? todayStr : (contract.start_date ? String(contract.start_date).slice(0, 10) : todayStr),
@@ -1852,6 +1858,18 @@ export function EmployeeDetailPage() {
                   {t('employeeDetail.text.salaryEditRestrictedHint', { defaultValue: 'Sem permissão para alterar o salário base do contrato.' })}
                 </p>
               )}
+            </div>
+            <div className="space-y-1.5">
+              <Label>Bónus Anual de Referência (AOA)</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                disabled={Boolean(editingContract && !canEditContractSalary)}
+                placeholder="Ex: 500000"
+                value={contractForm.annual_bonus_target}
+                onChange={(event) => setContractForm((form) => ({ ...form, annual_bonus_target: event.target.value }))}
+              />
             </div>
             <div className="space-y-1.5">
               <Label>{t('employeeDetail.text.salaryFrequency')} *</Label>

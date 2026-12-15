@@ -37,6 +37,7 @@ class EmployeeContract extends Model
         'manager_id',
         'contract_type',
         'base_salary',
+        'annual_bonus_target',
         'salary_frequency',
         'work_hours_per_week',
         'start_date',
@@ -66,6 +67,7 @@ class EmployeeContract extends Model
     {
         return [
             'base_salary' => 'decimal:2',
+            'annual_bonus_target' => 'decimal:2',
             'work_hours_per_week' => 'decimal:2',
             'start_date' => 'date',
             'end_date' => 'date',

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Plus, Star, CheckCircle2, XCircle, Send, Loader2 } from 'lucide-react'
+import { Plus, Percent, CheckCircle2, XCircle, Send, Loader2, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasPermission } from '@/stores/auth-store'
@@ -26,23 +26,28 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
-import type { PerformanceEvaluation, PerformanceCycle, PerformanceStatus, Paginated } from '@/types'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
+import type { Employee, PerformanceEvaluation, PerformanceStatus, Paginated } from '@/types'
 
 export function PerformancePage() {
-  const { t, i18n: _i18n } = useTranslation()
+  const { t } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_performance')
   const canUpdate = hasPermission(user, 'update_performance')
 
+  const currentMonth = new Date().toISOString().slice(0, 7)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  const [monthFilter, setMonthFilter] = useState<string>('')
 
   const evaluations = useQuery({
-    queryKey: ['performance', search, statusFilter],
+    queryKey: ['performance', 'monthly', search, statusFilter, monthFilter],
     queryFn: () =>
       api.get<Paginated<PerformanceEvaluation>>('performance', {
+        cycle: 'monthly',
         search: search || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
+        reference_month: monthFilter || undefined,
         per_page: 30,
       }),
   })
@@ -50,9 +55,16 @@ export function PerformancePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t('performance.title')}
-        description={t('performance.description')}
-        actions={canCreate ? <NewEvaluationDialog onCreated={() => evaluations.refetch()} /> : undefined}
+        title="Avaliação Mensal"
+        description="Registo mensal de desempenho (0% a 100%) para apuramento da média anual e bónus."
+        actions={
+          canCreate ? (
+            <div className="flex flex-wrap gap-2">
+              <BulkMonthlyDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
+              <NewEvaluationDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
+            </div>
+          ) : undefined
+        }
       />
 
       <Card>
@@ -62,11 +74,20 @@ export function PerformancePage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('performance.period')}
+              placeholder="Nome, código do funcionário ou mês (YYYY-MM)..."
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">{t('performance.statuses.approved') /* reuse label for status */}</Label>
+            <Label className="text-xs">Mês de Referência</Label>
+            <Input
+              type="month"
+              className="w-[170px]"
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Estado</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -78,6 +99,11 @@ export function PerformancePage() {
               </SelectContent>
             </Select>
           </div>
+          {monthFilter && (
+            <Button variant="ghost" size="sm" onClick={() => setMonthFilter('')}>
+              Limpar mês
+            </Button>
+          )}
         </CardContent>
       </Card>
 
@@ -94,11 +120,10 @@ export function PerformancePage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-                    <th className="px-4 py-3 font-medium">{t('performance.period')}</th>
-                    <th className="px-4 py-3 font-medium">{t('recruitment.candidate.name') /* employee */}</th>
-                    <th className="px-4 py-3 font-medium">{t('performance.cycle')}</th>
-                    <th className="px-4 py-3 font-medium">{t('performance.score')}</th>
-                    <th className="px-4 py-3 font-medium">{t('performance.statuses.approved') /* status */}</th>
+                    <th className="px-4 py-3 font-medium">Mês</th>
+                    <th className="px-4 py-3 font-medium">Colaborador</th>
+                    <th className="px-4 py-3 font-medium">Desempenho (%)</th>
+                    <th className="px-4 py-3 font-medium">Estado</th>
                     <th className="px-4 py-3 text-right font-medium">{t('common.actions')}</th>
                   </tr>
                 </thead>
@@ -119,33 +144,50 @@ export function PerformancePage() {
 function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation; canUpdate: boolean; onChange: () => void }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const [editOpen, setEditOpen] = useState(false)
 
   const submit = useMutation({
     mutationFn: () => api.put<PerformanceEvaluation>(`performance/${ev.id}`, { status: 'submitted' }),
-    onSuccess: () => { toast.success(t('recruitment.saved')); qc.invalidateQueries({ queryKey: ['performance'] }); onChange() },
+    onSuccess: () => {
+      toast.success('Avaliação submetida.')
+      qc.invalidateQueries({ queryKey: ['performance'] })
+      onChange()
+    },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
   })
   const approve = useMutation({
     mutationFn: () => api.post<PerformanceEvaluation>(`performance/${ev.id}/approve`),
-    onSuccess: () => { toast.success(t('recruitment.saved')); qc.invalidateQueries({ queryKey: ['performance'] }); onChange() },
+    onSuccess: () => {
+      toast.success('Avaliação aprovada.')
+      qc.invalidateQueries({ queryKey: ['performance'] })
+      onChange()
+    },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
   })
   const reject = useMutation({
     mutationFn: () => api.post<PerformanceEvaluation>(`performance/${ev.id}/reject`),
-    onSuccess: () => { toast.success(t('recruitment.saved')); qc.invalidateQueries({ queryKey: ['performance'] }); onChange() },
+    onSuccess: () => {
+      toast.success('Avaliação rejeitada.')
+      qc.invalidateQueries({ queryKey: ['performance'] })
+      onChange()
+    },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
   })
 
+  const pct = ev.percentage ?? ev.score ?? 0
+
   return (
     <tr className="border-b last:border-0">
-      <td className="px-4 py-3 font-medium">{ev.period}</td>
-      <td className="px-4 py-3">{ev.employee?.full_name ?? '—'}</td>
-      <td className="px-4 py-3 text-muted-foreground">{ev.cycle_label}</td>
+      <td className="px-4 py-3 font-medium">{ev.reference_month ?? ev.period}</td>
       <td className="px-4 py-3">
-        <span className="inline-flex items-center gap-1 font-medium">
-          <Star className="h-3.5 w-3.5 text-warning" />
-          {ev.score?.toFixed(2) ?? '—'}
+        <div>{ev.employee?.full_name ?? '—'}</div>
+        {ev.employee?.employee_code && (
+          <div className="text-xs text-muted-foreground">{ev.employee.employee_code}</div>
+        )}
+      </td>
+      <td className="px-4 py-3">
+        <span className="inline-flex items-center gap-1 font-semibold">
+          <Percent className="h-3.5 w-3.5 text-primary" />
+          {Number(pct).toFixed(2)}%
         </span>
       </td>
       <td className="px-4 py-3"><Badge variant={ev.status_variant}>{ev.status_label}</Badge></td>
@@ -174,32 +216,36 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
   )
 }
 
-function NewEvaluationDialog({ onCreated }: { onCreated: () => void }) {
+function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string; onCreated: () => void }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({
     employee_id: '',
-    period: '2026-H1',
-    cycle: 'semi_annual' as PerformanceCycle,
+    reference_month: defaultMonth,
     score: '',
     strengths: '',
     improvements: '',
-    status: 'draft' as PerformanceStatus,
+    status: 'submitted' as PerformanceStatus,
   })
+
+  const clampedPct = Math.min(100, Math.max(0, Number(form.score || 0)))
 
   const create = useMutation({
     mutationFn: () =>
       api.post<PerformanceEvaluation>('performance', {
         employee_id: Number(form.employee_id),
-        period: form.period,
-        cycle: form.cycle,
-        score: form.score ? Number(form.score) : null,
+        period: form.reference_month,
+        reference_month: form.reference_month,
+        reference_year: Number(form.reference_month.slice(0, 4)),
+        cycle: 'monthly',
+        max_score: 100,
+        score: form.score !== '' ? clampedPct : null,
         strengths: form.strengths || null,
         improvements: form.improvements || null,
-        status: form.status,
+        status: form.status === 'submitted' ? 'submitted' : 'draft',
       }),
     onSuccess: () => {
-      toast.success(t('recruitment.saved'))
+      toast.success('Avaliação mensal registada com sucesso.')
       setOpen(false)
       setForm({ ...form, employee_id: '', score: '', strengths: '', improvements: '' })
       onCreated()
@@ -212,48 +258,55 @@ function NewEvaluationDialog({ onCreated }: { onCreated: () => void }) {
       <DialogTrigger asChild>
         <Button>
           <Plus className="mr-2 h-4 w-4" />
-          {t('performance.newEvaluation')}
+          Nova Avaliação Mensal
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t('performance.newEvaluation')}</DialogTitle>
+          <DialogTitle>Registar Avaliação Mensal</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Employee ID *</Label>
-            <Input
-              type="number"
+            <Label>Colaborador *</Label>
+            <EmployeeCombobox
               value={form.employee_id}
-              onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
+              onChange={(val) => setForm({ ...form, employee_id: val })}
+              placeholder="Selecionar colaborador..."
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label>{t('performance.period')}</Label>
-              <Input value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />
+              <Label>Mês de Referência *</Label>
+              <Input
+                type="month"
+                value={form.reference_month}
+                onChange={(e) => setForm({ ...form, reference_month: e.target.value })}
+              />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('performance.cycle')}</Label>
-              <Select value={form.cycle} onValueChange={(v) => setForm({ ...form, cycle: v as PerformanceCycle })}>
+              <Label>Estado Inicial</Label>
+              <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v as PerformanceStatus })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="monthly">{t('performance.cycleOptions.monthly')}</SelectItem>
-                  <SelectItem value="quarterly">{t('performance.cycleOptions.quarterly')}</SelectItem>
-                  <SelectItem value="semi_annual">{t('performance.cycleOptions.semi_annual')}</SelectItem>
-                  <SelectItem value="annual">{t('performance.cycleOptions.annual')}</SelectItem>
-                  <SelectItem value="probation">{t('performance.cycleOptions.probation')}</SelectItem>
+                  <SelectItem value="draft">{t('performance.statuses.draft')}</SelectItem>
+                  <SelectItem value="submitted">{t('performance.statuses.submitted')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label>{t('performance.score')} (0-5)</Label>
+            <div className="flex items-center justify-between">
+              <Label>Desempenho (0% a 100%) *</Label>
+              {form.score !== '' && (
+                <Badge variant="secondary">{clampedPct.toFixed(2)}%</Badge>
+              )}
+            </div>
             <Input
               type="number"
-              step="0.1"
+              step="0.5"
               min={0}
-              max={5}
+              max={100}
+              placeholder="Ex: 85"
               value={form.score}
               onChange={(e) => setForm({ ...form, score: e.target.value })}
             />
@@ -277,9 +330,118 @@ function NewEvaluationDialog({ onCreated }: { onCreated: () => void }) {
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-          <Button onClick={() => create.mutate()} disabled={!form.employee_id || create.isPending}>
+          <Button onClick={() => create.mutate()} disabled={!form.employee_id || !form.reference_month || form.score === '' || create.isPending}>
             {create.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t('common.save')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; onCreated: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [referenceMonth, setReferenceMonth] = useState(defaultMonth)
+  const [status, setStatus] = useState<'submitted' | 'approved'>('approved')
+  const [scores, setScores] = useState<Record<number, string>>({})
+
+  const employeesQuery = useQuery({
+    queryKey: ['employees-for-bulk-perf'],
+    queryFn: () => api.get<Paginated<Employee>>('employees', { status: 'active', per_page: 100 }),
+    enabled: open,
+  })
+
+  const bulkSave = useMutation({
+    mutationFn: () => {
+      const items = Object.entries(scores)
+        .filter(([, val]) => val !== '' && !Number.isNaN(Number(val)))
+        .map(([empId, val]) => ({
+          employee_id: Number(empId),
+          score: Math.min(100, Math.max(0, Number(val))),
+        }))
+
+      return api.post('performance/monthly-bulk', {
+        reference_month: referenceMonth,
+        status,
+        items,
+      })
+    },
+    onSuccess: () => {
+      toast.success('Avaliações mensais registadas em lote.')
+      setOpen(false)
+      setScores({})
+      onCreated()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao registar avaliações em lote.')),
+  })
+
+  const filledCount = Object.values(scores).filter((v) => v !== '').length
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <Users className="mr-2 h-4 w-4" />
+          Lançamento em Lote
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Lançamento Mensal em Lote (0% a 100%)</DialogTitle>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label>Mês de Referência</Label>
+            <Input type="month" value={referenceMonth} onChange={(e) => setReferenceMonth(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Estado ao Gravar</Label>
+            <Select value={status} onValueChange={(v) => setStatus(v as 'submitted' | 'approved')}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="submitted">Submetida</SelectItem>
+                <SelectItem value="approved">Aprovada imediatamente</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="max-h-[340px] overflow-y-auto rounded-md border">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                <th className="px-3 py-2">Colaborador</th>
+                <th className="px-3 py-2 w-[150px]">Desempenho (%)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(employeesQuery.data?.data ?? []).map((emp) => (
+                <tr key={emp.id} className="border-b last:border-0">
+                  <td className="px-3 py-2">
+                    <div className="font-medium">{emp.full_name}</div>
+                    <div className="text-xs text-muted-foreground">{emp.employee_code}</div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      placeholder="0 - 100"
+                      value={scores[emp.id] ?? ''}
+                      onChange={(e) => setScores((prev) => ({ ...prev, [emp.id]: e.target.value }))}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
+          <Button onClick={() => bulkSave.mutate()} disabled={filledCount === 0 || !referenceMonth || bulkSave.isPending}>
+            {bulkSave.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Gravar ({filledCount})
           </Button>
         </DialogFooter>
       </DialogContent>

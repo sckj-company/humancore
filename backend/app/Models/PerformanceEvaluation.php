@@ -38,10 +38,14 @@ class PerformanceEvaluation extends Model
         'employee_id',
         'evaluator_id',
         'period',
+        'reference_year',
+        'reference_month',
         'cycle',
         'period_start',
         'period_end',
         'score',
+        'max_score',
+        'percentage',
         'criteria',
         'strengths',
         'improvements',
@@ -58,7 +62,10 @@ class PerformanceEvaluation extends Model
         return [
             'period_start' => 'date',
             'period_end' => 'date',
+            'reference_year' => 'integer',
             'score' => 'decimal:2',
+            'max_score' => 'decimal:2',
+            'percentage' => 'decimal:2',
             'criteria' => 'array',
             'submitted_at' => 'datetime',
             'approved_at' => 'datetime',
@@ -83,6 +90,21 @@ class PerformanceEvaluation extends Model
     public function scopeForTenant($query)
     {
         return $query;
+    }
+
+    public function scopeMonthly($query)
+    {
+        return $query->where('cycle', 'monthly');
+    }
+
+    public function scopeAnnual($query)
+    {
+        return $query->where('cycle', 'annual');
+    }
+
+    public function scopeForYear($query, int $year)
+    {
+        return $query->where('reference_year', $year);
     }
 
     public function getStatusLabelAttribute(): string
