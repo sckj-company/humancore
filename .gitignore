@@ -17,3 +17,7 @@ frontend/.env
 
 # dumps persistentes da base (recovery apos reboot - nunca commitar)
 backups/
+
+.env*
+*.sql
+*.sql.gz
