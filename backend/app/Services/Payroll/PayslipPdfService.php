@@ -4,6 +4,7 @@ namespace App\Services\Payroll;
 
 use App\Models\PayrollPeriod;
 use App\Models\PayrollRecord;
+use App\Services\Signature\PdfSignatureResolver;
 use App\Support\EmployeeNameSorter;
 use App\Support\PdfDocument;
 use App\Support\PdfMergerService;
@@ -35,8 +36,9 @@ class PayslipPdfService
 
     /**
      * @param  Collection<int, PayrollRecord>  $records
+     * @param  array<int, array<string, mixed>>|null  $digitalSignatures
      */
-    public function renderBulk(Collection $records, ?string $lang = null): DomPdfDocument
+    public function renderBulk(Collection $records, ?string $lang = null, ?array $digitalSignatures = null): DomPdfDocument
     {
         $sortedRecords = EmployeeNameSorter::sortPayrollRecords($records);
         $first = $sortedRecords->first();
@@ -45,12 +47,17 @@ class PayslipPdfService
             ?? $first?->approvedBy?->name
             ?? 'Sistema';
 
+        $data = [
+            'records' => $sortedRecords,
+            'operatorName' => $operatorName,
+        ];
+        if ($digitalSignatures !== null) {
+            $data['digitalSignatures'] = $digitalSignatures;
+        }
+
         return PdfDocument::make(
             view: 'pdf.payslips-bulk',
-            data: [
-                'records' => $sortedRecords,
-                'operatorName' => $operatorName,
-            ],
+            data: $data,
             paper: 'a4',
             orientation: 'portrait',
             lang: $lang,
@@ -64,17 +71,23 @@ class PayslipPdfService
      */
     public function renderBulkBinary(Collection $records, ?string $lang = null, int $chunkSize = 15): string
     {
+        PdfDocument::ensureExecutionHeadroom(300, '768M');
+
         $sortedRecords = EmployeeNameSorter::sortPayrollRecords($records);
+        $digitalSignatures = PdfSignatureResolver::resolveFromViewData(['records' => $sortedRecords]);
 
         if ($sortedRecords->count() <= $chunkSize) {
-            return $this->renderBulk($sortedRecords, $lang)->output();
+            return $this->renderBulk($sortedRecords, $lang, $digitalSignatures)->output();
         }
 
         $merger = $this->merger ?? app(PdfMergerService::class);
         $chunks = [];
 
         foreach ($sortedRecords->chunk(max(1, $chunkSize)) as $slice) {
-            $pdf = $this->renderBulk($slice->values(), $lang);
+            if ((int) ini_get('max_execution_time') > 0) {
+                @set_time_limit(300);
+            }
+            $pdf = $this->renderBulk($slice->values(), $lang, $digitalSignatures);
             $chunks[] = $pdf->output();
             unset($pdf);
             gc_collect_cycles();

@@ -34,7 +34,7 @@ class PdfDocument
         string $orientation = 'portrait',
         ?string $lang = null,
     ): DomPdfDocument {
-        self::ensureMemoryHeadroom();
+        self::ensureExecutionHeadroom();
 
         $resolvedLang = self::resolveLanguage($lang);
         $fontCache = storage_path('framework/cache/dompdf/fonts');
@@ -59,7 +59,18 @@ class PdfDocument
             ->setPaper($paper, $orientation);
     }
 
-    private static function ensureMemoryHeadroom(string $target = '512M'): void
+    public static function ensureExecutionHeadroom(int $minSeconds = 300, string $memoryTarget = '768M'): void
+    {
+        self::ensureMemoryHeadroom($memoryTarget);
+
+        $currentLimit = (int) ini_get('max_execution_time');
+        if ($currentLimit > 0 && $currentLimit < $minSeconds) {
+            @ini_set('max_execution_time', (string) $minSeconds);
+            @set_time_limit($minSeconds);
+        }
+    }
+
+    private static function ensureMemoryHeadroom(string $target = '768M'): void
     {
         $current = trim((string) ini_get('memory_limit'));
         if ($current === '' || $current === '-1') {

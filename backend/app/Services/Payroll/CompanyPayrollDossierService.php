@@ -445,6 +445,8 @@ class CompanyPayrollDossierService
         User $actor,
     ): array {
         return $this->withTenantContext($tenant, function () use ($tenant, $periodId, $year, $month, $sections, $lang, $actor): array {
+            PdfDocument::ensureExecutionHeadroom(300, '768M');
+
             $period = $this->findPeriodForTenantMonth($tenant, $year, $month, $periodId);
 
             if (! $period || ! $period->isReportable()) {
@@ -463,6 +465,11 @@ class CompanyPayrollDossierService
                 'report.documents.uploadedBy:id,name',
                 'report.updatedBy:id,name',
             ]);
+
+            foreach ($period->records as $record) {
+                $record->setRelation('period', $period);
+                $record->setRelation('tenant', $tenant);
+            }
 
             $report = $period->report;
             if ($report) {
@@ -691,6 +698,8 @@ class CompanyPayrollDossierService
         ?string $lang,
         User $actor,
     ): array {
+        PdfDocument::ensureExecutionHeadroom(600, '768M');
+
         $range = $this->resolvePeriodRange('monthly', $year, $month);
         $ym = $range['code'];
 

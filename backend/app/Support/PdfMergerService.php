@@ -116,7 +116,7 @@ class PdfMergerService
 
         if ($this->binaryExists('pdfunite')) {
             $process = new Process(array_merge(['pdfunite'], $inputPaths, [$outputPath]));
-            $process->setTimeout(60);
+            $process->setTimeout(120);
             $process->run();
             if ($process->isSuccessful() && file_exists($outputPath) && filesize($outputPath) > 32) {
                 return true;
@@ -133,7 +133,7 @@ class PdfMergerService
                 '-sDEVICE=pdfwrite',
                 "-sOutputFile={$outputPath}",
             ], $inputPaths));
-            $process->setTimeout(60);
+            $process->setTimeout(120);
             $process->run();
             if ($process->isSuccessful() && file_exists($outputPath) && filesize($outputPath) > 32) {
                 return true;

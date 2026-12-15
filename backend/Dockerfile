@@ -30,6 +30,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && sed -ri 's!/var/www/html!/var/www/html/public!g' /etc/apache2/sites-available/000-default.conf \
     && rm -rf /var/lib/apt/lists/*
 
+RUN printf "max_execution_time = 300\nmemory_limit = 768M\nupload_max_filesize = 50M\npost_max_size = 64M\n" > /usr/local/etc/php/conf.d/humancore.ini
+
 WORKDIR /var/www/html
 COPY . .
 
