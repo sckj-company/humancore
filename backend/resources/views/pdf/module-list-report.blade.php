@@ -47,14 +47,16 @@
             border-collapse: collapse;
         }
         table.data-table th {
-            background: #0f766e;
-            color: #ffffff;
+            background: #ffffff;
+            color: #0f172a;
             font-size: 7.6px;
+            font-weight: bold;
             text-transform: uppercase;
             letter-spacing: 0.3px;
             padding: 5px 6px;
             text-align: left;
-            border: 1px solid #0f766e;
+            border: 1px solid #cbd5e1;
+            border-bottom: 1.5px solid #334155;
         }
         table.data-table td {
             padding: 4.5px 6px;

@@ -107,8 +107,8 @@
         .records { table-layout: fixed; width: 100%; }
         .records tbody tr { page-break-inside: avoid; }
         .records th, .records td { border: 1px solid #94a3b8; padding: 2px 1.8px; vertical-align: middle; overflow: hidden; }
-        .records th { background: #eaf0f8; text-align: center; font-weight: bold; font-size: 5.7px; line-height: 1.15; word-wrap: break-word; }
-        .records tbody tr:first-child th { background: #dce6f2; font-size: 6.5px; padding: 2.5px 2px; }
+        .records th { background: #ffffff; color: #0f172a; border-bottom: 1.5px solid #334155; text-align: center; font-weight: bold; font-size: 5.7px; line-height: 1.15; word-wrap: break-word; }
+        .records tbody tr:first-child th { background: #ffffff; color: #0f172a; border-bottom: 1.5px solid #334155; font-size: 6.5px; padding: 2.5px 2px; }
         .records tbody tr:first-child th.group-earnings,
         .records tbody tr:first-child th.group-deductions,
         .records tbody tr:first-child th.group-net { border-left: 1.5px solid #475569; }
@@ -121,7 +121,8 @@
         .records .summary-row td { background: #f1f5f9; font-weight: bold; font-size: 5.7px; padding: 2.5px 1.8px; }
         .signatures { width: 100%; margin-top: 14px; page-break-inside: avoid; }
         .signatures td { width: 50%; padding: 0 36px; text-align: center; vertical-align: bottom; }
-        .sig-space { height: 26px; border-bottom: 1px solid #475569; margin-bottom: 3px; }
+        .sig-space { height: 38px; display: block; text-align: center; border-bottom: 1px solid #475569; margin-bottom: 3px; }
+        .sig-img { max-height: 34px; max-width: 165px; margin: 2px auto 0; display: inline-block; }
         .sig-role { font-size: 7px; font-weight: bold; color: #0f172a; }
         .sig-sub { font-size: 6px; color: #64748b; margin-top: 1.5px; }
         .footer { margin-top: 8px; text-align: center; color: #94a3b8; font-size: 6px; }
@@ -267,19 +268,62 @@
         </tr>
     </table>
 
+    @php
+        $hrSig = $signatureSlots['hr'] ?? null;
+        $empSig = $signatureSlots['employer'] ?? null;
+        $extraSigs = $signatureSlots['extra'] ?? [];
+    @endphp
     <table class="signatures">
         <tr>
             <td>
-                <div class="sig-space"></div>
+                <div class="sig-space">
+                    @if($hrSig)
+                        <img class="sig-img" src="{{ $hrSig['signature_data_url'] }}" alt="Assinatura RH" />
+                    @endif
+                </div>
                 <div class="sig-role">{!! $bilingualLabel('Recursos Humanos (RH)', '人力资源部') !!}</div>
-                <div class="sig-sub">{{ $processedByName ?? $resolvedOperator }} · {!! $bilingualInline('Data', '日期') !!}: ___/___/_____</div>
+                <div class="sig-sub">
+                    @if($hrSig)
+                        {{ $hrSig['signer_name'] }}@if($hrSig['signer_role']) ({{ $hrSig['signer_role'] }})@endif · {!! $bilingualInline('Data', '日期') !!}: {{ $hrSig['signed_date'] }}
+                    @else
+                        {{ $processedByName ?? $resolvedOperator }} · {!! $bilingualInline('Data', '日期') !!}: ___/___/_____
+                    @endif
+                </div>
             </td>
             <td>
-                <div class="sig-space"></div>
+                <div class="sig-space">
+                    @if($empSig)
+                        <img class="sig-img" src="{{ $empSig['signature_data_url'] }}" alt="Assinatura Empresa" />
+                    @endif
+                </div>
                 <div class="sig-role">{!! $bilingualLabel('A Empresa / Entidade Empregadora', '公司 / 雇主签章') !!}</div>
-                <div class="sig-sub">@if($approvedByName){{ $approvedByName }} · @endif{{ $period->tenant->name }} · {!! $bilingualInline('Data', '日期') !!}: ___/___/_____</div>
+                <div class="sig-sub">
+                    @if($empSig)
+                        {{ $empSig['signer_name'] }}@if($empSig['signer_role']) ({{ $empSig['signer_role'] }})@endif · {{ $period->tenant->name }} · {!! $bilingualInline('Data', '日期') !!}: {{ $empSig['signed_date'] }}
+                    @else
+                        @if($approvedByName){{ $approvedByName }} · @endif{{ $period->tenant->name }} · {!! $bilingualInline('Data', '日期') !!}: ___/___/_____
+                    @endif
+                </div>
             </td>
         </tr>
+        @if(!empty($extraSigs))
+            @foreach(array_chunk($extraSigs, 2) as $sigPair)
+                <tr>
+                    @foreach($sigPair as $extraSig)
+                        <td style="padding-top: 8px;">
+                            <div class="sig-space">
+                                <img class="sig-img" src="{{ $extraSig['signature_data_url'] }}" alt="Assinatura" />
+                            </div>
+                            <div class="sig-role">{{ $extraSig['signer_role'] ?: 'Responsável' }}</div>
+                            <div class="sig-sub">{{ $extraSig['signer_name'] }} · {!! $bilingualInline('Data', '日期') !!}: {{ $extraSig['signed_date'] }}</div>
+                        </td>
+                    @endforeach
+                    @if(count($sigPair) === 1)
+                        <td></td>
+                    @endif
+                </tr>
+            @endforeach
+        @endif
     </table>
 
     <div class="footer">

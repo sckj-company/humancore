@@ -1045,9 +1045,35 @@ export function EmployeeDetailPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="p-4 flex items-center gap-3">
           <div className="rounded-lg bg-primary/10 p-2.5 text-primary"><Briefcase className="h-5 w-5" /></div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-xs text-muted-foreground font-medium">{t('employeeDetail.text.contractualLink')}</p>
             <p className="text-sm font-semibold truncate text-foreground">{data.active_contract ? (contractTypeLabels[data.active_contract.contract_type] ?? data.active_contract.contract_type) : t('employeeDetail.text.noContract')}</p>
+            {data.active_contract && (
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <Badge
+                  variant="secondary"
+                  className={
+                    data.active_contract.is_homologated
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px]'
+                      : 'bg-rose-500/10 text-rose-700 dark:text-rose-400 text-[10px]'
+                  }
+                >
+                  {data.active_contract.is_homologated ? 'Homologado' : 'Não homologado'}
+                </Badge>
+                {canManageLeaveTypes && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-5 px-1.5 text-[11px] text-primary"
+                    onClick={() => openHomologateDialog(data.active_contract!)}
+                  >
+                    <FileCheck className="mr-1 h-3 w-3" />
+                    Homologar
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </Card>
         {canViewEmployeeSalary && (

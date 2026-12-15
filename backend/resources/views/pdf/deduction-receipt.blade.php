@@ -183,10 +183,13 @@
             vertical-align: bottom;
         }
         .sig-space {
-            height: 24px;
+            height: 36px;
+            display: block;
+            text-align: center;
             border-bottom: 1px solid #334155;
             margin-bottom: 3px;
         }
+        .sig-img { max-height: 32px; max-width: 145px; margin: 2px auto 0; display: inline-block; }
         .sig-role {
             font-size: 8px;
             font-weight: bold;
@@ -387,22 +390,57 @@
             @endif
         </div>
 
+        @php
+            $hrSig = $signatureSlots['hr'] ?? null;
+            $empSig = $signatureSlots['employer'] ?? null;
+            $workerSig = $signatureSlots['employee'] ?? null;
+        @endphp
         <table class="signatures">
             <tr>
                 <td>
-                    <div class="sig-space"></div>
+                    <div class="sig-space">
+                        @if($workerSig)
+                            <img class="sig-img" src="{{ $workerSig['signature_data_url'] }}" alt="Assinatura Trabalhador" />
+                        @endif
+                    </div>
                     <div class="sig-role">{!! $biBlock('O Trabalhador', '员工签名') !!}</div>
-                    <div class="sig-sub">{{ $employee?->full_name ?? '' }} · {!! $bi('Data', '日期') !!}: ___/___/_____</div>
+                    <div class="sig-sub">
+                        @if($workerSig)
+                            {{ $workerSig['signer_name'] }} · {!! $bi('Data', '日期') !!}: {{ $workerSig['signed_date'] }}
+                        @else
+                            {{ $employee?->full_name ?? '' }} · {!! $bi('Data', '日期') !!}: ___/___/_____
+                        @endif
+                    </div>
                 </td>
                 <td>
-                    <div class="sig-space"></div>
+                    <div class="sig-space">
+                        @if($hrSig)
+                            <img class="sig-img" src="{{ $hrSig['signature_data_url'] }}" alt="Assinatura RH" />
+                        @endif
+                    </div>
                     <div class="sig-role">{!! $biBlock('Recursos Humanos', '人力资源部') !!}</div>
-                    <div class="sig-sub">{{ $operatorName }} · {!! $bi('Data', '日期') !!}: ___/___/_____</div>
+                    <div class="sig-sub">
+                        @if($hrSig)
+                            {{ $hrSig['signer_name'] }} · {!! $bi('Data', '日期') !!}: {{ $hrSig['signed_date'] }}
+                        @else
+                            {{ $operatorName }} · {!! $bi('Data', '日期') !!}: ___/___/_____
+                        @endif
+                    </div>
                 </td>
                 <td>
-                    <div class="sig-space"></div>
+                    <div class="sig-space">
+                        @if($empSig)
+                            <img class="sig-img" src="{{ $empSig['signature_data_url'] }}" alt="Assinatura Direção" />
+                        @endif
+                    </div>
                     <div class="sig-role">{!! $biBlock('Direção / Aprovação', '管理层审批') !!}</div>
-                    <div class="sig-sub">{{ $deduction->approver?->name ?? 'Responsável' }} · {!! $bi('Data', '日期') !!}: ___/___/_____</div>
+                    <div class="sig-sub">
+                        @if($empSig)
+                            {{ $empSig['signer_name'] }} · {!! $bi('Data', '日期') !!}: {{ $empSig['signed_date'] }}
+                        @else
+                            {{ $deduction->approver?->name ?? 'Responsável' }} · {!! $bi('Data', '日期') !!}: ___/___/_____
+                        @endif
+                    </div>
                 </td>
             </tr>
         </table>

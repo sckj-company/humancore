@@ -25,6 +25,14 @@ class SignatureRequest extends Model
 
     public const STATUS_CANCELLED = 'cancelled';
 
+    public const SLOT_HR = 'hr';
+
+    public const SLOT_EMPLOYER = 'employer';
+
+    public const SLOT_EMPLOYEE = 'employee';
+
+    public const SLOT_OTHER = 'other';
+
     protected $fillable = [
         'uuid',
         'tenant_id',
@@ -36,6 +44,7 @@ class SignatureRequest extends Model
         'document_hash',
         'signer_name',
         'signer_role',
+        'signature_slot',
         'token_hash',
         'status',
         'signature_image_path',

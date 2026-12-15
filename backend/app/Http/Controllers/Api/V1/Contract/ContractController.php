@@ -27,11 +27,19 @@ class ContractController extends BaseController
         $allowedDeptIds = $request->user()?->allowedDepartmentIds();
 
         $contracts = EmployeeContract::query()
-            ->with(['employee:id,first_name,last_name,employee_code,department_id', 'position:id,title', 'department:id,name'])
+            ->with(['employee:id,first_name,last_name,employee_code,department_id,nationality', 'position:id,title', 'department:id,name'])
             ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->filled('status'), fn ($q) => $q->where('is_active', $request->boolean('status')))
             ->when($request->filled('type'), fn ($q) => $q->where('contract_type', $request->string('type')))
+            ->when($request->filled('homologation'), function ($q) use ($request) {
+                $val = strtolower($request->string('homologation')->toString());
+                if (in_array($val, ['1', 'true', 'homologated'], true)) {
+                    $q->where('is_homologated', true);
+                } elseif (in_array($val, ['0', 'false', 'non_homologated'], true)) {
+                    $q->where('is_homologated', false);
+                }
+            })
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = $request->string('search')->toString();
                 $q->whereHas('employee', function ($eq) use ($term) {
@@ -369,7 +377,7 @@ class ContractController extends BaseController
         $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
 
         $contracts = EmployeeContract::query()
-            ->with(['employee:id,first_name,last_name,employee_code,department_id', 'position:id,title', 'department:id,name'])
+            ->with(['employee:id,first_name,last_name,employee_code,department_id,nationality', 'position:id,title', 'department:id,name'])
             ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
             ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))

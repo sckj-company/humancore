@@ -328,7 +328,12 @@
       "pending": "Pendente",
       "approved": "Aprovado"
     },
-    "contractType": "Contrato"
+    "contractType": "Contrato",
+    "summary": {
+      "nationalsLabel": "Nacionais",
+      "foreignersLabel": "Estrangeiros",
+      "activeShort": "Ativos"
+    }
   },
   "employeeDetail": {
     "status": {
@@ -1473,7 +1478,8 @@
     "myTeam": "A minha equipa",
     "noPendingRequests": "Sem solicitações pendentes",
     "days_one": "{{count}} dia",
-    "days_other": "{{count}} dias"
+    "days_other": "{{count}} dias",
+    "days": "dias"
   },
   "audit": {
     "eyebrow": "SISTEMA",
@@ -2219,7 +2225,7 @@
     "restoreRolePermissions": "Restaurar permissões do papel",
     "roleLabel": "Papel base",
     "searchCompanies": "Pesquisar empresas...",
-    "selectAllCompanies": "Selecionar todas",
+    "selectAllCompanies": "Selecionar todas as empresas",
     "clearCompanies": "Limpar",
     "selectedCompaniesCount": "{{selected}} / {{total}} selecionadas",
     "shareCompanyConfig": "Partilhar grupo, papel e permissões entre as empresas selecionadas",
@@ -2235,7 +2241,7 @@
     "enableAllFieldPermissions": "Ativar todas as colunas/campos",
     "inheritGlobalPermissions": "Usar automaticamente as mesmas permissões globais definidas acima (sincronizado)",
     "inheritGlobalHint": "Todas as empresas selecionadas herdarão as {{count}} permissões de empresa configuradas acima.",
-    "selectedCount": "{{count}} selecionada(s)",
+    "selectedCount": "{{count}} empresa(s) selecionada(s)",
     "tenantUserCreateError": "Não foi possível criar o utilizador.",
     "tenantUserCreated": "Utilizador criado com sucesso.",
     "tenantUserDeleted": "Utilizador eliminado.",
@@ -2347,9 +2353,7 @@
     "clearPeriod": "Limpar período",
     "applyPeriodFilter": "Filtrar lista por este período",
     "invalidPeriodRange": "A data final deve ser igual ou posterior à data inicial.",
-    "selectAllCompanies": "Selecionar todas as empresas",
     "selectCompany": "Selecionar {{name}}",
-    "selectedCount": "{{count}} empresa(s) selecionada(s)",
     "clearSelection": "Limpar seleção",
     "printList": "Imprimir lista",
     "downloadPdf": "Baixar PDF",
@@ -2425,7 +2429,7 @@
     "tabStructure": "Estrutura",
     "tabUsers": "Utilizadores",
     "noDepartmentsFound": "Nenhum departamento registado nesta empresa.",
-    "noUsersFound": "Nenhum utilizador associado a esta empresa.",
+    "noUsersFound": "Nenhum utilizador encontrado.",
     "companyNotFound": "Não foi possível carregar os detalhes da empresa.",
     "phoneLabel": "Telefone",
     "websiteLabel": "Website",
@@ -2463,7 +2467,6 @@
     "newUserButton": "Novo utilizador",
     "permissionsCountBadge": "{{count}} permissões",
     "editRoleAndPermissions": "Editar papel e permissões",
-    "noUsersFound": "Nenhum utilizador encontrado.",
     "validation": {
       "nameRequired": "Nome é obrigatório",
       "slugInvalid": "Slug inválido (minúsculas, números, hífens)",
@@ -4301,8 +4304,8 @@
     "short": {
       "inss_guide": "Guia INSS",
       "inss_proof": "Comp. INSS",
-      "inss_paid": "INSS Pago",
-      "payslips": "Recibos",
+      "inss_paid": "Situação de pagamento",
+      "payslips": "Recibo de salário",
       "sheet": "Folha",
       "summary": "Resumo"
     }

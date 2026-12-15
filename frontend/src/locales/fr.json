@@ -109,7 +109,26 @@
       "upcoming_birthdays": "Anniversaires à venir",
       "expiring_contracts": "Contrats expirant",
       "pending_leaves": "Congés en attente",
-      "recent_hires": "Embauches récentes"
+      "recent_hires": "Embauches récentes",
+      "birthday_in_days": "Dans {{count}} jours",
+      "birthday_today": "Aujourd'hui",
+      "birthday_tomorrow": "Demain",
+      "by_department_description": "Employés affectés par département",
+      "by_status": "Répartition par statut",
+      "by_status_description": "Situation actuelle des employés",
+      "days_count": "{{count}} jours",
+      "days_remaining": "{{count}} jours restants",
+      "employees_label": "Employés",
+      "headcount_trend_description": "Évolution sur les 12 derniers mois",
+      "internship_badge": "Stage",
+      "load_error": "Impossible de charger le tableau de bord.",
+      "next_payroll": "Paie ouverte",
+      "no_departments": "Aucun département enregistré",
+      "probation_badge": "Période d'essai",
+      "probation_internship": "Stage ou période d'essai",
+      "probation_internship_description": "Employés en stage ou en période d'essai",
+      "until_date": "Jusqu'au {{date}}",
+      "upcoming_birthdays_description": "Prochains anniversaires ce mois-ci et le mois prochain"
     }
   },
   "employeeDashboard": {
@@ -299,7 +318,8 @@
     "myTeam": "Mon équipe",
     "noPendingRequests": "Aucune demande en attente",
     "days_one": "{{count}} jour",
-    "days_other": "{{count}} jours"
+    "days_other": "{{count}} jours",
+    "days": "jours"
   },
   "audit": {
     "eyebrow": "SYSTÈME",
@@ -856,7 +876,8 @@
     "byStatus": "Répartition par statut",
     "segments": "Segmentation par taille",
     "tenantsTable": "Tenants",
-    "tenantsTableDescription": "Tous les tenants de la plateforme"
+    "tenantsTableDescription": "Tous les tenants de la plateforme",
+    "loadError": "Impossible de charger le tableau de bord."
   },
   "tenant": {
     "current": "Entreprise actuelle",
@@ -1662,5 +1683,13 @@
       "toastAccepted": "Compte activé ! Vous pouvez vous connecter.",
       "toastAcceptError": "Impossible d'accepter l'invitation."
     }
+  },
+  "employeesPage": {
+    "summary": {
+      "nationalsLabel": "Nationaux",
+      "foreignersLabel": "Étrangers",
+      "activeShort": "Actifs"
+    },
+    "department": "Département"
   }
 }

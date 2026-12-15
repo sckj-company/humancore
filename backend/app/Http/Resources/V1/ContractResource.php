@@ -53,6 +53,8 @@ class ContractResource extends JsonResource
                 'id' => $this->employee->id,
                 'full_name' => $this->employee->full_name,
                 'employee_code' => $this->employee->employee_code,
+                'nationality' => $this->employee->nationality,
+                'is_foreign' => $this->employee->isForeign(),
             ]),
             'position' => $this->whenLoaded('position', fn () => [
                 'id' => $this->position->id,

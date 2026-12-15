@@ -59,7 +59,7 @@
             padding: 3.5px 7px;
             margin: 8px 0 4px;
         }
-        .data-table th { background: #1e293b; color: #ffffff; padding: 4px 4.5px; border: 1px solid #334155; font-size: 6.8px; text-align: left; }
+        .data-table th { background: #ffffff; color: #0f172a; padding: 4px 4.5px; border: 1px solid #cbd5e1; border-bottom: 1.5px solid #334155; font-size: 6.8px; font-weight: bold; text-align: left; }
         .data-table td { padding: 3.8px 4.5px; border: 1px solid #cbd5e1; font-size: 7.1px; vertical-align: middle; }
         .data-table tr:nth-child(odd) td { background: #f8fafc; }
         .num { text-align: right !important; white-space: nowrap; }
@@ -131,8 +131,8 @@
                 <th style="width: 26%;">{!! $bi('Empresa / NIF', '公司 / 税号') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('Guia INSS', '社保单') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('Comp. INSS', '付款凭证') !!}</th>
-                <th class="center" style="width: 10%;">{!! $bi('INSS Pago', '社保已缴') !!}</th>
-                <th class="center" style="width: 10%;">{!! $bi('PDF Recibos', '工资单') !!}</th>
+                <th class="center" style="width: 10%;">{!! $bi('Situação de pagamento', '付款状态') !!}</th>
+                <th class="center" style="width: 10%;">{!! $bi('Recibo de salário', '工资单') !!}</th>
                 <th class="center" style="width: 9%;">{!! $bi('Folha Sal.', '工资表') !!}</th>
                 <th class="center" style="width: 10%;">{!! $bi('Sit. Resumo', '汇总状态') !!}</th>
                 <th class="center" style="width: 11%;">{!! $bi('Situação de Aprovação', '审批状态') !!}</th>

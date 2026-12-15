@@ -94,11 +94,13 @@
         .kpi-val { font-size: 10.5px; font-weight: bold; color: #0f172a; margin-top: 2px; }
 
         .data-table th {
-            background: #1e293b;
-            color: #ffffff;
+            background: #ffffff;
+            color: #0f172a;
             font-size: 7.8px;
+            font-weight: bold;
             padding: 5px 7px;
-            border: 1px solid #334155;
+            border: 1px solid #cbd5e1;
+            border-bottom: 1.5px solid #334155;
             text-align: left;
         }
         .data-table td {

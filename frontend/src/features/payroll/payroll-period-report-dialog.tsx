@@ -73,27 +73,6 @@ const STANDARD_DOC_DEFINITIONS: StandardDocDefinition[] = [
     mandatory: true,
     systemAttachType: 'payroll_sheet',
   },
-  {
-    type: 'irt_guide',
-    labelKey: 'payrollReport.types.irt_guide',
-    defaultLabel: 'Guia IRT',
-  },
-  {
-    type: 'irt_payment_proof',
-    labelKey: 'payrollReport.types.irt_payment_proof',
-    defaultLabel: 'Comprovativo de Pagamento IRT',
-  },
-  {
-    type: 'bank_transfer_proof',
-    labelKey: 'payrollReport.types.bank_transfer_proof',
-    defaultLabel: 'Comprovativo de Transferência Bancária',
-  },
-  {
-    type: 'attendance_report',
-    labelKey: 'payrollReport.types.attendance_report',
-    defaultLabel: 'Relatório de Assiduidade',
-    systemAttachType: 'attendance_report',
-  },
 ]
 
 type FlagSelectValue = '0' | '1' | 'not_needed'

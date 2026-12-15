@@ -43,7 +43,7 @@
             padding: 3.5px 7px;
             margin: 8px 0 5px;
         }
-        .data-table th { background: #1e293b; color: #ffffff; padding: 5px 6px; border: 1px solid #334155; font-size: 7.2px; text-align: left; }
+        .data-table th { background: #ffffff; color: #0f172a; padding: 5px 6px; border: 1px solid #cbd5e1; border-bottom: 1.5px solid #334155; font-size: 7.2px; font-weight: bold; text-align: left; }
         .data-table td { padding: 4.5px 6px; border: 1px solid #cbd5e1; font-size: 7.4px; vertical-align: top; }
         .data-table tr:nth-child(odd) td { background: #f8fafc; }
         .center { text-align: center !important; }

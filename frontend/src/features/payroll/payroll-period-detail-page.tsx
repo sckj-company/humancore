@@ -682,13 +682,13 @@ export function PayrollPeriodDetailPage({ section = 'summary' }: { section?: 'su
                   {t('payroll.detail.submit')}
                 </Button>
               )}
+              <DocumentSignaturesButton
+                signableType="payroll_period"
+                signableId={Number(id)}
+                documentTitle={data.name ?? `Folha #${id}`}
+              />
               {(data.status === 'completed' || data.status === 'pending_approval') && hasPermission(user, 'approve_payroll') && (
                 <>
-                  <DocumentSignaturesButton
-                    signableType="payroll_period"
-                    signableId={Number(id)}
-                    documentTitle={data.name ?? `Folha #${id}`}
-                  />
                   <Button
                     size="sm"
                     onClick={() => setApproveOpen(true)}

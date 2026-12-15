@@ -4,9 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\Employee;
 use App\Models\EmployeeDocument;
+use App\Models\PayrollPeriod;
 use App\Models\SignatureRequest;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Payroll\PayslipPdfService;
+use App\Services\Signature\PdfSignatureResolver;
 use App\Services\Tenant\TenantManager;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\SettingSeeder;
@@ -186,5 +189,190 @@ class SignatureRequestTest extends TestCase
                 'signer_name' => 'Invasor',
             ])
             ->assertStatus(404);
+    }
+
+    public function test_payroll_period_pdf_embeds_signed_mobile_signature(): void
+    {
+        Storage::fake('local');
+        [$tenant, $employee, $user] = $this->createTenantAdmin();
+
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Folha Dezembro 2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'payment_date' => '2026-12-31',
+            'status' => 'approved',
+            'processed_by' => $user->id,
+        ]);
+
+        $createRes = $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => (string) $tenant->id])
+            ->postJson('/api/v1/signatures', [
+                'signable_type' => 'payroll_period',
+                'signable_id' => $period->id,
+                'signer_name' => 'Ana Diretora',
+                'signer_role' => 'Diretora Geral',
+            ]);
+
+        $createRes->assertStatus(201);
+        $token = $createRes->json('data.sign_token');
+
+        $this->postJson("/api/v1/public/sign/{$token}", [
+            'signature_data' => $this->samplePngDataUrl,
+        ])->assertStatus(200);
+
+        $resolved = PdfSignatureResolver::forModel($period);
+        $this->assertCount(1, $resolved);
+        $this->assertSame('Ana Diretora', $resolved[0]['signer_name']);
+        $this->assertStringStartsWith('data:image/png;base64,', $resolved[0]['signature_data_url']);
+
+        $slots = PdfSignatureResolver::splitTwoSlots($resolved);
+        $html = view('pdf.payroll-period', [
+            'period' => $period->load('tenant', 'processedBy', 'approvedBy'),
+            'operatorName' => $user->name,
+            'lang' => 'pt',
+            'isBilingual' => false,
+            'digitalSignatures' => $resolved,
+            'signatureSlots' => $slots,
+        ])->render();
+
+        $this->assertStringContainsString('data:image/png;base64,', $html);
+        $this->assertStringContainsString('Ana Diretora', $html);
+
+        $pdfBinary = app(PayslipPdfService::class)->renderPeriod($period, 'pt')->output();
+        $this->assertStringStartsWith('%PDF-', $pdfBinary);
+    }
+
+    public function test_signed_signature_can_be_reused_and_deleted(): void
+    {
+        Storage::fake('local');
+        [$tenant, $employee, $user] = $this->createTenantAdmin();
+
+        $doc1 = EmployeeDocument::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'uploader_id' => $user->id,
+            'name' => 'Documento 1',
+            'document_type' => 'other',
+            'file_path' => 'documents/d1.pdf',
+            'original_name' => 'd1.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => 100,
+        ]);
+
+        $doc2 = EmployeeDocument::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'uploader_id' => $user->id,
+            'name' => 'Documento 2',
+            'document_type' => 'other',
+            'file_path' => 'documents/d2.pdf',
+            'original_name' => 'd2.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => 100,
+        ]);
+
+        $createRes = $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => (string) $tenant->id])
+            ->postJson('/api/v1/signatures', [
+                'signable_type' => 'employee_document',
+                'signable_id' => $doc1->id,
+                'signer_name' => 'Paulo Diretor',
+                'signer_role' => 'Diretor',
+            ]);
+
+        $createRes->assertStatus(201);
+        $sourceUuid = $createRes->json('data.uuid');
+        $token = $createRes->json('data.sign_token');
+
+        $this->postJson("/api/v1/public/sign/{$token}", [
+            'signature_data' => $this->samplePngDataUrl,
+        ])->assertStatus(200);
+
+        $savedRes = $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => (string) $tenant->id])
+            ->getJson('/api/v1/signatures/saved');
+
+        $savedRes->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.uuid', $sourceUuid);
+
+        $reuseRes = $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => (string) $tenant->id])
+            ->postJson('/api/v1/signatures/reuse', [
+                'source_uuid' => $sourceUuid,
+                'signable_type' => 'employee_document',
+                'signable_id' => $doc2->id,
+            ]);
+
+        $reuseRes->assertStatus(201)
+            ->assertJsonPath('data.status', 'signed')
+            ->assertJsonPath('data.signer_name', 'Paulo Diretor');
+
+        $reusedUuid = $reuseRes->json('data.uuid');
+        $this->assertNotSame($sourceUuid, $reusedUuid);
+        Storage::disk('local')->assertExists("signatures/{$tenant->id}/{$reusedUuid}.png");
+
+        // Delete original signed signature; reused copy must remain intact
+        $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => (string) $tenant->id])
+            ->deleteJson("/api/v1/signatures/{$sourceUuid}")
+            ->assertStatus(200);
+
+        Storage::disk('local')->assertMissing("signatures/{$tenant->id}/{$sourceUuid}.png");
+        Storage::disk('local')->assertExists("signatures/{$tenant->id}/{$reusedUuid}.png");
+        $this->assertDatabaseMissing('signature_requests', ['uuid' => $sourceUuid]);
+        $this->assertDatabaseHas('signature_requests', ['uuid' => $reusedUuid, 'status' => 'signed']);
+    }
+
+    public function test_explicit_signature_slots_place_signatures_in_chosen_pdf_positions(): void
+    {
+        Storage::fake('local');
+        [$tenant, $employee, $user] = $this->createTenantAdmin();
+
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Folha Slots Explicitos',
+            'period_type' => 'monthly',
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'payment_date' => '2026-12-31',
+            'status' => 'approved',
+            'processed_by' => $user->id,
+        ]);
+
+        // Create HR signature without signer_role, relying on explicit signature_slot = 'hr'
+        $hrRes = $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => (string) $tenant->id])
+            ->postJson('/api/v1/signatures', [
+                'signable_type' => 'payroll_period',
+                'signable_id' => $period->id,
+                'signer_name' => 'Joana Ferreira',
+                'signature_slot' => 'hr',
+            ]);
+        $hrRes->assertStatus(201);
+        $this->postJson('/api/v1/public/sign/'.$hrRes->json('data.sign_token'), [
+            'signature_data' => $this->samplePngDataUrl,
+        ])->assertStatus(200);
+
+        // Reuse into 'employer' slot on the same period
+        $empRes = $this->actingAs($user, 'sanctum')
+            ->withHeaders(['X-Tenant-ID' => (string) $tenant->id])
+            ->postJson('/api/v1/signatures/reuse', [
+                'source_uuid' => $hrRes->json('data.uuid'),
+                'signable_type' => 'payroll_period',
+                'signable_id' => $period->id,
+                'signer_name' => 'Rui Diretor',
+                'signature_slot' => 'employer',
+            ]);
+        $empRes->assertStatus(201)->assertJsonPath('data.signature_slot', 'employer');
+
+        $resolved = PdfSignatureResolver::forModel($period);
+        $slots = PdfSignatureResolver::splitTwoSlots($resolved);
+
+        $this->assertSame('Joana Ferreira', $slots['hr']['signer_name'] ?? null);
+        $this->assertSame('Rui Diretor', $slots['employer']['signer_name'] ?? null);
     }
 }

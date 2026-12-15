@@ -370,22 +370,6 @@ export function HrDashboardPage() {
           accent="success"
           to="/employees?status=active"
         />
-        <KpiCard
-          label={t('dashboard.hr.national_employees', { defaultValue: 'Funcionários Nacionais' })}
-          value={data.kpis.total_nationals ?? 0}
-          subtitle={`${t('employeesPage.summary.activeShort', { defaultValue: 'Ativos' })}: ${data.kpis.active_nationals ?? 0}`}
-          icon={Users}
-          accent="info"
-          to="/employees?nationality_scope=national"
-        />
-        <KpiCard
-          label={t('dashboard.hr.foreign_employees', { defaultValue: 'Estrangeiros / Internacionais' })}
-          value={data.kpis.total_foreigners ?? 0}
-          subtitle={`${t('employeesPage.summary.activeShort', { defaultValue: 'Ativos' })}: ${data.kpis.active_foreigners ?? 0}`}
-          icon={Users}
-          accent="warning"
-          to="/employees?nationality_scope=foreign"
-        />
         {canViewSalaryCost && (
           <KpiCard
             label={t('dashboard.hr.monthly_payroll_cost')}

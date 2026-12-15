@@ -259,15 +259,41 @@
     </div>
     @endif
 
+    @php
+        $empSig = ($signatureSlots['employer'] ?? null) ?? ($signatureSlots['hr'] ?? null);
+        $workerSig = $signatureSlots['employee'] ?? null;
+    @endphp
     <table class="signatures">
         <tr>
             <td>
+                @if($empSig)
+                    <div style="text-align: center; height: 30px; margin-bottom: -24px;">
+                        <img src="{{ $empSig['signature_data_url'] }}" alt="Assinatura Empregador" style="max-height: 28px; max-width: 160px; display: inline-block;" />
+                    </div>
+                @endif
                 <div class="sig-line">Pela Entidade Empregadora ({{ $tenant?->name ?? 'Empresa' }})</div>
-                <div style="font-size: 8px; color: #64748b;">Data: ____/____/________</div>
+                <div style="font-size: 8px; color: #64748b;">
+                    @if($empSig)
+                        {{ $empSig['signer_name'] }}@if($empSig['signer_role']) ({{ $empSig['signer_role'] }})@endif · Data: {{ $empSig['signed_date'] }}
+                    @else
+                        Data: ____/____/________
+                    @endif
+                </div>
             </td>
             <td>
+                @if($workerSig)
+                    <div style="text-align: center; height: 30px; margin-bottom: -24px;">
+                        <img src="{{ $workerSig['signature_data_url'] }}" alt="Assinatura Trabalhador" style="max-height: 28px; max-width: 160px; display: inline-block;" />
+                    </div>
+                @endif
                 <div class="sig-line">O Trabalhador ({{ $settlement['employee_name'] ?? $employee?->full_name }})</div>
-                <div style="font-size: 8px; color: #64748b;">Declaro ter recebido o valor líquido acima discriminado para plena quitação.</div>
+                <div style="font-size: 8px; color: #64748b;">
+                    @if($workerSig)
+                        {{ $workerSig['signer_name'] }} · Data: {{ $workerSig['signed_date'] }}
+                    @else
+                        Declaro ter recebido o valor líquido acima discriminado para plena quitação.
+                    @endif
+                </div>
             </td>
         </tr>
     </table>

@@ -218,7 +218,12 @@
       "pending": "Pending",
       "approved": "Approved"
     },
-    "contractType": "Contract"
+    "contractType": "Contract",
+    "summary": {
+      "nationalsLabel": "Nationals",
+      "foreignersLabel": "Foreigners",
+      "activeShort": "Active"
+    }
   },
   "employeeDetail": {
     "status": {
@@ -1357,7 +1362,8 @@
     "myTeam": "My team",
     "noPendingRequests": "No pending requests",
     "days_one": "{{count}} day",
-    "days_other": "{{count}} days"
+    "days_other": "{{count}} days",
+    "days": "days"
   },
   "audit": {
     "eyebrow": "SYSTEM",
@@ -2057,7 +2063,7 @@
     "restoreRolePermissions": "Restore role permissions",
     "roleLabel": "Base role",
     "searchCompanies": "Search companies...",
-    "selectAllCompanies": "Select all",
+    "selectAllCompanies": "Select all companies",
     "clearCompanies": "Clear",
     "selectedCompaniesCount": "{{selected}} / {{total}} selected",
     "shareCompanyConfig": "Share permission group, role, and permissions across selected companies",
@@ -2073,7 +2079,7 @@
     "enableAllFieldPermissions": "Enable all columns/fields",
     "inheritGlobalPermissions": "Automatically use the same global permissions defined above (synced)",
     "inheritGlobalHint": "All selected companies will inherit the {{count}} company permissions configured above.",
-    "selectedCount": "{{count}} selected",
+    "selectedCount": "{{count}} company(ies) selected",
     "tenantUserCreateError": "Could not create the user.",
     "tenantUserCreated": "User created successfully.",
     "tenantUserDeleted": "User deleted.",
@@ -2185,9 +2191,7 @@
     "clearPeriod": "Clear period",
     "applyPeriodFilter": "Filter list by this period",
     "invalidPeriodRange": "End date must be on or after start date.",
-    "selectAllCompanies": "Select all companies",
     "selectCompany": "Select {{name}}",
-    "selectedCount": "{{count}} company(ies) selected",
     "clearSelection": "Clear selection",
     "printList": "Print list",
     "downloadPdf": "Download PDF",
@@ -2263,7 +2267,7 @@
     "tabStructure": "Structure",
     "tabUsers": "Users",
     "noDepartmentsFound": "No departments registered in this company.",
-    "noUsersFound": "No users linked to this company.",
+    "noUsersFound": "No users found.",
     "companyNotFound": "Could not load company details.",
     "phoneLabel": "Phone",
     "websiteLabel": "Website",
@@ -2301,7 +2305,6 @@
     "newUserButton": "New user",
     "permissionsCountBadge": "{{count}} permissions",
     "editRoleAndPermissions": "Edit role and permissions",
-    "noUsersFound": "No users found.",
     "validation": {
       "nameRequired": "Name is required",
       "slugInvalid": "Invalid slug (lowercase, numbers, hyphens)",

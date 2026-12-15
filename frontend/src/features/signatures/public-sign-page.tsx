@@ -14,6 +14,7 @@ interface PublicSignaturePayload {
   document_hash: string
   signer_name: string
   signer_role: string | null
+  signature_slot_label?: string | null
   tenant_name: string | null
   status: 'pending' | 'signed' | 'expired' | 'cancelled'
   expires_at: string | null
@@ -196,6 +197,11 @@ export function PublicSignPage() {
             <CardDescription>
               Responsável: <strong className="text-foreground">{data.signer_name}</strong>
               {data.signer_role ? ` (${data.signer_role})` : ''}
+              {data.signature_slot_label ? (
+                <span className="mt-1 block text-xs text-primary font-medium">
+                  Posição: {data.signature_slot_label}
+                </span>
+              ) : null}
             </CardDescription>
           </CardHeader>
 

@@ -200,10 +200,38 @@
     </tr>
 </table>
 
+@php
+    $empSig = ($signatureSlots['employer'] ?? null) ?? ($signatureSlots['hr'] ?? null);
+    $workerSig = $signatureSlots['employee'] ?? null;
+@endphp
 <table class="signatures">
     <tr>
-        <td><div class="sig-line">{!! $bilingualInline('Entidade Empregadora', '雇主签章') !!}</div></td>
-        <td><div class="sig-line">{!! $bilingualInline('O Funcionário', '员工签名') !!}</div></td>
+        <td>
+            @if($empSig)
+                <div style="text-align: center; height: 28px; margin-bottom: -18px;">
+                    <img src="{{ $empSig['signature_data_url'] }}" alt="Assinatura" style="max-height: 26px; max-width: 140px; display: inline-block;" />
+                </div>
+            @endif
+            <div class="sig-line">
+                {!! $bilingualInline('Entidade Empregadora', '雇主签章') !!}
+                @if($empSig)
+                    <div style="font-size: 7px; color: #64748b; margin-top: 2px;">{{ $empSig['signer_name'] }} · {{ $empSig['signed_date'] }}</div>
+                @endif
+            </div>
+        </td>
+        <td>
+            @if($workerSig)
+                <div style="text-align: center; height: 28px; margin-bottom: -18px;">
+                    <img src="{{ $workerSig['signature_data_url'] }}" alt="Assinatura Funcionário" style="max-height: 26px; max-width: 140px; display: inline-block;" />
+                </div>
+            @endif
+            <div class="sig-line">
+                {!! $bilingualInline('O Funcionário', '员工签名') !!}
+                @if($workerSig)
+                    <div style="font-size: 7px; color: #64748b; margin-top: 2px;">{{ $workerSig['signer_name'] }} · {{ $workerSig['signed_date'] }}</div>
+                @endif
+            </div>
+        </td>
     </tr>
 </table>
 

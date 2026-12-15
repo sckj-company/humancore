@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\Signature\PdfSignatureResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdfDocument;
 use Illuminate\Support\Facades\File;
@@ -39,6 +40,9 @@ class PdfDocument
         $fontCache = storage_path('framework/cache/dompdf/fonts');
         File::ensureDirectoryExists($fontCache);
 
+        $digitalSignatures = PdfSignatureResolver::resolveFromViewData($data);
+        $signatureSlots = PdfSignatureResolver::splitTwoSlots($digitalSignatures);
+
         return Pdf::setOption([
             'font_dir' => $fontCache,
             'font_cache' => $fontCache,
@@ -49,6 +53,8 @@ class PdfDocument
             ->loadView($view, array_merge($data, [
                 'lang' => $resolvedLang,
                 'isBilingual' => $resolvedLang === self::LANG_BILINGUAL,
+                'digitalSignatures' => $digitalSignatures,
+                'signatureSlots' => $signatureSlots,
             ]))
             ->setPaper($paper, $orientation);
     }

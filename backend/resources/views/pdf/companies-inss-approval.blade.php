@@ -23,7 +23,7 @@
         .kpi-label { display: block; font-size: 6.5px; color: #64748b; text-transform: uppercase; }
         .kpi-val { font-size: 9.8px; font-weight: bold; color: #0f172a; margin-top: 1.5px; }
         .grid th, .grid td { border: 1px solid #cbd5e1; padding: 3.5px 5px; }
-        .grid thead th { background: #1e3a8a; color: #ffffff; font-size: 6.9px; text-transform: uppercase; text-align: left; }
+        .grid thead th { background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-bottom: 1.5px solid #334155; font-size: 6.9px; font-weight: bold; text-transform: uppercase; text-align: left; }
         .grid thead th.num { text-align: right; }
         .grid thead th.center { text-align: center; }
         .grid tbody tr:nth-child(even) { background: #f8fafc; }

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   Dialog,
   DialogContent,
@@ -30,6 +31,8 @@ export type SignableType =
   | 'employee_asset'
   | 'performance_evaluation'
 
+export type SignatureSlot = 'hr' | 'employer' | 'employee' | 'other'
+
 export interface SignatureRequestItem {
   uuid: string
   signable_type: SignableType | string
@@ -39,6 +42,7 @@ export interface SignatureRequestItem {
   document_hash: string
   signer_name: string
   signer_role: string | null
+  signature_slot?: SignatureSlot | null
   status: 'pending' | 'signed' | 'expired' | 'cancelled'
   signature_data_url: string | null
   signed_ip: string | null
@@ -60,6 +64,56 @@ interface MobileSignatureDialogProps {
   onSigned?: (signature: SignatureRequestItem) => void
 }
 
+function getSlotOptions(signableType: SignableType): Array<{ value: SignatureSlot; label: string }> {
+  switch (signableType) {
+    case 'payroll_period':
+    case 'payroll_period_report':
+    case 'company_monthly_report':
+      return [
+        { value: 'hr', label: 'Recursos Humanos (RH)' },
+        { value: 'employer', label: 'A Empresa / Entidade Empregadora' },
+        { value: 'other', label: 'Outro Responsável' },
+      ]
+    case 'leave_request':
+    case 'deduction':
+      return [
+        { value: 'employer', label: 'Chefia / Direção' },
+        { value: 'hr', label: 'Recursos Humanos (RH)' },
+        { value: 'employee', label: 'O Trabalhador' },
+      ]
+    case 'contract':
+      return [
+        { value: 'employer', label: 'Entidade Empregadora' },
+        { value: 'employee', label: 'O Trabalhador' },
+        { value: 'hr', label: 'Recursos Humanos (RH)' },
+      ]
+    default:
+      return [
+        { value: 'employer', label: 'Direção / Responsável' },
+        { value: 'hr', label: 'Recursos Humanos (RH)' },
+        { value: 'employee', label: 'O Trabalhador' },
+      ]
+  }
+}
+
+function formatSlotLabel(slot: SignatureSlot | null | undefined, signableType: SignableType): string | null {
+  if (!slot) return null
+  const found = getSlotOptions(signableType).find((opt) => opt.value === slot)
+  if (found) return found.label
+  switch (slot) {
+    case 'hr':
+      return 'Recursos Humanos (RH)'
+    case 'employer':
+      return 'A Empresa / Direção'
+    case 'employee':
+      return 'O Trabalhador'
+    case 'other':
+      return 'Outro Responsável'
+    default:
+      return null
+  }
+}
+
 export function MobileSignatureDialog({
   open,
   onOpenChange,
@@ -73,6 +127,8 @@ export function MobileSignatureDialog({
   const user = useAuthStore((s) => s.user)
   const qc = useQueryClient()
 
+  const slotOptions = getSlotOptions(signableType)
+  const [signatureSlot, setSignatureSlot] = useState<SignatureSlot>(slotOptions[0].value)
   const [signerName, setSignerName] = useState(defaultSignerName ?? user?.name ?? '')
   const [signerRole, setSignerRole] = useState(defaultSignerRole ?? '')
   const [activeRequest, setActiveRequest] = useState<{ uuid: string; signUrl: string } | null>(null)
@@ -80,13 +136,14 @@ export function MobileSignatureDialog({
 
   useEffect(() => {
     if (open) {
+      setSignatureSlot(getSlotOptions(signableType)[0].value)
       setSignerName(defaultSignerName ?? user?.name ?? '')
       setSignerRole(defaultSignerRole ?? '')
     } else {
       setActiveRequest(null)
       setNotifiedUuid(null)
     }
-  }, [open, defaultSignerName, defaultSignerRole, user?.name])
+  }, [open, signableType, defaultSignerName, defaultSignerRole, user?.name])
 
   const historyQuery = useQuery({
     queryKey: ['signatures', signableType, signableId],
@@ -96,6 +153,12 @@ export function MobileSignatureDialog({
         signable_id: signableId,
       }),
     enabled: open && signableId > 0,
+  })
+
+  const savedQuery = useQuery({
+    queryKey: ['signatures-saved'],
+    queryFn: () => api.get<SignatureRequestItem[]>('signatures/saved'),
+    enabled: open,
   })
 
   const pollQuery = useQuery({
@@ -114,6 +177,7 @@ export function MobileSignatureDialog({
       setNotifiedUuid(item.uuid)
       toast.success(`Assinatura de ${item.signer_name} recebida com sucesso!`)
       qc.invalidateQueries({ queryKey: ['signatures', signableType, signableId] })
+      qc.invalidateQueries({ queryKey: ['signatures-saved'] })
       onSigned?.(item)
     }
   }, [pollQuery.data, notifiedUuid, qc, signableType, signableId, onSigned])
@@ -125,6 +189,7 @@ export function MobileSignatureDialog({
         signable_id: signableId,
         signer_name: signerName.trim(),
         signer_role: signerRole.trim() || null,
+        signature_slot: signatureSlot,
         expires_in_minutes: 15,
       }),
     onSuccess: (res) => {
@@ -148,7 +213,39 @@ export function MobileSignatureDialog({
     },
   })
 
+  const deleteSignedMutation = useMutation({
+    mutationFn: (uuid: string) => api.delete(`signatures/${uuid}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['signatures', signableType, signableId] })
+      qc.invalidateQueries({ queryKey: ['signatures-saved'] })
+      toast.success('Assinatura eliminada com sucesso.')
+    },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Erro ao eliminar assinatura.'))
+    },
+  })
+
+  const reuseMutation = useMutation({
+    mutationFn: (sourceUuid: string) =>
+      api.post<SignatureRequestItem>('signatures/reuse', {
+        source_uuid: sourceUuid,
+        signable_type: signableType,
+        signable_id: signableId,
+        signature_slot: signatureSlot,
+      }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['signatures', signableType, signableId] })
+      qc.invalidateQueries({ queryKey: ['signatures-saved'] })
+      toast.success(`Assinatura de ${res.signer_name} aplicada ao documento!`)
+      onSigned?.(res)
+    },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Erro ao reutilizar assinatura.'))
+    },
+  })
+
   const signedHistory = (historyQuery.data ?? []).filter((item) => item.status === 'signed')
+  const savedSignatures = savedQuery.data ?? []
   const currentStatus = pollQuery.data?.status ?? 'pending'
 
   const copyLink = async () => {
@@ -178,6 +275,22 @@ export function MobileSignatureDialog({
 
         {!activeRequest ? (
           <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="sig-slot">Assinar como / Posição no documento</Label>
+              <Select value={signatureSlot} onValueChange={(v) => setSignatureSlot(v as SignatureSlot)}>
+                <SelectTrigger id="sig-slot">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {slotOptions.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="sig-signer-name">Nome do Responsável</Label>
@@ -223,14 +336,21 @@ export function MobileSignatureDialog({
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Assinaturas Registadas ({signedHistory.length})
                 </p>
-                <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
                   {signedHistory.map((item) => (
                     <div
                       key={item.uuid}
-                      className="flex items-center justify-between gap-3 rounded-md border bg-muted/30 p-2.5"
+                      className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 p-2.5"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{item.signer_name}</p>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-sm font-medium">{item.signer_name}</p>
+                          {formatSlotLabel(item.signature_slot, signableType) && (
+                            <Badge variant="outline" className="text-[10px] font-normal">
+                              {formatSlotLabel(item.signature_slot, signableType)}
+                            </Badge>
+                          )}
+                        </div>
                         <p className="text-xs text-muted-foreground">
                           {item.signer_role ? `${item.signer_role} · ` : ''}
                           {item.signed_at ? new Date(item.signed_at).toLocaleString('pt-PT') : ''}
@@ -240,9 +360,85 @@ export function MobileSignatureDialog({
                         <img
                           src={item.signature_data_url}
                           alt={`Assinatura de ${item.signer_name}`}
-                          className="h-10 w-24 rounded border bg-white object-contain p-0.5"
+                          className="h-10 w-24 shrink-0 rounded border bg-white object-contain p-0.5"
                         />
                       )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        title="Eliminar assinatura"
+                        disabled={deleteSignedMutation.isPending}
+                        onClick={() => deleteSignedMutation.mutate(item.uuid)}
+                      >
+                        {deleteSignedMutation.isPending && deleteSignedMutation.variables === item.uuid ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {savedSignatures.length > 0 && (
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Reutilizar Assinatura Guardada
+                </p>
+                <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
+                  {savedSignatures.map((item) => (
+                    <div
+                      key={item.uuid}
+                      className="flex items-center justify-between gap-2 rounded-md border bg-background p-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{item.signer_name}</p>
+                        {item.signer_role && (
+                          <p className="truncate text-xs text-muted-foreground">{item.signer_role}</p>
+                        )}
+                      </div>
+                      {item.signature_data_url && (
+                        <img
+                          src={item.signature_data_url}
+                          alt={`Assinatura guardada de ${item.signer_name}`}
+                          className="h-9 w-20 shrink-0 rounded border bg-white object-contain p-0.5"
+                        />
+                      )}
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={reuseMutation.isPending || deleteSignedMutation.isPending}
+                          onClick={() => reuseMutation.mutate(item.uuid)}
+                        >
+                          {reuseMutation.isPending && reuseMutation.variables === item.uuid ? (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <PenTool className="mr-1.5 h-3.5 w-3.5" />
+                          )}
+                          Reutilizar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          title="Eliminar assinatura guardada"
+                          disabled={deleteSignedMutation.isPending}
+                          onClick={() => deleteSignedMutation.mutate(item.uuid)}
+                        >
+                          {deleteSignedMutation.isPending && deleteSignedMutation.variables === item.uuid ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Loader2, Pencil, Plus } from 'lucide-react'
+import { ExternalLink, FileCheck, FileText, Loader2, Pencil, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -40,7 +40,10 @@ interface ContractRow {
   notes?: string | null
   is_active: boolean
   is_homologated?: boolean
-  employee?: { id: number; full_name: string; employee_code: string } | null
+  homologated_at?: string | null
+  homologation_document_path?: string | null
+  homologation_document_url?: string | null
+  employee?: { id: number; full_name: string; employee_code: string; nationality?: string | null; is_foreign?: boolean } | null
   position?: { id: number; title: string } | null
   department?: { id: number; name: string } | null
 }
@@ -64,9 +67,16 @@ export function ContractsPage() {
   const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
   const [statusFilter, setStatusFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [homologationFilter, setHomologationFilter] = useState('all')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingContract, setEditingContract] = useState<ContractRow | null>(null)
+  const [homologateTarget, setHomologateTarget] = useState<ContractRow | null>(null)
+  const [homologateForm, setHomologateForm] = useState({
+    is_homologated: true,
+    homologated_at: new Date().toISOString().slice(0, 10),
+  })
+  const [homologateFile, setHomologateFile] = useState<File | null>(null)
 
   const [form, setForm] = useState({
     employee_id: '',
@@ -87,13 +97,14 @@ export function ContractsPage() {
   }, [searchParams])
 
   const query = useQuery({
-    queryKey: ['contracts-global', search, employeeId, statusFilter, typeFilter],
+    queryKey: ['contracts-global', search, employeeId, statusFilter, typeFilter, homologationFilter],
     queryFn: () =>
       api.get<Paginated<ContractRow>>('contracts', {
         search: search || undefined,
         employee_id: employeeId ? Number(employeeId) : undefined,
         status: statusFilter !== 'all' ? (statusFilter === 'active' ? 1 : 0) : undefined,
         type: typeFilter !== 'all' ? typeFilter : undefined,
+        homologation: homologationFilter !== 'all' ? homologationFilter : undefined,
         per_page: 30,
       }),
   })
@@ -152,8 +163,59 @@ export function ContractsPage() {
       setDialogOpen(false)
       setEditingContract(null)
       qc.invalidateQueries({ queryKey: ['contracts-global'] })
+      qc.invalidateQueries({ queryKey: ['employees'] })
     },
     onError: (e) => toast.error(getApiErrorMessage(e, editingContract ? 'Erro ao atualizar contrato.' : 'Erro ao criar contrato.')),
+  })
+
+  const openHomologate = (contract: ContractRow) => {
+    setHomologateTarget(contract)
+    setHomologateFile(null)
+    setHomologateForm({
+      is_homologated: true,
+      homologated_at: contract.homologated_at ? String(contract.homologated_at).slice(0, 10) : new Date().toISOString().slice(0, 10),
+    })
+  }
+
+  const homologateMutation = useMutation({
+    mutationFn: () => {
+      if (!homologateTarget) throw new Error('Contrato não selecionado.')
+      if (
+        homologateForm.is_homologated
+        && homologateTarget.employee?.is_foreign
+        && !homologateFile
+        && !homologateTarget.homologation_document_path
+      ) {
+        throw new Error('Para funcionários estrangeiros é obrigatório anexar o comprovativo de homologação do contrato.')
+      }
+      const fd = new FormData()
+      fd.append('is_homologated', homologateForm.is_homologated ? '1' : '0')
+      if (homologateForm.is_homologated && homologateForm.homologated_at) {
+        fd.append('homologated_at', homologateForm.homologated_at)
+      }
+      if (homologateFile) {
+        fd.append('homologation_document', homologateFile)
+      }
+      return api.upload(`contracts/${homologateTarget.id}/homologate`, fd)
+    },
+    onSuccess: () => {
+      const empId = homologateTarget?.employee_id
+      toast.success(
+        homologateForm.is_homologated
+          ? 'Contrato homologado com sucesso.'
+          : 'Homologação do contrato removida.',
+      )
+      setHomologateTarget(null)
+      setHomologateFile(null)
+      qc.invalidateQueries({ queryKey: ['contracts-global'] })
+      qc.invalidateQueries({ queryKey: ['employees'] })
+      if (empId) {
+        qc.invalidateQueries({ queryKey: ['employees', String(empId)] })
+        qc.invalidateQueries({ queryKey: ['employee-contracts', String(empId)] })
+        qc.invalidateQueries({ queryKey: ['employee-documents', String(empId)] })
+      }
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao atualizar homologação do contrato.')),
   })
 
   const rows = query.data?.data ?? []
@@ -243,6 +305,17 @@ export function ContractsPage() {
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Homologação</Label>
+            <Select value={homologationFilter} onValueChange={setHomologationFilter}>
+              <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas</SelectItem>
+                <SelectItem value="homologated">Homologados</SelectItem>
+                <SelectItem value="non_homologated">Não homologados</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardContent>
       </Card>
 
@@ -269,6 +342,7 @@ export function ContractsPage() {
                     <th className="px-4 py-3 font-medium text-right">Salário Base</th>
                     <th className="px-4 py-3 font-medium text-right">Bónus Anual</th>
                     <th className="px-4 py-3 font-medium">Estado</th>
+                    <th className="px-4 py-3 font-medium">Homologação</th>
                     <th className="px-4 py-3 font-medium text-right">Ações</th>
                   </tr>
                 </thead>
@@ -306,6 +380,38 @@ export function ContractsPage() {
                           {r.is_active ? 'Ativo' : 'Inativo'}
                         </Badge>
                       </td>
+                      <td className="px-4 py-3">
+                        {r.is_homologated ? (
+                          <div className="space-y-0.5">
+                            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" variant="secondary">
+                              Homologado
+                            </Badge>
+                            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                              {r.homologated_at && <span>{r.homologated_at}</span>}
+                              {r.homologation_document_url && (
+                                <a
+                                  href={r.homologation_document_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-0.5 text-primary hover:underline"
+                                >
+                                  <FileText className="h-3 w-3" />
+                                  Comprov.
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <Badge className="bg-rose-500/10 text-rose-700 dark:text-rose-400" variant="secondary">
+                              Não homologado
+                            </Badge>
+                            {r.employee?.is_foreign && (
+                              <p className="text-[11px] text-amber-600 dark:text-amber-400">Estrangeiro (comprov. obrigatório)</p>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end gap-1">
                           <DocumentSignaturesButton
@@ -314,6 +420,12 @@ export function ContractsPage() {
                             documentTitle={`Contrato #${r.id}`}
                             compact
                           />
+                          {canManage && (
+                            <Button variant="ghost" size="sm" onClick={() => openHomologate(r)}>
+                              <FileCheck className="h-3.5 w-3.5 mr-1" />
+                              Homologar
+                            </Button>
+                          )}
                           {canManage && (
                             <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>
                               <Pencil className="h-3.5 w-3.5 mr-1" />
@@ -427,6 +539,101 @@ export function ContractsPage() {
             >
               {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {editingContract ? 'Atualizar' : 'Guardar'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(homologateTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setHomologateTarget(null)
+            setHomologateFile(null)
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Homologação do Contrato</DialogTitle>
+            <DialogDescription>
+              {homologateTarget?.employee?.full_name
+                ? `Contrato de ${homologateTarget.employee.full_name}`
+                : 'Atualize o estado de homologação do contrato.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            {homologateTarget?.employee?.is_foreign && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                Funcionário estrangeiro: é obrigatório anexar o comprovativo de homologação do contrato.
+              </div>
+            )}
+
+            <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={homologateForm.is_homologated}
+                onChange={(e) => setHomologateForm((f) => ({ ...f, is_homologated: e.target.checked }))}
+                className="h-4 w-4 rounded border-input"
+              />
+              Contrato homologado
+            </label>
+
+            {homologateForm.is_homologated && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label>Data de homologação</Label>
+                  <Input
+                    type="date"
+                    value={homologateForm.homologated_at}
+                    onChange={(e) => setHomologateForm((f) => ({ ...f, homologated_at: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>
+                    Comprovativo de Homologação
+                    {homologateTarget?.employee?.is_foreign && !homologateTarget?.homologation_document_path ? ' *' : ''}
+                  </Label>
+                  <Input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
+                    onChange={(e) => setHomologateFile(e.target.files?.[0] ?? null)}
+                  />
+                  {homologateTarget?.homologation_document_url && (
+                    <a
+                      href={homologateTarget.homologation_document_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      Ver comprovativo atual
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHomologateTarget(null)}
+              disabled={homologateMutation.isPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              onClick={() => homologateMutation.mutate()}
+              disabled={homologateMutation.isPending}
+            >
+              {homologateMutation.isPending ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <FileCheck className="mr-1.5 h-4 w-4" />
+              )}
+              Guardar Homologação
             </Button>
           </DialogFooter>
         </DialogContent>

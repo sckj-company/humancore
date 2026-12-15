@@ -1913,8 +1913,8 @@ export function CompanyPayrollReportsTab({
                           <th className="px-3 py-2.5 text-center font-medium">{t('companyReports.colPeriods', { defaultValue: 'Folhas' })}</th>
                           <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_guide', { defaultValue: 'Guia INSS' })}</th>
                           <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_proof', { defaultValue: 'Comp. INSS' })}</th>
-                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_paid', { defaultValue: 'INSS Pago' })}</th>
-                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.payslips', { defaultValue: 'Recibos' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.inss_paid', { defaultValue: 'Situação de pagamento' })}</th>
+                          <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.payslips', { defaultValue: 'Recibo de salário' })}</th>
                           <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.sheet', { defaultValue: 'Folha' })}</th>
                           <th className="px-3 py-2.5 text-center font-medium">{t('payrollReport.short.summary', { defaultValue: 'Resumo' })}</th>
                           <th className="w-36 px-3 py-2.5 font-medium">{t('companyReports.colApprovalStatus', { defaultValue: 'Situação de Aprovação' })}</th>

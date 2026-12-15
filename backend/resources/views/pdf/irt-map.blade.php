@@ -36,7 +36,7 @@
         .meta { font-size: 7.5px; color: #64748b; }
         .title { font-size: 12px; font-weight: bold; color: #1d4ed8; text-align: right; }
         .zh-inline { color: #64748b; font-size: 7px; font-weight: normal; }
-        .data-table th { background: #1e293b; color: #ffffff; padding: 4.5px 5px; border: 1px solid #334155; font-size: 7px; text-align: left; }
+        .data-table th { background: #ffffff; color: #0f172a; padding: 4.5px 5px; border: 1px solid #cbd5e1; border-bottom: 1.5px solid #334155; font-size: 7px; font-weight: bold; text-align: left; }
         .data-table td { padding: 4px 5px; border: 1px solid #cbd5e1; font-size: 7.5px; }
         .data-table tr:nth-child(odd) td { background: #f8fafc; }
         .num { text-align: right !important; white-space: nowrap; }
@@ -44,7 +44,8 @@
         .totals-row td { background: #e2e8f0 !important; font-weight: bold; border-top: 1.5px solid #475569; }
         .signatures { width: 100%; margin-top: 16px; page-break-inside: avoid; }
         .signatures td { width: 50%; padding: 0 36px; text-align: center; vertical-align: bottom; }
-        .sig-space { height: 24px; border-bottom: 1px solid #475569; margin-bottom: 3px; }
+        .sig-space { height: 36px; display: block; text-align: center; border-bottom: 1px solid #475569; margin-bottom: 3px; }
+        .sig-img { max-height: 32px; max-width: 165px; margin: 2px auto 0; display: inline-block; }
         .sig-role { font-size: 7.5px; font-weight: bold; }
         .sig-sub { font-size: 6.8px; color: #64748b; }
     </style>
@@ -103,17 +104,41 @@
         </tbody>
     </table>
 
+    @php
+        $hrSig = $signatureSlots['hr'] ?? null;
+        $empSig = $signatureSlots['employer'] ?? null;
+    @endphp
     <table class="signatures">
         <tr>
             <td>
-                <div class="sig-space"></div>
+                <div class="sig-space">
+                    @if($hrSig)
+                        <img class="sig-img" src="{{ $hrSig['signature_data_url'] }}" alt="Assinatura RH" />
+                    @endif
+                </div>
                 <div class="sig-role">{!! $bi('Recursos Humanos (RH)', '人力资源部') !!}</div>
-                <div class="sig-sub">{{ $operatorName }}</div>
+                <div class="sig-sub">
+                    @if($hrSig)
+                        {{ $hrSig['signer_name'] }}@if($hrSig['signer_role']) ({{ $hrSig['signer_role'] }})@endif · {{ $hrSig['signed_date'] }}
+                    @else
+                        {{ $operatorName }}
+                    @endif
+                </div>
             </td>
             <td>
-                <div class="sig-space"></div>
+                <div class="sig-space">
+                    @if($empSig)
+                        <img class="sig-img" src="{{ $empSig['signature_data_url'] }}" alt="Assinatura Empresa" />
+                    @endif
+                </div>
                 <div class="sig-role">{!! $bi('A Empresa / Direção', '公司 / 雇主签章') !!}</div>
-                <div class="sig-sub">{{ $tenant->name }}</div>
+                <div class="sig-sub">
+                    @if($empSig)
+                        {{ $empSig['signer_name'] }}@if($empSig['signer_role']) ({{ $empSig['signer_role'] }})@endif · {{ $tenant->name }} · {{ $empSig['signed_date'] }}
+                    @else
+                        {{ $tenant->name }}
+                    @endif
+                </div>
             </td>
         </tr>
     </table>

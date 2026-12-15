@@ -100,6 +100,8 @@ Route::prefix('v1')->group(function () {
 
         // Assinatura digital via QR Code / Telemóvel
         Route::get('signatures', [SignatureRequestController::class, 'index']);
+        Route::get('signatures/saved', [SignatureRequestController::class, 'saved']);
+        Route::post('signatures/reuse', [SignatureRequestController::class, 'reuse']);
         Route::post('signatures', [SignatureRequestController::class, 'store']);
         Route::get('signatures/{uuid}', [SignatureRequestController::class, 'show']);
         Route::delete('signatures/{uuid}', [SignatureRequestController::class, 'destroy']);
