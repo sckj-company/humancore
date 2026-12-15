@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Schedule;
 
 use App\Http\Controllers\Api\V1\BaseController;
+use App\Models\Employee;
 use App\Models\EmployeeSchedule;
 use App\Services\Report\ModuleReportPdfService;
 use Illuminate\Http\JsonResponse;
@@ -66,7 +67,7 @@ class EmployeeScheduleController extends BaseController
         $data = $request->validate([
             'employee_id' => ['required', 'integer', 'exists:employees,id'],
             'shift_id' => ['required', 'integer', 'exists:shifts,id'],
-            'effective_from' => ['required', 'date'],
+            'effective_from' => ['nullable', 'date'],
             'effective_to' => ['nullable', 'date', 'after_or_equal:effective_from'],
             'custom_days' => ['nullable', 'array'],
             'custom_days.*' => ['integer', 'min:0', 'max:6'],
@@ -74,6 +75,15 @@ class EmployeeScheduleController extends BaseController
             'replace_previous' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        $employee = Employee::query()->with('activeContract')->find($data['employee_id']);
+        if (empty($data['effective_from'])) {
+            $data['effective_from'] = $employee?->activeContract?->start_date?->toDateString()
+                ?? now()->toDateString();
+        }
+        if (! array_key_exists('effective_to', $data) || $data['effective_to'] === null || $data['effective_to'] === '') {
+            $data['effective_to'] = $employee?->activeContract?->end_date?->toDateString();
+        }
 
         $replacePrevious = (bool) ($data['replace_previous'] ?? false);
         unset($data['replace_previous']);

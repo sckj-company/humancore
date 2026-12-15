@@ -304,6 +304,12 @@
         </tbody>
     </table>
 
+    @include('pdf.partials.report-signatures', [
+        'signatureSlots' => $signatureSlots ?? [],
+        'hrFallback' => $operatorName ?? 'Recursos Humanos',
+        'tenantName' => $report['tenant']?->name ?? 'Entidade Empregadora',
+    ])
+
     <div class="footer">
         {!! $bi('Gerado por', '生成人') !!}: {{ $operatorName }} · {{ now()->format('d/m/Y H:i') }} · {{ config('app.name', 'SCKJ - RH') }}
     </div>

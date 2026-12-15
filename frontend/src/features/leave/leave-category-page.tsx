@@ -25,6 +25,7 @@ import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/s
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { LeaveDocumentActions } from '@/features/leave/leave-document-actions'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { LeaveRequest, LeaveTypeSummary, Paginated } from '@/types'
 
 const statusStyle: Record<string, string> = {
@@ -315,6 +316,12 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          <DocumentSignaturesButton
+                            signableType="leave_request"
+                            signableId={r.id}
+                            documentTitle={`${r.leave_type?.name ?? 'Ausência'} — ${r.employee?.full_name ?? ''}`}
+                            compact
+                          />
                           <Button
                             type="button"
                             variant="ghost"

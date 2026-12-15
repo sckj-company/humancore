@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { FileDown, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole, hasPermission } from '@/stores/auth-store'
@@ -25,6 +25,7 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { BonusStatus, BonusType, EmployeeBonus, Paginated } from '@/types'
 
 const bonusMeta: Record<BonusType, { title: string; description: string }> = {
@@ -275,7 +276,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
                     <th className="px-4 py-3 font-medium">Mês / Recorrência</th>
                     <th className="px-4 py-3 font-medium text-right">Valor</th>
                     <th className="px-4 py-3 font-medium">Estado</th>
-                    {canManage && <th className="px-4 py-3 font-medium text-right">Ações</th>}
+                    <th className="px-4 py-3 font-medium text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -309,23 +310,41 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
                       <td className="px-4 py-3">
                         <Badge className={statusStyle[r.status]}>{r.status_label}</Badge>
                       </td>
-                      {canManage && (
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex justify-end gap-1">
-                            <Button variant="ghost" size="icon-sm" onClick={() => openEdit(r)}>
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="text-destructive"
-                              onClick={() => deleteMutation.mutate(r.id)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </td>
-                      )}
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex justify-end gap-1">
+                          <DocumentSignaturesButton
+                            signableType="employee_bonus"
+                            signableId={r.id}
+                            documentTitle={r.name}
+                            compact
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            title="Baixar Comprovativo PDF"
+                            onClick={() => {
+                              void api.downloadFile(`bonuses/${r.id}/receipt.pdf`, `comprovativo-bonus-${r.id}.pdf`)
+                            }}
+                          >
+                            <FileDown className="h-3.5 w-3.5 text-primary" />
+                          </Button>
+                          {canManage && (
+                            <>
+                              <Button variant="ghost" size="icon-sm" onClick={() => openEdit(r)}>
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-destructive"
+                                onClick={() => deleteMutation.mutate(r.id)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

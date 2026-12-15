@@ -569,6 +569,7 @@ Route::prefix('v1')->group(function () {
             Route::post('benefits/report.pdf', [BenefitController::class, 'reportPdf'])->middleware('plan.feature:benefits');
             Route::apiResource('bonuses', BonusController::class);
             Route::post('bonuses/report.pdf', [BonusController::class, 'reportPdf']);
+            Route::get('bonuses/{bonus}/receipt.pdf', [BonusController::class, 'receiptPdf']);
             Route::middleware('plan.feature:deductions_installments')->group(function () {
                 Route::apiResource('deductions', DeductionController::class);
                 Route::post('deductions/report.pdf', [DeductionController::class, 'reportPdf']);

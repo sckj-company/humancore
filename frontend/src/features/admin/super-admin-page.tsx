@@ -45,6 +45,7 @@ import {
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { hasPermission, useAuthStore } from '@/stores/auth-store'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -1375,6 +1376,21 @@ export function SuperAdminPage({
               <div className="flex flex-wrap items-center gap-2">
                 {listMode === 'companies' && (
                   <>
+                    {(() => {
+                      const signatureTenantId = Number(
+                        localStorage.getItem('hrms_selected_tenant') ||
+                          currentUser?.tenant?.id ||
+                          displayedTenants[0]?.id ||
+                          0,
+                      )
+                      return signatureTenantId > 0 ? (
+                        <DocumentSignaturesButton
+                          signableType="tenant_report"
+                          signableId={signatureTenantId}
+                          documentTitle="Lista de Empresas"
+                        />
+                      ) : null
+                    })()}
                     <Button
                       type="button"
                       size="sm"

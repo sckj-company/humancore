@@ -8,6 +8,7 @@ import { api, getApiErrorMessage } from '@/lib/api'
 import { cloudinaryAttachmentUrl } from '@/lib/cloudinary'
 import { compressImageIfNeeded, MAX_MULTIPART_SAFE_BYTES, readFileAsDataUrl } from '@/lib/file-upload'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { Deduction } from '@/types'
 
 export function DeductionDocumentActions({
@@ -105,6 +106,13 @@ export function DeductionDocumentActions({
           e.target.value = ''
           if (file) upload.mutate(file)
         }}
+      />
+
+      <DocumentSignaturesButton
+        signableType="deduction"
+        signableId={deduction.id}
+        documentTitle={deduction.name}
+        compact
       />
 
       <Button

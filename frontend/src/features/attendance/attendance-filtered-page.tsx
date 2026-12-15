@@ -25,6 +25,7 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { Paginated } from '@/types'
 
 interface AttendanceRow {
@@ -275,6 +276,12 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          <DocumentSignaturesButton
+                            signableType="attendance_record"
+                            signableId={r.id}
+                            documentTitle={`${r.status === 'absent' ? 'Falta Injustificada' : 'Atraso'} — ${r.employee?.full_name ?? ''} (${r.date})`}
+                            compact
+                          />
                           <Button
                             type="button"
                             variant="ghost"

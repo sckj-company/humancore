@@ -117,43 +117,10 @@
         </tbody>
     </table>
 
-    @php
-        $hrSig = $signatureSlots['hr'] ?? null;
-        $empSig = $signatureSlots['employer'] ?? null;
-    @endphp
-    <table class="signatures">
-        <tr>
-            <td>
-                <div class="sig-space">
-                    @if($hrSig)
-                        <img class="sig-img" src="{{ $hrSig['signature_data_url'] }}" alt="Assinatura RH" />
-                    @endif
-                </div>
-                <div class="sig-role">{!! $bi('Recursos Humanos (RH)', '人力资源部') !!}</div>
-                <div class="sig-sub">
-                    @if($hrSig)
-                        {{ $hrSig['signer_name'] }}@if($hrSig['signer_role']) ({{ $hrSig['signer_role'] }})@endif · {{ $hrSig['signed_date'] }}
-                    @else
-                        {{ $operatorName }}
-                    @endif
-                </div>
-            </td>
-            <td>
-                <div class="sig-space">
-                    @if($empSig)
-                        <img class="sig-img" src="{{ $empSig['signature_data_url'] }}" alt="Assinatura Empresa" />
-                    @endif
-                </div>
-                <div class="sig-role">{!! $bi('A Empresa / Direção', '公司 / 雇主签章') !!}</div>
-                <div class="sig-sub">
-                    @if($empSig)
-                        {{ $empSig['signer_name'] }}@if($empSig['signer_role']) ({{ $empSig['signer_role'] }})@endif · {{ $tenant->name }} · {{ $empSig['signed_date'] }}
-                    @else
-                        {{ $tenant->name }}
-                    @endif
-                </div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.report-signatures', [
+        'signatureSlots' => $signatureSlots ?? [],
+        'hrFallback' => $operatorName ?? 'Recursos Humanos',
+        'tenantName' => $tenant->name ?? 'Entidade Empregadora',
+    ])
 </body>
 </html>

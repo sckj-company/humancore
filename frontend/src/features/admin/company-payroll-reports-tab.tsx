@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type {
   CompanyDossierInspectResponse,
   CompanyDossierSection,
@@ -512,9 +513,18 @@ function CompanyDossierModalBody({
       </div>
 
       <DialogFooter className="gap-2 sm:justify-between">
-        <Button type="button" variant="outline" onClick={onClose}>
-          {t('common.cancel', { defaultValue: 'Cancelar' })}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t('common.cancel', { defaultValue: 'Cancelar' })}
+          </Button>
+          {tenantId ? (
+            <DocumentSignaturesButton
+              signableType="tenant_report"
+              signableId={tenantId}
+              documentTitle={`Dossiê — ${inspect?.tenant?.name ?? `#${tenantId}`}`}
+            />
+          ) : null}
+        </div>
         <Button
           type="button"
           disabled={!inspect?.can_print || sections.length === 0 || busy}
@@ -1259,8 +1269,24 @@ export function CompanyPayrollReportsTab({
     [visibleCompanies, safePage, perPage],
   )
 
+  const activeSignatureTenantId = Number(
+    (scopedCompanies.length === 1 ? scopedCompanies[0]?.tenant_id : 0) ||
+      localStorage.getItem('hrms_selected_tenant') ||
+      currentUser?.tenant?.id ||
+      scopedCompanies[0]?.tenant_id ||
+      (inssApprovalQuery.data?.rows?.[0]?.tenant_id ?? 0) ||
+      0,
+  )
+
   const reportActionButtons = (
     <div className="flex flex-wrap items-center gap-2">
+      {activeSignatureTenantId > 0 && (
+        <DocumentSignaturesButton
+          signableType="tenant_report"
+          signableId={activeSignatureTenantId}
+          documentTitle="Relatório de Folha"
+        />
+      )}
       {isInssApprovalMode ? (
         <Button
           type="button"

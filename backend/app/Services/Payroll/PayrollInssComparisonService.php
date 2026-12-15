@@ -421,8 +421,7 @@ class PayrollInssComparisonService
 
         $mergedRows = [];
         $monthLabel = null;
-        $allFilesHaveFooterTotals = true;
-        $summedFooterTotals = [];
+        $documentFooterTotals = null;
 
         foreach ($files as $file) {
             $parsed = $this->parseFileToInssStructure($file);
@@ -436,19 +435,15 @@ class PayrollInssComparisonService
             }
 
             $ft = $parsed['footer_totals'] ?? [];
-            if (empty($ft) || ! isset($ft['total_inss'])) {
-                $allFilesHaveFooterTotals = false;
-            } else {
-                foreach ($ft as $k => $v) {
-                    $summedFooterTotals[$k] = round(($summedFooterTotals[$k] ?? 0.0) + (float) $v, 2);
-                }
+            if ($documentFooterTotals === null && ! empty($ft) && isset($ft['total_inss'])) {
+                $documentFooterTotals = array_map(fn ($v): float => round((float) $v, 2), $ft);
             }
         }
 
         $mergedParsed = [
             'month_label' => $monthLabel,
             'rows' => $mergedRows,
-            'footer_totals' => $allFilesHaveFooterTotals ? $summedFooterTotals : [],
+            'footer_totals' => $documentFooterTotals ?? [],
         ];
 
         return $this->compareParsedPdfWithSystem($mergedParsed, $periodId, $allowedDeptIds);

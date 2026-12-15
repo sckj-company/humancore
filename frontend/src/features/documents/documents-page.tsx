@@ -2,7 +2,7 @@ import { useEffect, useState, type ChangeEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FileText, Upload, Download, Trash2, Loader2, Paperclip } from 'lucide-react'
+import { FileText, Upload, Download, Trash2, Loader2, Paperclip, Eye, ZoomIn, ZoomOut, RotateCcw, ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage, type ApiResponse } from '@/lib/api'
 import { cloudinaryAttachmentUrl } from '@/lib/cloudinary'
@@ -42,6 +42,7 @@ export function DocumentsPage() {
   const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
   const [docTypeFilter, setDocTypeFilter] = useState('all')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [previewDoc, setPreviewDoc] = useState<EmployeeDocument | null>(null)
 
   useEffect(() => {
     setEmployeeFilter(searchParams.get('employee_id') ?? '')
@@ -200,6 +201,14 @@ export function DocumentsPage() {
                       </td>
                       <td className="px-6 py-3">
                         <div className="flex items-center justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            title="Visualizar documento"
+                            onClick={() => setPreviewDoc(d)}
+                          >
+                            <Eye className="h-4 w-4 text-primary" />
+                          </Button>
                           <DocumentSignaturesButton
                             signableType="employee_document"
                             signableId={d.id}
@@ -218,7 +227,205 @@ export function DocumentsPage() {
           </CardContent>
         </Card>
       )}
+
+      <DocumentPreviewDialog doc={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
+  )
+}
+
+function getPreviewKind(doc: EmployeeDocument | null): 'docx' | 'image' | 'pdf' | 'other' {
+  if (!doc) return 'other'
+  const name = (doc.original_name ?? doc.name ?? '').toLowerCase()
+  const mime = (doc.mime_type ?? '').toLowerCase()
+  if (name.endsWith('.docx') || mime.includes('wordprocessingml')) return 'docx'
+  if (mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|svg)$/.test(name)) return 'image'
+  if (mime === 'application/pdf' || name.endsWith('.pdf')) return 'pdf'
+  return 'other'
+}
+
+function DocumentPreviewDialog({
+  doc,
+  onClose,
+}: {
+  doc: EmployeeDocument | null
+  onClose: () => void
+}) {
+  const [zoom, setZoom] = useState(100)
+  const [blobUrl, setBlobUrl] = useState<string | null>(null)
+  const [blobError, setBlobError] = useState<string | null>(null)
+  const [blobLoading, setBlobLoading] = useState(false)
+
+  const kind = getPreviewKind(doc)
+
+  useEffect(() => {
+    setZoom(100)
+  }, [doc?.id])
+
+  const docxQuery = useQuery({
+    queryKey: ['document-preview-docx', doc?.id],
+    queryFn: () => api.get<{ html: string; format: string }>(`documents/${doc!.id}/preview`),
+    enabled: Boolean(doc && kind === 'docx'),
+    retry: false,
+  })
+
+  useEffect(() => {
+    if (!doc || (kind !== 'image' && kind !== 'pdf')) {
+      setBlobUrl(null)
+      setBlobError(null)
+      setBlobLoading(false)
+      return
+    }
+
+    let cancelled = false
+    let activeObjectUrl: string | null = null
+    setBlobLoading(true)
+    setBlobError(null)
+    setBlobUrl(null)
+
+    api
+      .fetchBlob(`documents/${doc.id}/download`, { inline: 1 })
+      .then((blob) => {
+        if (cancelled) return
+        activeObjectUrl = URL.createObjectURL(blob)
+        setBlobUrl(activeObjectUrl)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setBlobError(getApiErrorMessage(err, 'Não foi possível pré-visualizar o documento.'))
+      })
+      .finally(() => {
+        if (!cancelled) setBlobLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+      if (activeObjectUrl) {
+        URL.revokeObjectURL(activeObjectUrl)
+      }
+    }
+  }, [doc, kind])
+
+  return (
+    <Dialog open={Boolean(doc)} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-w-5xl">
+        <DialogHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <div className="min-w-0">
+              <DialogTitle className="truncate">{doc?.name ?? 'Documento'}</DialogTitle>
+              <DialogDescription className="truncate">
+                {doc?.original_name ?? ''} {doc?.mime_type ? `· ${doc.mime_type}` : ''}
+              </DialogDescription>
+            </div>
+            <div className="flex items-center gap-1 rounded-md border bg-muted/30 p-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title="Diminuir zoom"
+                disabled={zoom <= 50}
+                onClick={() => setZoom((z) => Math.max(50, z - 25))}
+              >
+                <ZoomOut className="h-4 w-4" />
+              </Button>
+              <span className="w-12 text-center text-xs font-mono font-medium">{zoom}%</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title="Aumentar zoom"
+                disabled={zoom >= 250}
+                onClick={() => setZoom((z) => Math.min(250, z + 25))}
+              >
+                <ZoomIn className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title="Repor zoom (100%)"
+                onClick={() => setZoom(100)}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <div className="h-[70vh] overflow-auto rounded-md border bg-slate-100 p-4 dark:bg-slate-900/60">
+          {kind === 'docx' && (
+            docxQuery.isLoading ? (
+              <div className="flex h-full items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              </div>
+            ) : docxQuery.isError || !docxQuery.data?.html ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+                <p>Não foi possível pré-visualizar este ficheiro DOCX.</p>
+              </div>
+            ) : (
+              <div
+                className="mx-auto max-w-3xl rounded bg-white p-6 text-slate-900 shadow-sm prose prose-sm"
+                style={{ fontSize: `${Math.round((14 * zoom) / 100)}px` }}
+                dangerouslySetInnerHTML={{ __html: docxQuery.data.html }}
+              />
+            )
+          )}
+
+          {(kind === 'image' || kind === 'pdf') && (
+            blobLoading ? (
+              <div className="flex h-full items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              </div>
+            ) : blobError || !blobUrl ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-destructive">
+                <p>{blobError ?? 'Pré-visualização indisponível.'}</p>
+              </div>
+            ) : kind === 'image' ? (
+              <div className="flex min-h-full items-center justify-center">
+                <img
+                  src={blobUrl}
+                  alt={doc?.name ?? 'Documento'}
+                  style={{ width: `${zoom}%`, maxWidth: 'none' }}
+                  className="rounded shadow-sm transition-all"
+                />
+              </div>
+            ) : (
+              <iframe
+                key={`${doc?.id}-${zoom}`}
+                src={`${blobUrl}#zoom=${zoom}`}
+                title={doc?.name ?? 'PDF'}
+                className="h-full w-full rounded border bg-white"
+              />
+            )
+          )}
+
+          {kind === 'other' && (
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+              <FileText className="h-10 w-10 text-muted-foreground/60" />
+              <p>Pré-visualização direta não suportada para este formato ({doc?.original_name ?? doc?.mime_type}).</p>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter className="gap-2 sm:justify-between">
+          {blobUrl ? (
+            <Button type="button" variant="outline" size="sm" asChild>
+              <a href={blobUrl} target="_blank" rel="noreferrer">
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                Abrir em nova aba
+              </a>
+            </Button>
+          ) : (
+            <div />
+          )}
+          <div className="flex items-center gap-2">
+            {doc && <DownloadButton doc={doc} />}
+            <Button type="button" variant="outline" onClick={onClose}>
+              Fechar
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

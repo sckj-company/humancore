@@ -62,7 +62,7 @@ export function EmployeeSchedulesPage() {
     shift_id: '',
     effective_from: new Date().toISOString().slice(0, 10),
     effective_to: '',
-    replace_previous: true,
+    replace_previous: false,
     notes: '',
   })
 
@@ -71,6 +71,30 @@ export function EmployeeSchedulesPage() {
     setEmployeeId(paramEmp)
     setForm((p) => ({ ...p, employee_id: paramEmp }))
   }, [searchParams])
+
+  const selectedEmployeeQuery = useQuery({
+    queryKey: ['employee-schedule-contract', form.employee_id],
+    queryFn: () =>
+      api.get<{
+        id: number
+        active_contract?: { start_date?: string | null; end_date?: string | null } | null
+      }>(`employees/${form.employee_id}`),
+    enabled: dialogOpen && Boolean(form.employee_id),
+  })
+
+  useEffect(() => {
+    const emp = selectedEmployeeQuery.data
+    if (!emp) return
+    setForm((prev) => ({
+      ...prev,
+      effective_from: emp.active_contract?.start_date
+        ? String(emp.active_contract.start_date).slice(0, 10)
+        : prev.effective_from,
+      effective_to: emp.active_contract?.end_date
+        ? String(emp.active_contract.end_date).slice(0, 10)
+        : '',
+    }))
+  }, [selectedEmployeeQuery.data])
 
   const shiftsQuery = useQuery({
     queryKey: ['shifts-options'],
@@ -113,6 +137,16 @@ export function EmployeeSchedulesPage() {
       qc.invalidateQueries({ queryKey: ['employee-schedules-global'] })
     },
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao remover escala.')),
+  })
+
+  const toggleActiveMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: number; isActive: boolean }) =>
+      api.put(`employee-schedules/${id}`, { is_active: isActive }),
+    onSuccess: (_res, vars) => {
+      toast.success(vars.isActive ? 'Escala ativada.' : 'Escala desativada.')
+      qc.invalidateQueries({ queryKey: ['employee-schedules-global'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao atualizar estado da escala.')),
   })
 
   const rows = query.data?.data ?? []
@@ -245,9 +279,19 @@ export function EmployeeSchedulesPage() {
                       </td>
                       {canManage && (
                         <td className="px-4 py-3 text-right">
-                          <Button variant="ghost" size="icon-sm" className="text-destructive" onClick={() => deleteMutation.mutate(r.id)}>
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={toggleActiveMutation.isPending}
+                              onClick={() => toggleActiveMutation.mutate({ id: r.id, isActive: !r.is_active })}
+                            >
+                              {r.is_active ? 'Desativar' : 'Ativar'}
+                            </Button>
+                            <Button variant="ghost" size="icon-sm" className="text-destructive" onClick={() => deleteMutation.mutate(r.id)}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         </td>
                       )}
                     </tr>

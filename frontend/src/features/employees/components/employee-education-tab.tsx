@@ -37,9 +37,12 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { EmployeeEducation } from '@/types'
 
 interface EducationFormState {
+  target_employee_id: string
   title: string
   occurred_on: string
   reason: string
@@ -73,6 +76,7 @@ export function EmployeeEducationTab({
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editing, setEditing] = useState<EmployeeEducation | null>(null)
   const [form, setForm] = useState<EducationFormState>({
+    target_employee_id: '',
     title: '',
     occurred_on: todayIso(),
     reason: '',
@@ -92,11 +96,16 @@ export function EmployeeEducationTab({
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey })
+    qc.invalidateQueries({ queryKey: ['general-educations'] })
+    if (form.target_employee_id) {
+      qc.invalidateQueries({ queryKey: ['employee-educations', Number(form.target_employee_id)] })
+    }
   }
 
   const openCreate = () => {
     setEditing(null)
     setForm({
+      target_employee_id: employeeId ? String(employeeId) : '',
       title: '',
       occurred_on: todayIso(),
       reason: '',
@@ -110,6 +119,7 @@ export function EmployeeEducationTab({
   const openEdit = (item: EmployeeEducation) => {
     setEditing(item)
     setForm({
+      target_employee_id: item.employee_id ? String(item.employee_id) : '',
       title: item.title ?? '',
       occurred_on: item.occurred_on ?? todayIso(),
       reason: item.reason,
@@ -161,7 +171,9 @@ export function EmployeeEducationTab({
       if (form.signed_document) {
         fd.append('signed_document', await compressImageIfNeeded(form.signed_document))
       }
-      return api.upload(basePath, fd)
+      const targetEmployeeId = employeeId ?? (form.target_employee_id ? Number(form.target_employee_id) : null)
+      const createPath = targetEmployeeId ? `employees/${targetEmployeeId}/educations` : 'educations'
+      return api.upload(createPath, fd)
     },
     onSuccess: () => {
       toast.success(
@@ -457,6 +469,12 @@ export function EmployeeEducationTab({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <DocumentSignaturesButton
+                        signableType="employee_education"
+                        signableId={item.id}
+                        documentTitle={item.title || `Educação #${item.id}`}
+                        compact
+                      />
                       <Button
                         type="button"
                         size="sm"
@@ -626,6 +644,17 @@ export function EmployeeEducationTab({
               saveMutation.mutate()
             }}
           >
+            {!editing && isGeneral && (
+              <div className="space-y-1.5">
+                <Label>Destinatário (Geral ou Funcionário específico)</Label>
+                <EmployeeCombobox
+                  allowAll
+                  allLabel="Educação Geral (Toda a equipa)"
+                  value={form.target_employee_id}
+                  onChange={(v) => setForm((f) => ({ ...f, target_employee_id: v }))}
+                />
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="edu-title">

@@ -1042,4 +1042,99 @@ TXT;
         $this->assertSame(16000.0, $approvalReport['rows'][0]['system_inss_8']);
         $this->assertSame(22000.0, $approvalReport['rows'][0]['system_inss_11']);
     }
+
+    public function test_multi_file_inss_comparison_uses_single_document_footer_total_instead_of_summing(): void
+    {
+        $tenant = Tenant::factory()->create();
+        app(TenantManager::class)->set($tenant);
+
+        $emp1 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Adao',
+            'last_name' => 'Gunza',
+            'social_security_id' => '000794497',
+        ]);
+        $emp2 = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'first_name' => 'Dionisio',
+            'last_name' => 'Ndungula',
+            'social_security_id' => '007586009',
+        ]);
+
+        $period = PayrollPeriod::query()->create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Novembro/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'status' => 'completed',
+        ]);
+
+        foreach ([$emp1, $emp2] as $emp) {
+            PayrollRecord::query()->create([
+                'tenant_id' => $tenant->id,
+                'payroll_period_id' => $period->id,
+                'employee_id' => $emp->id,
+                'base_salary' => 100000,
+                'inss_base' => 100000,
+                'employer_inss_base' => 100000,
+                'total_earnings' => 100000,
+                'total_deductions' => 3000,
+                'employer_inss' => 8000,
+                'total_taxes' => 0,
+                'net_salary' => 97000,
+                'details' => ['breakdown' => [['code' => 'inss', 'amount' => -3000]]],
+                'status' => 'calculated',
+            ]);
+        }
+
+        $makeXlsx = function (array $rows, string $prefix): array {
+            $spreadsheet = new Spreadsheet();
+            $spreadsheet->getActiveSheet()->fromArray($rows);
+            $path = tempnam(sys_get_temp_dir(), $prefix).'.xlsx';
+            (new Xlsx($spreadsheet))->save($path);
+
+            return [
+                $path,
+                new UploadedFile(
+                    $path,
+                    "{$prefix}.xlsx",
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    null,
+                    true,
+                ),
+            ];
+        };
+
+        $footerRows = [
+            ['Total Remunerações', '', '', '', 200000, 0, 200000],
+            ['Total Parcela Segurado 3%', '', '', '', 6000, 0, 6000],
+            ['Total Parcela Contribuinte 8%', '', '', '', 16000, 0, 16000],
+            ['Total Contribuições', '', '', '', '', '', 22000],
+        ];
+
+        [$path1, $file1] = $makeXlsx(array_merge([
+            ['FOLHA DE REMUNERAÇÕES DO MÊS DE NOVEMBRO DE 2026'],
+            ['Nome', 'Inscrição no INSS', 'Taxa Segurado', 'Taxa Contribuinte', 'Salário Base', 'Remunerações Adicionais', 'Total'],
+            ['ADAO GUNZA', '000794497', 0.03, 0.08, 100000, 0, 100000],
+        ], $footerRows), 'inss_fixed_total_1');
+
+        [$path2, $file2] = $makeXlsx(array_merge([
+            ['FOLHA DE REMUNERAÇÕES DO MÊS DE NOVEMBRO DE 2026'],
+            ['Nome', 'Inscrição no INSS', 'Taxa Segurado', 'Taxa Contribuinte', 'Salário Base', 'Remunerações Adicionais', 'Total'],
+            ['DIONISIO NDUNGULA', '007586009', 0.03, 0.08, 100000, 0, 100000],
+        ], $footerRows), 'inss_fixed_total_2');
+
+        try {
+            $service = app(PayrollInssComparisonService::class);
+            $report = $service->compareWithFiles([$file1, $file2], $period->id);
+
+            $this->assertTrue($report['aligned']);
+            $this->assertSame(0, $report['summary']['total_issues']);
+            $this->assertSame(22000.0, (float) $report['pdf_meta']['totals']['total_inss']);
+        } finally {
+            @unlink($path1);
+            @unlink($path2);
+        }
+    }
 }

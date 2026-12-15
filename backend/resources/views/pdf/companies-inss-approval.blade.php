@@ -171,6 +171,12 @@
         </table>
     @endif
 
+    @include('pdf.partials.report-signatures', [
+        'signatureSlots' => $signatureSlots ?? [],
+        'hrFallback' => $operatorName ?? 'Recursos Humanos',
+        'employerFallback' => $scopeLabel ?? 'Entidade Empregadora',
+    ])
+
     <div class="footer">
         HumanCore · Relatório de Aprovação do INSS · {{ $range['label'] }}
     </div>

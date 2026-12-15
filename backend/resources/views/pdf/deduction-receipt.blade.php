@@ -392,12 +392,13 @@
 
         @php
             $hrSig = $signatureSlots['hr'] ?? null;
+            $managerSig = $signatureSlots['manager'] ?? null;
             $empSig = $signatureSlots['employer'] ?? null;
             $workerSig = $signatureSlots['employee'] ?? null;
         @endphp
         <table class="signatures">
             <tr>
-                <td>
+                <td style="width: 25%;">
                     <div class="sig-space">
                         @if($workerSig)
                             <img class="sig-img" src="{{ $workerSig['signature_data_url'] }}" alt="Assinatura Trabalhador" />
@@ -406,39 +407,54 @@
                     <div class="sig-role">{!! $biBlock('O Trabalhador', '员工签名') !!}</div>
                     <div class="sig-sub">
                         @if($workerSig)
-                            {{ $workerSig['signer_name'] }} · {!! $bi('Data', '日期') !!}: {{ $workerSig['signed_date'] }}
+                            {{ $workerSig['signer_name'] }} · {{ $workerSig['signed_date'] }}
                         @else
-                            {{ $employee?->full_name ?? '' }} · {!! $bi('Data', '日期') !!}: ___/___/_____
+                            {{ $employee?->full_name ?? '' }} · ___/___/_____
                         @endif
                     </div>
                 </td>
-                <td>
+                <td style="width: 25%;">
                     <div class="sig-space">
                         @if($hrSig)
                             <img class="sig-img" src="{{ $hrSig['signature_data_url'] }}" alt="Assinatura RH" />
                         @endif
                     </div>
-                    <div class="sig-role">{!! $biBlock('Recursos Humanos', '人力资源部') !!}</div>
+                    <div class="sig-role">RH</div>
                     <div class="sig-sub">
                         @if($hrSig)
-                            {{ $hrSig['signer_name'] }} · {!! $bi('Data', '日期') !!}: {{ $hrSig['signed_date'] }}
+                            {{ $hrSig['signer_name'] }} · {{ $hrSig['signed_date'] }}
                         @else
-                            {{ $operatorName }} · {!! $bi('Data', '日期') !!}: ___/___/_____
+                            {{ $operatorName }} · ___/___/_____
                         @endif
                     </div>
                 </td>
-                <td>
+                <td style="width: 25%;">
                     <div class="sig-space">
-                        @if($empSig)
-                            <img class="sig-img" src="{{ $empSig['signature_data_url'] }}" alt="Assinatura Direção" />
+                        @if($managerSig)
+                            <img class="sig-img" src="{{ $managerSig['signature_data_url'] }}" alt="Assinatura Gerente" />
                         @endif
                     </div>
-                    <div class="sig-role">{!! $biBlock('Direção / Aprovação', '管理层审批') !!}</div>
+                    <div class="sig-role">Gerente</div>
+                    <div class="sig-sub">
+                        @if($managerSig)
+                            {{ $managerSig['signer_name'] }} · {{ $managerSig['signed_date'] }}
+                        @else
+                            Gerência · ___/___/_____
+                        @endif
+                    </div>
+                </td>
+                <td style="width: 25%;">
+                    <div class="sig-space">
+                        @if($empSig)
+                            <img class="sig-img" src="{{ $empSig['signature_data_url'] }}" alt="Assinatura Responsável" />
+                        @endif
+                    </div>
+                    <div class="sig-role">Responsável da empresa</div>
                     <div class="sig-sub">
                         @if($empSig)
-                            {{ $empSig['signer_name'] }} · {!! $bi('Data', '日期') !!}: {{ $empSig['signed_date'] }}
+                            {{ $empSig['signer_name'] }} · {{ $empSig['signed_date'] }}
                         @else
-                            {{ $deduction->approver?->name ?? 'Responsável' }} · {!! $bi('Data', '日期') !!}: ___/___/_____
+                            {{ $deduction->approver?->name ?? 'Responsável' }} · ___/___/_____
                         @endif
                     </div>
                 </td>

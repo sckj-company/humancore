@@ -30,8 +30,11 @@ export type SignableType =
   | 'employee_education'
   | 'employee_asset'
   | 'performance_evaluation'
+  | 'employee_bonus'
+  | 'attendance_record'
+  | 'tenant_report'
 
-export type SignatureSlot = 'hr' | 'employer' | 'employee' | 'other'
+export type SignatureSlot = 'hr' | 'manager' | 'employer' | 'employee' | 'other'
 
 export interface SignatureRequestItem {
   uuid: string
@@ -66,31 +69,38 @@ interface MobileSignatureDialogProps {
 
 function getSlotOptions(signableType: SignableType): Array<{ value: SignatureSlot; label: string }> {
   switch (signableType) {
+    case 'tenant_report':
     case 'payroll_period':
     case 'payroll_period_report':
     case 'company_monthly_report':
       return [
-        { value: 'hr', label: 'Recursos Humanos (RH)' },
-        { value: 'employer', label: 'A Empresa / Entidade Empregadora' },
-        { value: 'other', label: 'Outro Responsável' },
+        { value: 'hr', label: 'RH' },
+        { value: 'manager', label: 'Gerente' },
+        { value: 'employer', label: 'Responsável da empresa' },
       ]
     case 'leave_request':
     case 'deduction':
+    case 'employee_bonus':
+    case 'attendance_record':
+    case 'employee_education':
       return [
-        { value: 'employer', label: 'Chefia / Direção' },
-        { value: 'hr', label: 'Recursos Humanos (RH)' },
+        { value: 'hr', label: 'RH' },
+        { value: 'manager', label: 'Gerente' },
+        { value: 'employer', label: 'Responsável da empresa' },
         { value: 'employee', label: 'O Trabalhador' },
       ]
     case 'contract':
       return [
-        { value: 'employer', label: 'Entidade Empregadora' },
+        { value: 'employer', label: 'Responsável da empresa' },
         { value: 'employee', label: 'O Trabalhador' },
-        { value: 'hr', label: 'Recursos Humanos (RH)' },
+        { value: 'manager', label: 'Gerente' },
+        { value: 'hr', label: 'RH' },
       ]
     default:
       return [
-        { value: 'employer', label: 'Direção / Responsável' },
-        { value: 'hr', label: 'Recursos Humanos (RH)' },
+        { value: 'hr', label: 'RH' },
+        { value: 'manager', label: 'Gerente' },
+        { value: 'employer', label: 'Responsável da empresa' },
         { value: 'employee', label: 'O Trabalhador' },
       ]
   }
@@ -102,9 +112,11 @@ function formatSlotLabel(slot: SignatureSlot | null | undefined, signableType: S
   if (found) return found.label
   switch (slot) {
     case 'hr':
-      return 'Recursos Humanos (RH)'
+      return 'RH'
+    case 'manager':
+      return 'Gerente'
     case 'employer':
-      return 'A Empresa / Direção'
+      return 'Responsável da empresa'
     case 'employee':
       return 'O Trabalhador'
     case 'other':

@@ -2,7 +2,9 @@
 
 namespace App\Services\Signature;
 
+use App\Models\AttendanceRecord;
 use App\Models\Deduction;
+use App\Models\EmployeeBonus;
 use App\Models\EmployeeContract;
 use App\Models\EmployeeDocument;
 use App\Models\EmployeeEducation;
@@ -10,6 +12,7 @@ use App\Models\LeaveRequest;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollRecord;
 use App\Models\SignatureRequest;
+use App\Models\Tenant;
 use App\Scopes\TenantScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -75,6 +78,7 @@ class PdfSignatureResolver
             $data['period'] ?? null,
             $data['leave'] ?? null,
             $data['deduction'] ?? null,
+            $data['bonus'] ?? null,
             $data['contract'] ?? null,
             $data['education'] ?? null,
             $data['document'] ?? null,
@@ -84,25 +88,68 @@ class PdfSignatureResolver
             if ($candidate instanceof PayrollPeriod
                 || $candidate instanceof LeaveRequest
                 || $candidate instanceof Deduction
+                || $candidate instanceof EmployeeBonus
                 || $candidate instanceof EmployeeContract
                 || $candidate instanceof EmployeeEducation
                 || $candidate instanceof EmployeeDocument
             ) {
-                return self::forModel($candidate);
+                $sigs = self::forModel($candidate);
+                if ($sigs !== []) {
+                    return $sigs;
+                }
+                break;
             }
         }
 
         $record = $data['record'] ?? null;
+        if ($record instanceof AttendanceRecord) {
+            $sigs = self::forModel($record);
+            if ($sigs !== []) {
+                return $sigs;
+            }
+        }
         if ($record instanceof PayrollRecord && $record->period) {
-            return self::forModel($record->period);
+            $sigs = self::forModel($record->period);
+            if ($sigs !== []) {
+                return $sigs;
+            }
         }
 
         $records = $data['records'] ?? null;
         if ($records instanceof Collection) {
             $first = $records->first();
             if ($first instanceof PayrollRecord && $first->period) {
-                return self::forModel($first->period);
+                $sigs = self::forModel($first->period);
+                if ($sigs !== []) {
+                    return $sigs;
+                }
             }
+        }
+
+        $tenant = $data['tenant'] ?? null;
+        if (! $tenant instanceof Tenant) {
+            $period = $data['period'] ?? null;
+            if ($period instanceof PayrollPeriod && $period->relationLoaded('tenant') && $period->tenant instanceof Tenant) {
+                $tenant = $period->tenant;
+            } elseif (function_exists('current_tenant')) {
+                $current = current_tenant();
+                if ($current instanceof Tenant) {
+                    $tenant = $current;
+                }
+            }
+        }
+
+        if (! $tenant instanceof Tenant) {
+            $userTenant = auth()->user()?->tenant;
+            if ($userTenant instanceof Tenant) {
+                $tenant = $userTenant;
+            } else {
+                $tenant = Tenant::query()->orderBy('id')->first();
+            }
+        }
+
+        if ($tenant instanceof Tenant) {
+            return self::forModel($tenant);
         }
 
         return [];
@@ -110,18 +157,21 @@ class PdfSignatureResolver
 
     /**
      * @param  array<int, array<string, mixed>>  $signatures
-     * @return array{hr: ?array<string, mixed>, employer: ?array<string, mixed>, employee: ?array<string, mixed>, extra: array<int, array<string, mixed>>}
+     * @return array{hr: ?array<string, mixed>, manager: ?array<string, mixed>, employer: ?array<string, mixed>, employee: ?array<string, mixed>, extra: array<int, array<string, mixed>>}
      */
     public static function splitTwoSlots(array $signatures): array
     {
         if ($signatures === []) {
-            return ['hr' => null, 'employer' => null, 'employee' => null, 'extra' => []];
+            return ['hr' => null, 'manager' => null, 'employer' => null, 'employee' => null, 'extra' => []];
         }
 
         $isHrRole = static fn (?string $role): bool => $role !== null
             && preg_match('/\b(rh|hr|recursos\s+humanos|operador|processamento)\b/i', $role) === 1;
+        $isManagerRole = static fn (?string $role): bool => $role !== null
+            && preg_match('/\b(gerente|manager|gestor)\b/i', $role) === 1;
 
         $hr = null;
+        $manager = null;
         $employer = null;
         $employee = null;
         $extra = [];
@@ -133,6 +183,12 @@ class PdfSignatureResolver
             if ($slot === SignatureRequest::SLOT_HR) {
                 if ($hr === null) {
                     $hr = $sig;
+                } else {
+                    $extra[] = $sig;
+                }
+            } elseif ($slot === SignatureRequest::SLOT_MANAGER) {
+                if ($manager === null) {
+                    $manager = $sig;
                 } else {
                     $extra[] = $sig;
                 }
@@ -160,6 +216,16 @@ class PdfSignatureResolver
             if ($isHrRole($sig['signer_role'] ?? null)) {
                 if ($hr === null) {
                     $hr = $sig;
+                } elseif ($manager === null) {
+                    $manager = $sig;
+                } elseif ($employer === null) {
+                    $employer = $sig;
+                } else {
+                    $extra[] = $sig;
+                }
+            } elseif ($isManagerRole($sig['signer_role'] ?? null)) {
+                if ($manager === null) {
+                    $manager = $sig;
                 } elseif ($employer === null) {
                     $employer = $sig;
                 } else {
@@ -168,6 +234,8 @@ class PdfSignatureResolver
             } else {
                 if ($employer === null) {
                     $employer = $sig;
+                } elseif ($manager === null) {
+                    $manager = $sig;
                 } elseif ($hr === null) {
                     $hr = $sig;
                 } else {
@@ -176,6 +244,6 @@ class PdfSignatureResolver
             }
         }
 
-        return ['hr' => $hr, 'employer' => $employer, 'employee' => $employee, 'extra' => $extra];
+        return ['hr' => $hr, 'manager' => $manager, 'employer' => $employer, 'employee' => $employee, 'extra' => $extra];
     }
 }

@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { FileDown, Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 import { Button } from '@/components/ui/button'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 
 interface ReportExportBarProps {
   endpoint: string
@@ -19,7 +21,9 @@ export function ReportExportBar({
   onClearSelection,
   filters = {},
 }: ReportExportBarProps) {
+  const user = useAuthStore((s) => s.user)
   const [downloadingScope, setDownloadingScope] = useState<'selected' | 'general' | null>(null)
+  const activeTenantId = Number(localStorage.getItem('hrms_selected_tenant') || user?.tenant?.id || 0)
 
   const handleDownload = async (scope: 'selected' | 'general') => {
     setDownloadingScope(scope)
@@ -83,6 +87,13 @@ export function ReportExportBar({
         )}
         Relatório Geral
       </Button>
+      {activeTenantId > 0 && (
+        <DocumentSignaturesButton
+          signableType="tenant_report"
+          signableId={activeTenantId}
+          documentTitle={`Relatório (${filenamePrefix})`}
+        />
+      )}
     </div>
   )
 }

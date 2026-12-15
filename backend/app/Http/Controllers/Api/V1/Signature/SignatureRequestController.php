@@ -48,6 +48,7 @@ class SignatureRequestController extends BaseController
             'signer_role' => ['nullable', 'string', 'max:120'],
             'signature_slot' => ['nullable', 'string', Rule::in([
                 SignatureRequest::SLOT_HR,
+                SignatureRequest::SLOT_MANAGER,
                 SignatureRequest::SLOT_EMPLOYER,
                 SignatureRequest::SLOT_EMPLOYEE,
                 SignatureRequest::SLOT_OTHER,
@@ -129,6 +130,7 @@ class SignatureRequestController extends BaseController
             'signer_role' => ['nullable', 'string', 'max:120'],
             'signature_slot' => ['nullable', 'string', Rule::in([
                 SignatureRequest::SLOT_HR,
+                SignatureRequest::SLOT_MANAGER,
                 SignatureRequest::SLOT_EMPLOYER,
                 SignatureRequest::SLOT_EMPLOYEE,
                 SignatureRequest::SLOT_OTHER,
@@ -251,10 +253,11 @@ class SignatureRequestController extends BaseController
             'signer_role' => $signatureRequest->signer_role,
             'signature_slot' => $signatureRequest->signature_slot,
             'signature_slot_label' => match ($signatureRequest->signature_slot) {
-                SignatureRequest::SLOT_HR => 'Recursos Humanos (RH)',
-                SignatureRequest::SLOT_EMPLOYER => 'A Empresa / Direção',
-                SignatureRequest::SLOT_EMPLOYEE => 'O Trabalhador',
-                SignatureRequest::SLOT_OTHER => 'Outro Responsável',
+                SignatureRequest::SLOT_HR => 'RH / 人力资源部',
+                SignatureRequest::SLOT_MANAGER => 'Gerente / 经理',
+                SignatureRequest::SLOT_EMPLOYER => 'Responsável da empresa / 企业负责人',
+                SignatureRequest::SLOT_EMPLOYEE => 'O Trabalhador / 员工',
+                SignatureRequest::SLOT_OTHER => 'Outro Responsável / 其他负责人',
                 default => null,
             },
             'tenant_name' => $signatureRequest->tenant?->name,

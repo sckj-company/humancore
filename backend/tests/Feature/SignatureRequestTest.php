@@ -353,6 +353,12 @@ class SignatureRequestTest extends TestCase
                 'signature_slot' => 'hr',
             ]);
         $hrRes->assertStatus(201);
+        $this->getJson('/api/v1/public/sign/'.$hrRes->json('data.sign_token'))
+            ->assertStatus(200)
+            ->assertJsonPath('data.document_summary.0.value', '01/12/2026 – 31/12/2026')
+            ->assertJsonPath('data.document_summary.1.value', 'Aprovado / 已批准')
+            ->assertJsonPath('data.signature_slot_label', 'RH / 人力资源部');
+
         $this->postJson('/api/v1/public/sign/'.$hrRes->json('data.sign_token'), [
             'signature_data' => $this->samplePngDataUrl,
         ])->assertStatus(200);

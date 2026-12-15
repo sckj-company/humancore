@@ -293,20 +293,11 @@
         @endforeach
     </table>
 
-    <table class="signatures">
-        <tr>
-            <td>
-                <div class="sig-space"></div>
-                <div class="sig-role">{!! $bi('Recursos Humanos (RH)', '人力资源部') !!}</div>
-                <div class="sig-sub">{{ $period->approvedBy?->name ?? $operatorName }}</div>
-            </td>
-            <td>
-                <div class="sig-space"></div>
-                <div class="sig-role">{!! $bi('A Empresa / Direção', '公司 / 雇主签章') !!}</div>
-                <div class="sig-sub">{{ $tenant->name }}</div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.report-signatures', [
+        'signatureSlots' => $signatureSlots ?? [],
+        'hrFallback' => $period->approvedBy?->name ?? $operatorName ?? 'Recursos Humanos',
+        'tenantName' => $tenant->name ?? 'Entidade Empregadora',
+    ])
 
     <div class="footer">
         SCKJ - RH · {{ $tenant->name }} · {!! $bi('Dossiê gerado automaticamente', '系统自动生成') !!}

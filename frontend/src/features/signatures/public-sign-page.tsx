@@ -119,9 +119,9 @@ export function PublicSignPage() {
   if (isLoading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-4">
-        <div className="flex flex-col items-center gap-3 text-slate-600">
+        <div className="flex flex-col items-center gap-3 text-slate-600 text-center">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm font-medium">A carregar documento para assinatura...</p>
+          <p className="text-sm font-medium">A carregar documento para assinatura... / 正在加载待签署文件...</p>
         </div>
       </div>
     )
@@ -133,8 +133,8 @@ export function PublicSignPage() {
         <Card className="w-full max-w-md border-destructive/30">
           <CardHeader className="text-center">
             <XCircle className="mx-auto mb-2 h-10 w-10 text-destructive" />
-            <CardTitle>Link de assinatura inválido</CardTitle>
-            <CardDescription>{getApiErrorMessage(error, 'Este link não existe ou já não está disponível.')}</CardDescription>
+            <CardTitle>Link de assinatura inválido / 无效的签名链接</CardTitle>
+            <CardDescription>{getApiErrorMessage(error, 'Este link não existe ou já não está disponível. / 该链接不存在或已失效。')}</CardDescription>
           </CardHeader>
         </Card>
       </div>
@@ -147,14 +147,15 @@ export function PublicSignPage() {
         <Card className="w-full max-w-md border-emerald-200 bg-white shadow-sm">
           <CardHeader className="text-center">
             <CheckCircle2 className="mx-auto mb-2 h-12 w-12 text-emerald-600" />
-            <CardTitle className="text-emerald-900">Documento Assinado</CardTitle>
+            <CardTitle className="text-emerald-900">Documento Assinado / 文件已签署</CardTitle>
             <CardDescription>
               A assinatura de <strong>{data.signer_name}</strong> foi registada e enviada para o sistema com sucesso.
+              <span className="mt-1 block"><strong>{data.signer_name}</strong> 的签名已成功记录并发送至系统。</span>
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-center text-xs text-muted-foreground">
             <p>{data.document_title}</p>
-            <p>Pode fechar esta página no seu telemóvel.</p>
+            <p>Pode fechar esta página no seu telemóvel. / 您可以关闭手机上的此页面。</p>
           </CardContent>
         </Card>
       </div>
@@ -167,11 +168,15 @@ export function PublicSignPage() {
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
             <Clock className="mx-auto mb-2 h-10 w-10 text-amber-600" />
-            <CardTitle>{data.status === 'expired' ? 'Pedido Expirado' : 'Pedido Cancelado'}</CardTitle>
+            <CardTitle>
+              {data.status === 'expired'
+                ? 'Pedido Expirado / 请求已过期'
+                : 'Pedido Cancelado / 请求已取消'}
+            </CardTitle>
             <CardDescription>
               {data.status === 'expired'
-                ? 'Este QR Code expirou. Peça para gerar um novo QR Code no sistema.'
-                : 'Este pedido de assinatura foi cancelado pelo operador.'}
+                ? 'Este QR Code expirou. Peça para gerar um novo QR Code no sistema. / 此二维码已过期，请在系统中重新生成。'
+                : 'Este pedido de assinatura foi cancelado pelo operador. / 此签名请求已被操作员取消。'}
             </CardDescription>
           </CardHeader>
         </Card>
@@ -187,7 +192,7 @@ export function PublicSignPage() {
             <div className="flex items-center justify-between gap-2">
               <Badge variant="outline" className="gap-1 text-xs">
                 <FileSignature className="h-3.5 w-3.5" />
-                Assinatura Digital
+                Assinatura Digital / 电子签名
               </Badge>
               {data.tenant_name && (
                 <span className="text-xs font-medium text-muted-foreground">{data.tenant_name}</span>
@@ -195,11 +200,11 @@ export function PublicSignPage() {
             </div>
             <CardTitle className="pt-2 text-lg leading-snug">{data.document_title}</CardTitle>
             <CardDescription>
-              Responsável: <strong className="text-foreground">{data.signer_name}</strong>
+              Responsável / 负责人: <strong className="text-foreground">{data.signer_name}</strong>
               {data.signer_role ? ` (${data.signer_role})` : ''}
               {data.signature_slot_label ? (
                 <span className="mt-1 block text-xs text-primary font-medium">
-                  Posição: {data.signature_slot_label}
+                  Posição / 职位: {data.signature_slot_label}
                 </span>
               ) : null}
             </CardDescription>
@@ -215,7 +220,7 @@ export function PublicSignPage() {
               ))}
               <div className="flex items-center gap-1.5 pt-2 text-[11px] text-muted-foreground">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                <span className="truncate">Integridade SHA-256: {data.document_hash.slice(0, 18)}...</span>
+                <span className="truncate">Integridade SHA-256 / 完整性校验: {data.document_hash.slice(0, 18)}...</span>
               </div>
             </CardContent>
           )}
@@ -224,13 +229,13 @@ export function PublicSignPage() {
         <Card className="shadow-sm">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base">Desenhe a sua assinatura</CardTitle>
+              <CardTitle className="text-base">Desenhe a sua assinatura / 请手写签名</CardTitle>
               <Button type="button" variant="ghost" size="sm" onClick={clearCanvas} disabled={!hasStroke || submitMutation.isPending}>
                 <Eraser className="mr-1.5 h-4 w-4" />
-                Limpar
+                Limpar / 清除
               </Button>
             </div>
-            <CardDescription>Use o dedo ou caneta na área branca abaixo.</CardDescription>
+            <CardDescription>Use o dedo ou caneta na área branca abaixo. / 请在下方白色区域用手指或触控笔签名。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="overflow-hidden rounded-lg border-2 border-dashed border-slate-300 bg-white">
@@ -246,7 +251,7 @@ export function PublicSignPage() {
 
             {submitMutation.isError && (
               <p className="text-sm text-destructive">
-                {getApiErrorMessage(submitMutation.error, 'Não foi possível enviar a assinatura.')}
+                {getApiErrorMessage(submitMutation.error, 'Não foi possível enviar a assinatura. / 无法提交签名。')}
               </p>
             )}
 
@@ -259,12 +264,12 @@ export function PublicSignPage() {
               {submitMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                  A enviar assinatura...
+                  A enviar assinatura... / 正在提交签名...
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="mr-2 h-5 w-5" />
-                  Confirmar Assinatura
+                  Confirmar Assinatura / 确认签名
                 </>
               )}
             </Button>

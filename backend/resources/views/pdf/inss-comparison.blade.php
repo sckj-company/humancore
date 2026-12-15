@@ -189,5 +189,11 @@
             @endforelse
         </tbody>
     </table>
+
+    @include('pdf.partials.report-signatures', [
+        'signatureSlots' => $signatureSlots ?? [],
+        'hrFallback' => $operatorName ?? 'Recursos Humanos',
+        'tenantName' => $tenant?->name ?? 'Entidade Empregadora',
+    ])
 </body>
 </html>

@@ -259,7 +259,36 @@
                 {!! $bi('Indique nome completo, função, assinatura e data.', '请工整填写姓名、职务、签名及日期。') !!}
             </div>
         </div>
-        <div class="free-signature-area"></div>
+        <div class="free-signature-area">
+            @if(!empty($digitalSignatures))
+                <table style="width: 100%; border-collapse: collapse; margin-top: 6px;">
+                    @foreach(array_chunk($digitalSignatures, 4) as $sigRow)
+                        <tr>
+                            @foreach($sigRow as $sig)
+                                <td style="width: 25%; padding: 6px 8px; text-align: center; vertical-align: bottom;">
+                                    <div style="height: 36px; border-bottom: 1px solid #475569; text-align: center; margin-bottom: 3px;">
+                                        <img src="{{ $sig['signature_data_url'] }}" alt="Assinatura" style="max-height: 32px; max-width: 115px; display: inline-block;" />
+                                    </div>
+                                    <div style="font-size: 7.5px; font-weight: bold; color: #0f172a;">{{ $sig['signer_name'] }}</div>
+                                    <div style="font-size: 6.5px; color: #64748b;">
+                                        {{ match($sig['signature_slot'] ?? null) {
+                                            'employee' => 'O Trabalhador',
+                                            'hr' => 'RH',
+                                            'manager' => 'Gerente',
+                                            'employer' => 'Responsável da empresa',
+                                            default => ($sig['signer_role'] ?: 'Interveniente'),
+                                        } }} · {{ $sig['signed_date'] }}
+                                    </div>
+                                </td>
+                            @endforeach
+                            @for($pad = count($sigRow); $pad < 4; $pad++)
+                                <td></td>
+                            @endfor
+                        </tr>
+                    @endforeach
+                </table>
+            @endif
+        </div>
     </div>
 
     <div class="footer-note">

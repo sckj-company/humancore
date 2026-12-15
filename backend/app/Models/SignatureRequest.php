@@ -27,6 +27,8 @@ class SignatureRequest extends Model
 
     public const SLOT_HR = 'hr';
 
+    public const SLOT_MANAGER = 'manager';
+
     public const SLOT_EMPLOYER = 'employer';
 
     public const SLOT_EMPLOYEE = 'employee';

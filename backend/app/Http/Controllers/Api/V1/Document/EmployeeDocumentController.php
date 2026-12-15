@@ -122,15 +122,17 @@ class EmployeeDocumentController extends BaseController
         );
     }
 
-    public function download(EmployeeDocument $document): StreamedResponse|JsonResponse|Response|RedirectResponse
+    public function download(Request $request, EmployeeDocument $document): StreamedResponse|JsonResponse|Response|RedirectResponse
     {
         $this->authorize('view', $document);
 
         $fileName = $document->original_name ?? $document->name;
+        $inline = $request->boolean('inline');
+        $disposition = $inline ? 'inline' : 'attachment';
 
         if (str_starts_with($document->file_path ?? '', 'http://') || str_starts_with($document->file_path ?? '', 'https://')) {
-            // Use Cloudinary fl_attachment flag so Cloudinary sends Content-Disposition: attachment
-            if (str_contains($document->file_path, 'cloudinary.com') && str_contains($document->file_path, '/upload/')) {
+            // Use Cloudinary fl_attachment flag only for forced downloads
+            if (! $inline && str_contains($document->file_path, 'cloudinary.com') && str_contains($document->file_path, '/upload/')) {
                 $cleanName = pathinfo($fileName, PATHINFO_FILENAME);
                 $cleanName = preg_replace('/[^A-Za-z0-9_-]/', '_', $cleanName) ?: 'download';
                 $attachmentUrl = preg_replace('#/upload/(v\d+/)?#', '/upload/fl_attachment:'.$cleanName.'/$1', $document->file_path, 1);
@@ -144,7 +146,7 @@ class EmployeeDocumentController extends BaseController
                 if ($contents !== false) {
                     return response($contents, 200, [
                         'Content-Type' => $document->mime_type ?: 'application/octet-stream',
-                        'Content-Disposition' => 'attachment; filename="'.addslashes($fileName).'"',
+                        'Content-Disposition' => $disposition.'; filename="'.addslashes($fileName).'"',
                     ]);
                 }
             } catch (\Throwable) {
@@ -156,10 +158,27 @@ class EmployeeDocumentController extends BaseController
 
         $publicFile = public_path(ltrim($document->file_path, '/'));
         if (file_exists($publicFile)) {
+            if ($inline) {
+                return response()->file($publicFile, [
+                    'Content-Type' => $document->mime_type ?: 'application/octet-stream',
+                    'Content-Disposition' => 'inline; filename="'.addslashes($fileName).'"',
+                ]);
+            }
+
             return response()->download($publicFile, $fileName);
         }
 
         if (Storage::disk('local')->exists($document->file_path)) {
+            if ($inline) {
+                $bytes = Storage::disk('local')->get($document->file_path);
+                if ($bytes !== null) {
+                    return response($bytes, 200, [
+                        'Content-Type' => $document->mime_type ?: 'application/octet-stream',
+                        'Content-Disposition' => 'inline; filename="'.addslashes($fileName).'"',
+                    ]);
+                }
+            }
+
             return Storage::disk('local')->download(
                 $document->file_path,
                 $fileName

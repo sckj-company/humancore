@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { PageHeader, LoadingState, ErrorState } from '@/components/shared/page-header'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { Chart } from '@/components/charts/chart'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type {
   ReportType,
   HeadcountReport,
@@ -43,6 +44,7 @@ function monthsAgoIso(months: number): string {
 export function ReportsPage({ section = 'headcount' }: { section?: TabValue } = {}) {
   const { t, i18n } = useTranslation()
   const user = useAuthStore((s) => s.user)
+  const activeTenantId = Number(localStorage.getItem('hrms_selected_tenant') || user?.tenant?.id || 0)
   const canExport = hasPermission(user, 'export_report')
   const [searchParams] = useSearchParams()
   const urlTab = searchParams.get('tab')
@@ -107,10 +109,19 @@ export function ReportsPage({ section = 'headcount' }: { section?: TabValue } = 
         description={t('reports.description')}
         actions={
           canExport ? (
-            <Button onClick={() => handleExport(tab)} disabled={activeQuery.isFetching}>
-              <Download className="mr-2 h-4 w-4" />
-              {t('reports.export')}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {activeTenantId > 0 && (
+                <DocumentSignaturesButton
+                  signableType="tenant_report"
+                  signableId={activeTenantId}
+                  documentTitle={t('reports.title')}
+                />
+              )}
+              <Button onClick={() => handleExport(tab)} disabled={activeQuery.isFetching}>
+                <Download className="mr-2 h-4 w-4" />
+                {t('reports.export')}
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -649,7 +660,14 @@ function TenantPeriodicitySummaryCard({ locale }: { locale: string }) {
                 {companyRow.compliance.inss_paid ? 'INSS Pago' : 'INSS Pendente'}
               </Badge>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              {companyRow?.tenant_id ? (
+                <DocumentSignaturesButton
+                  signableType="tenant_report"
+                  signableId={companyRow.tenant_id}
+                  documentTitle={`Resumo Salarial (${summaryQuery.data?.range.label ?? year})`}
+                />
+              ) : null}
               <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void exportPdf('inline')}>
                 <Printer className="mr-1.5 h-3.5 w-3.5" />
                 {t('common.print', { defaultValue: 'Imprimir' })}

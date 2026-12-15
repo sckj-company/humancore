@@ -118,17 +118,49 @@
         @endif
     </div>
 
+    @php
+        $workerSig = $signatureSlots['employee'] ?? null;
+        $hrSig = $signatureSlots['hr'] ?? null;
+        $managerSig = $signatureSlots['manager'] ?? null;
+        $employerSig = $signatureSlots['employer'] ?? null;
+    @endphp
     <table class="signatures">
         <tr>
-            <td>
-                <div class="sig-line"></div>
-                <div class="sig-name">{{ $employee?->full_name ?? 'Funcionário' }}</div>
-                <div class="sig-sub">Assinatura do Funcionário · Data: ____/____/______</div>
+            <td style="width: 25%; padding: 0 8px;">
+                <div class="sig-line" style="height: 36px; text-align: center;">
+                    @if($workerSig)
+                        <img src="{{ $workerSig['signature_data_url'] }}" alt="Assinatura Trabalhador" style="max-height: 32px; max-width: 115px; display: inline-block;" />
+                    @endif
+                </div>
+                <div class="sig-name">{{ $workerSig ? $workerSig['signer_name'] : ($employee?->full_name ?? 'Funcionário') }}</div>
+                <div class="sig-sub">O Trabalhador · {{ $workerSig ? $workerSig['signed_date'] : '____/____/______' }}</div>
             </td>
-            <td>
-                <div class="sig-line"></div>
-                <div class="sig-name">Recursos Humanos / Chefia</div>
-                <div class="sig-sub">Assinatura e Carimbo · Data: ____/____/______</div>
+            <td style="width: 25%; padding: 0 8px;">
+                <div class="sig-line" style="height: 36px; text-align: center;">
+                    @if($hrSig)
+                        <img src="{{ $hrSig['signature_data_url'] }}" alt="Assinatura RH" style="max-height: 32px; max-width: 115px; display: inline-block;" />
+                    @endif
+                </div>
+                <div class="sig-name">{{ $hrSig ? $hrSig['signer_name'] : 'RH' }}</div>
+                <div class="sig-sub">RH · {{ $hrSig ? $hrSig['signed_date'] : '____/____/______' }}</div>
+            </td>
+            <td style="width: 25%; padding: 0 8px;">
+                <div class="sig-line" style="height: 36px; text-align: center;">
+                    @if($managerSig)
+                        <img src="{{ $managerSig['signature_data_url'] }}" alt="Assinatura Gerente" style="max-height: 32px; max-width: 115px; display: inline-block;" />
+                    @endif
+                </div>
+                <div class="sig-name">{{ $managerSig ? $managerSig['signer_name'] : 'Gerente' }}</div>
+                <div class="sig-sub">Gerente · {{ $managerSig ? $managerSig['signed_date'] : '____/____/______' }}</div>
+            </td>
+            <td style="width: 25%; padding: 0 8px;">
+                <div class="sig-line" style="height: 36px; text-align: center;">
+                    @if($employerSig)
+                        <img src="{{ $employerSig['signature_data_url'] }}" alt="Assinatura Responsável" style="max-height: 32px; max-width: 115px; display: inline-block;" />
+                    @endif
+                </div>
+                <div class="sig-name">{{ $employerSig ? $employerSig['signer_name'] : 'Responsável da empresa' }}</div>
+                <div class="sig-sub">Responsável da empresa · {{ $employerSig ? $employerSig['signed_date'] : '____/____/______' }}</div>
             </td>
         </tr>
     </table>

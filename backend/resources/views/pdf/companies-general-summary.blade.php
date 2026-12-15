@@ -330,19 +330,10 @@
         </table>
     @endif
 
-    <table class="signatures">
-        <tr>
-            <td>
-                <div class="sig-space"></div>
-                <div class="sig-role">{!! $bi('Recursos Humanos (RH)', '人力资源部') !!}</div>
-                <div class="sig-sub">{{ $operatorName }}</div>
-            </td>
-            <td>
-                <div class="sig-space"></div>
-                <div class="sig-role">{!! $bi('Administração / Entidade Empregadora', '管理层 / 雇主') !!}</div>
-                <div class="sig-sub">{{ $scopeLabel }}</div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.report-signatures', [
+        'signatureSlots' => $signatureSlots ?? [],
+        'hrFallback' => $operatorName ?? 'Recursos Humanos',
+        'employerFallback' => $scopeLabel ?? 'Entidade Empregadora',
+    ])
 </body>
 </html>

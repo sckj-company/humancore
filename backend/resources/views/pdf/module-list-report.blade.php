@@ -163,6 +163,12 @@
         </div>
     @endif
 
+    @include('pdf.partials.report-signatures', [
+        'signatureSlots' => $signatureSlots ?? [],
+        'hrFallback' => $operatorName ?? 'Recursos Humanos',
+        'tenantName' => $tenant?->name ?? 'Entidade Empregadora',
+    ])
+
     <div class="footer">
         {{ config('app.name', 'HumanCore') }} · Gerado em {{ now()->format('d/m/Y H:i') }}
     </div>

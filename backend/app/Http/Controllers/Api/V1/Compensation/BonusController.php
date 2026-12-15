@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\Employee;
 use App\Models\EmployeeBonus;
 use App\Services\Report\ModuleReportPdfService;
+use App\Support\PdfDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -223,6 +224,29 @@ class BonusController extends BaseController
             ] : null,
             'created_at' => $bonus->created_at?->toIso8601String(),
         ];
+    }
+
+    public function receiptPdf(Request $request, EmployeeBonus $bonus): SymfonyResponse
+    {
+        $this->authorizeAccess($request, 'view');
+
+        $bonus->load(['employee.department', 'employee.position', 'tenant', 'approver']);
+        $tenant = $bonus->tenant ?? (function_exists('current_tenant') ? current_tenant() : null);
+
+        $pdf = PdfDocument::make(
+            view: 'pdf.bonus-receipt',
+            data: [
+                'bonus' => $bonus,
+                'employee' => $bonus->employee,
+                'tenant' => $tenant,
+                'operatorName' => $request->user()?->name ?? 'Sistema',
+            ],
+            paper: 'a4',
+            orientation: 'portrait',
+            lang: $request->input('lang') ?? $request->query('lang'),
+        );
+
+        return $pdf->download("comprovativo-bonus-{$bonus->id}.pdf");
     }
 
     private function authorizeAccess(Request $request, string $mode): void

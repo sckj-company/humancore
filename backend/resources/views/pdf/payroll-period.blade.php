@@ -268,63 +268,12 @@
         </tr>
     </table>
 
-    @php
-        $hrSig = $signatureSlots['hr'] ?? null;
-        $empSig = $signatureSlots['employer'] ?? null;
-        $extraSigs = $signatureSlots['extra'] ?? [];
-    @endphp
-    <table class="signatures">
-        <tr>
-            <td>
-                <div class="sig-space">
-                    @if($hrSig)
-                        <img class="sig-img" src="{{ $hrSig['signature_data_url'] }}" alt="Assinatura RH" />
-                    @endif
-                </div>
-                <div class="sig-role">{!! $bilingualLabel('Recursos Humanos (RH)', '人力资源部') !!}</div>
-                <div class="sig-sub">
-                    @if($hrSig)
-                        {{ $hrSig['signer_name'] }}@if($hrSig['signer_role']) ({{ $hrSig['signer_role'] }})@endif · {!! $bilingualInline('Data', '日期') !!}: {{ $hrSig['signed_date'] }}
-                    @else
-                        {{ $processedByName ?? $resolvedOperator }} · {!! $bilingualInline('Data', '日期') !!}: ___/___/_____
-                    @endif
-                </div>
-            </td>
-            <td>
-                <div class="sig-space">
-                    @if($empSig)
-                        <img class="sig-img" src="{{ $empSig['signature_data_url'] }}" alt="Assinatura Empresa" />
-                    @endif
-                </div>
-                <div class="sig-role">{!! $bilingualLabel('A Empresa / Entidade Empregadora', '公司 / 雇主签章') !!}</div>
-                <div class="sig-sub">
-                    @if($empSig)
-                        {{ $empSig['signer_name'] }}@if($empSig['signer_role']) ({{ $empSig['signer_role'] }})@endif · {{ $period->tenant->name }} · {!! $bilingualInline('Data', '日期') !!}: {{ $empSig['signed_date'] }}
-                    @else
-                        @if($approvedByName){{ $approvedByName }} · @endif{{ $period->tenant->name }} · {!! $bilingualInline('Data', '日期') !!}: ___/___/_____
-                    @endif
-                </div>
-            </td>
-        </tr>
-        @if(!empty($extraSigs))
-            @foreach(array_chunk($extraSigs, 2) as $sigPair)
-                <tr>
-                    @foreach($sigPair as $extraSig)
-                        <td style="padding-top: 8px;">
-                            <div class="sig-space">
-                                <img class="sig-img" src="{{ $extraSig['signature_data_url'] }}" alt="Assinatura" />
-                            </div>
-                            <div class="sig-role">{{ $extraSig['signer_role'] ?: 'Responsável' }}</div>
-                            <div class="sig-sub">{{ $extraSig['signer_name'] }} · {!! $bilingualInline('Data', '日期') !!}: {{ $extraSig['signed_date'] }}</div>
-                        </td>
-                    @endforeach
-                    @if(count($sigPair) === 1)
-                        <td></td>
-                    @endif
-                </tr>
-            @endforeach
-        @endif
-    </table>
+    @include('pdf.partials.report-signatures', [
+        'signatureSlots' => $signatureSlots ?? [],
+        'hrFallback' => $processedByName ?? $resolvedOperator,
+        'employerFallback' => ($approvedByName ? $approvedByName.' · ' : '').$period->tenant->name,
+        'tenantName' => $period->tenant->name,
+    ])
 
     <div class="footer">
         {!! $bilingualLabel('Documento gerado eletronicamente pelo SCKJ - RH', '本工资表由 SCKJ - RH 系统生成') !!}
