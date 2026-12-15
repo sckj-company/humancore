@@ -24,6 +24,7 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { Paginated } from '@/types'
 
 interface ContractRow {
@@ -307,6 +308,12 @@ export function ContractsPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end gap-1">
+                          <DocumentSignaturesButton
+                            signableType="contract"
+                            signableId={r.id}
+                            documentTitle={`Contrato #${r.id}`}
+                            compact
+                          />
                           {canManage && (
                             <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>
                               <Pencil className="h-3.5 w-3.5 mr-1" />

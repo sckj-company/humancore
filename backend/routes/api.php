@@ -57,6 +57,7 @@ use App\Http\Controllers\Api\V1\Schedule\ShiftController;
 use App\Http\Controllers\Api\V1\Search\GlobalSearchController;
 use App\Http\Controllers\Api\V1\Setting\EmailTemplateController;
 use App\Http\Controllers\Api\V1\Setting\SettingController;
+use App\Http\Controllers\Api\V1\Signature\SignatureRequestController;
 use App\Http\Controllers\Api\V1\Tenant\TenantController;
 use App\Http\Controllers\Api\V1\Training\TrainingController;
 use Illuminate\Support\Facades\Route;
@@ -70,6 +71,8 @@ Route::prefix('v1')->group(function () {
     Route::get('invitations/{token}', [TeamController::class, 'showPublicInvitation']);
     Route::post('invitations/{token}/accept', [TeamController::class, 'acceptPublicInvitation']);
     Route::post('integrations/deli/upload/{token}', [DeliUploadController::class, 'upload']);
+    Route::get('public/sign/{token}', [SignatureRequestController::class, 'showPublic'])->middleware('throttle:60,1');
+    Route::post('public/sign/{token}', [SignatureRequestController::class, 'submitPublic'])->middleware('throttle:30,1');
 
     // Rotas autenticadas (acessíveis mesmo se subscrição estiver suspensa para permitir pagamento/consulta)
     Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
@@ -94,6 +97,12 @@ Route::prefix('v1')->group(function () {
         Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
         Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
         Route::post('notifications/{notification}/read', [NotificationController::class, 'markRead']);
+
+        // Assinatura digital via QR Code / Telemóvel
+        Route::get('signatures', [SignatureRequestController::class, 'index']);
+        Route::post('signatures', [SignatureRequestController::class, 'store']);
+        Route::get('signatures/{uuid}', [SignatureRequestController::class, 'show']);
+        Route::delete('signatures/{uuid}', [SignatureRequestController::class, 'destroy']);
 
         // Chat em tempo real
         Route::prefix('chat')->group(function () {

@@ -57,6 +57,7 @@ const PortfolioPage = lazy(() => import('@/features/saas/portfolio-page').then((
 const BillingPage = lazy(() => import('@/features/saas/billing-page').then((m) => ({ default: m.BillingPage })))
 const TeamPage = lazy(() => import('@/features/saas/team-page').then((m) => ({ default: m.TeamPage })))
 const AcceptInvitationPage = lazy(() => import('@/features/saas/accept-invitation-page').then((m) => ({ default: m.AcceptInvitationPage })))
+const PublicSignPage = lazy(() => import('@/features/signatures/public-sign-page').then((m) => ({ default: m.PublicSignPage })))
 const ChatPage = lazy(() => import('@/features/chat/chat-page').then((m) => ({ default: m.ChatPage })))
 
 function PageLoader() {
@@ -109,6 +110,7 @@ export function AppRouter() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<PasswordResetPage />} />
         <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
+        <Route path="/sign/:token" element={<PublicSignPage />} />
         <Route
           element={
             <ProtectedRoute>

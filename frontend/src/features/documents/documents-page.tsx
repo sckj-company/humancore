@@ -29,6 +29,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { EmployeeDocument, Paginated } from '@/types'
 
 const DOC_TYPES = ['id_card_front', 'id_card_back', 'id', 'contract', 'certification', 'medical', 'tax', 'bank', 'education', 'other']
@@ -199,6 +200,12 @@ export function DocumentsPage() {
                       </td>
                       <td className="px-6 py-3">
                         <div className="flex items-center justify-end gap-1">
+                          <DocumentSignaturesButton
+                            signableType="employee_document"
+                            signableId={d.id}
+                            documentTitle={d.name}
+                            compact
+                          />
                           <DownloadButton doc={d} />
                           {isHr && <DeleteButton doc={d} />}
                         </div>

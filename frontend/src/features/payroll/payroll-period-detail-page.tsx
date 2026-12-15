@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dialog'
 import { LoadingState, ErrorState } from '@/components/shared/page-header'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
+import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import { ProcessPeriodDialog } from '@/features/payroll/process-period-dialog'
 import { PayrollPeriodReportDialog } from '@/features/payroll/payroll-period-report-dialog'
 import { DuplicatePeriodDialog } from '@/features/payroll/duplicate-period-dialog'
@@ -683,6 +684,11 @@ export function PayrollPeriodDetailPage({ section = 'summary' }: { section?: 'su
               )}
               {(data.status === 'completed' || data.status === 'pending_approval') && hasPermission(user, 'approve_payroll') && (
                 <>
+                  <DocumentSignaturesButton
+                    signableType="payroll_period"
+                    signableId={Number(id)}
+                    documentTitle={data.name ?? `Folha #${id}`}
+                  />
                   <Button
                     size="sm"
                     onClick={() => setApproveOpen(true)}
