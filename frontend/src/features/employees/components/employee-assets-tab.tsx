@@ -18,6 +18,7 @@ import {
   Loader2,
   Search,
   DollarSign,
+  FileText,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -42,6 +43,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
+import { AssetDocumentActions } from '@/features/assets/asset-document-actions'
 import type {
   EmployeeAsset,
   EmployeeAssetCategory,
@@ -104,6 +107,28 @@ function CategoryIcon({ category }: { category: EmployeeAssetCategory }) {
   }
 }
 
+interface DraftAssetItem {
+  name: string
+  category: EmployeeAssetCategory
+  asset_code: string
+  serial_number: string
+  brand_model: string
+  condition: EmployeeAssetCondition
+  estimated_value: string
+  notes: string
+}
+
+const createEmptyDraftItem = (): DraftAssetItem => ({
+  name: '',
+  category: 'computer',
+  asset_code: '',
+  serial_number: '',
+  brand_model: '',
+  condition: 'good',
+  estimated_value: '',
+  notes: '',
+})
+
 export function EmployeeAssetsTab({
   employeeId,
   employeeName,
@@ -119,6 +144,9 @@ export function EmployeeAssetsTab({
   const [statusFilter, setStatusFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingAsset, setEditingAsset] = useState<EmployeeAsset | null>(null)
+  const [downloadingReceipt, setDownloadingReceipt] = useState(false)
+  const [items, setItems] = useState<DraftAssetItem[]>([createEmptyDraftItem()])
+  const pdfPrompt = usePdfLanguagePrompt()
   const [form, setForm] = useState({
     name: '',
     category: 'computer' as EmployeeAssetCategory,
@@ -170,6 +198,7 @@ export function EmployeeAssetsTab({
 
   const openCreateDialog = () => {
     setEditingAsset(null)
+    setItems([createEmptyDraftItem()])
     setForm({
       name: '',
       category: 'computer',
@@ -188,6 +217,35 @@ export function EmployeeAssetsTab({
       notes: '',
     })
     setDialogOpen(true)
+  }
+
+  const updateDraftItem = (index: number, patch: Partial<DraftAssetItem>) => {
+    setItems((prev) => prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item)))
+  }
+
+  const addDraftItem = () => {
+    setItems((prev) => [...prev, createEmptyDraftItem()])
+  }
+
+  const removeDraftItem = (index: number) => {
+    setItems((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev))
+  }
+
+  const handleDownloadEmployeeReceipt = () => {
+    pdfPrompt.requestPdf(async (lang: PdfLanguage) => {
+      setDownloadingReceipt(true)
+      try {
+        await api.downloadFilePost(
+          `employees/${employeeId}/assets/receipt.pdf`,
+          { lang },
+          `termo-recebimento-${employeeId}.pdf`,
+        )
+      } catch (e) {
+        toast.error(getApiErrorMessage(e, 'Erro ao gerar Termo de Recebimento PDF.'))
+      } finally {
+        setDownloadingReceipt(false)
+      }
+    })
   }
 
   const openEditDialog = (asset: EmployeeAsset, markAsReturned = false) => {
@@ -214,36 +272,56 @@ export function EmployeeAssetsTab({
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload = {
-        name: form.name.trim(),
-        category: form.category,
-        asset_code: form.asset_code.trim() || null,
-        serial_number: form.serial_number.trim() || null,
-        brand_model: form.brand_model.trim() || null,
-        condition: form.condition,
-        status: form.status,
-        estimated_value: Number(form.estimated_value) || 0,
-        chargeable_amount: Number(form.chargeable_amount) || 0,
-        deduct_on_termination: form.deduct_on_termination,
-        assigned_at: form.assigned_at || null,
-        expected_return_at: form.expected_return_at || null,
-        returned_at: form.returned_at || null,
-        return_notes: form.return_notes.trim() || null,
-        notes: form.notes.trim() || null,
-      }
       if (editingAsset) {
+        const payload = {
+          name: form.name.trim(),
+          category: form.category,
+          asset_code: form.asset_code.trim() || null,
+          serial_number: form.serial_number.trim() || null,
+          brand_model: form.brand_model.trim() || null,
+          condition: form.condition,
+          status: form.status,
+          estimated_value: Number(form.estimated_value) || 0,
+          chargeable_amount: Number(form.chargeable_amount) || 0,
+          deduct_on_termination: form.deduct_on_termination,
+          assigned_at: form.assigned_at || null,
+          expected_return_at: form.expected_return_at || null,
+          returned_at: form.returned_at || null,
+          return_notes: form.return_notes.trim() || null,
+          notes: form.notes.trim() || null,
+        }
         return api.put(`employees/${employeeId}/assets/${editingAsset.id}`, payload)
       }
-      return api.post(`employees/${employeeId}/assets`, payload)
+
+      const payload = {
+        assigned_at: form.assigned_at || null,
+        deduct_on_termination: form.deduct_on_termination,
+        notes: form.notes.trim() || null,
+        items: items.map((item) => ({
+          name: item.name.trim(),
+          category: item.category,
+          asset_code: item.asset_code.trim() || null,
+          serial_number: item.serial_number.trim() || null,
+          brand_model: item.brand_model.trim() || null,
+          condition: item.condition,
+          status: 'assigned',
+          estimated_value: Number(item.estimated_value) || 0,
+          notes: item.notes.trim() || null,
+        })),
+      }
+      return api.post<{ ids?: number[]; receipt_batch_code?: string }>(`employees/${employeeId}/assets`, payload)
     },
     onSuccess: () => {
       toast.success(
         editingAsset
           ? t('employeeDetail.assets.updated', { defaultValue: 'Activo atualizado com sucesso.' })
-          : t('employeeDetail.assets.created', { defaultValue: 'Activo atribuído ao funcionário.' }),
+          : items.length > 1
+            ? `${items.length} activos atribuídos ao funcionário.`
+            : t('employeeDetail.assets.created', { defaultValue: 'Activo atribuído ao funcionário.' }),
       )
       setDialogOpen(false)
       qc.invalidateQueries({ queryKey: ['employee-assets', employeeId] })
+      qc.invalidateQueries({ queryKey: ['assets-global'] })
     },
     onError: (e) =>
       toast.error(getApiErrorMessage(e, t('employeeDetail.assets.saveError', { defaultValue: 'Não foi possível guardar o activo.' }))),
@@ -335,12 +413,30 @@ export function EmployeeAssetsTab({
                 })}
               </CardDescription>
             </div>
-            {canManage && (
-              <Button size="sm" className="gap-1.5" onClick={openCreateDialog}>
-                <Plus className="h-4 w-4" />
-                {t('employeeDetail.assets.assignButton', { defaultValue: 'Atribuir Activo' })}
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {assets.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  disabled={downloadingReceipt}
+                  onClick={handleDownloadEmployeeReceipt}
+                >
+                  {downloadingReceipt ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileText className="h-4 w-4" />
+                  )}
+                  Termo de Recebimento (PDF)
+                </Button>
+              )}
+              {canManage && (
+                <Button size="sm" className="gap-1.5" onClick={openCreateDialog}>
+                  <Plus className="h-4 w-4" />
+                  {t('employeeDetail.assets.assignButton', { defaultValue: 'Atribuir Activo' })}
+                </Button>
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -408,6 +504,7 @@ export function EmployeeAssetsTab({
                     <th className="px-4 py-3 font-semibold text-right">Valor Estimado</th>
                     <th className="px-4 py-3 font-semibold text-right">Imputável / Pendente</th>
                     <th className="px-4 py-3 font-semibold">Datas</th>
+                    <th className="px-4 py-3 font-semibold">Termo / Assinatura</th>
                     {canManage && <th className="px-4 py-3 font-semibold text-right">Ações</th>}
                   </tr>
                 </thead>
@@ -480,6 +577,15 @@ export function EmployeeAssetsTab({
                             </div>
                           )}
                         </td>
+                        <td className="px-4 py-3">
+                          <AssetDocumentActions
+                            asset={asset}
+                            employeeName={employeeName}
+                            canUpload={canManage}
+                            basePath={`employees/${employeeId}/assets`}
+                            compact
+                          />
+                        </td>
                         {canManage && (
                           <td className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1">
@@ -542,7 +648,9 @@ export function EmployeeAssetsTab({
           </DialogHeader>
 
           <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5">
-            {/* Bloco 1: Identificação do Activo */}
+            {editingAsset ? (
+              <>
+                {/* Bloco 1: Identificação do Activo */}
             <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-4">
               <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
                 1. Identificação do Activo e Património
@@ -742,6 +850,186 @@ export function EmployeeAssetsTab({
                 </div>
               </div>
             </div>
+              </>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                    1. Artigos a Atribuir ({items.length})
+                  </p>
+                  <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={addDraftItem}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Adicionar outro artigo
+                  </Button>
+                </div>
+
+                <div className="space-y-3">
+                  {items.map((item, idx) => (
+                    <div key={idx} className="rounded-xl border border-border bg-muted/15 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-muted-foreground">Artigo #{idx + 1}</span>
+                        {items.length > 1 && (
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => removeDraftItem(idx)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div className="sm:col-span-2">
+                          <Label className="text-xs font-semibold">
+                            Nome / Descrição do Activo <span className="text-destructive">*</span>
+                          </Label>
+                          <Input
+                            value={item.name}
+                            onChange={(e) => updateDraftItem(idx, { name: e.target.value })}
+                            placeholder="Ex: Portátil MacBook Pro 14 M3 / Farda"
+                            className="mt-1.5 bg-background"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-semibold">Categoria</Label>
+                          <Select
+                            value={item.category}
+                            onValueChange={(v) => updateDraftItem(idx, { category: v as EmployeeAssetCategory })}
+                          >
+                            <SelectTrigger className="mt-1.5 bg-background">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {CATEGORY_OPTIONS.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <Label className="text-xs font-semibold">Marca / Modelo</Label>
+                          <Input
+                            value={item.brand_model}
+                            onChange={(e) => updateDraftItem(idx, { brand_model: e.target.value })}
+                            placeholder="Ex: Dell Latitude 5540"
+                            className="mt-1.5 bg-background"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-semibold">Código de Património</Label>
+                          <Input
+                            value={item.asset_code}
+                            onChange={(e) => updateDraftItem(idx, { asset_code: e.target.value })}
+                            placeholder="Ex: PAT-2026-041"
+                            className="mt-1.5 bg-background font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-semibold">Número de Série (S/N)</Label>
+                          <Input
+                            value={item.serial_number}
+                            onChange={(e) => updateDraftItem(idx, { serial_number: e.target.value })}
+                            placeholder="Ex: SN-9843120B"
+                            className="mt-1.5 bg-background font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <Label className="text-xs font-semibold">Condição Física</Label>
+                          <Select
+                            value={item.condition}
+                            onValueChange={(v) => updateDraftItem(idx, { condition: v as EmployeeAssetCondition })}
+                          >
+                            <SelectTrigger className="mt-1.5 bg-background">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {CONDITION_OPTIONS.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label className="text-xs font-semibold">Valor Estimado ({currency})</Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.estimated_value}
+                            onChange={(e) => updateDraftItem(idx, { estimated_value: e.target.value })}
+                            placeholder="0.00"
+                            className="mt-1.5 bg-background font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-semibold">Observação do artigo</Label>
+                          <Input
+                            value={item.notes}
+                            onChange={(e) => updateDraftItem(idx, { notes: e.target.value })}
+                            placeholder="Ex: Inclui carregador..."
+                            className="mt-1.5 bg-background"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                    2. Data, Responsabilidade e Termo de Recebimento
+                  </p>
+                  <div>
+                    <Label className="text-xs font-semibold">Data de Entrega / Atribuição</Label>
+                    <Input
+                      type="date"
+                      value={form.assigned_at}
+                      onChange={(e) => setForm((p) => ({ ...p, assigned_at: e.target.value }))}
+                      className="mt-1.5 bg-background"
+                    />
+                  </div>
+
+                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-background px-4 py-3">
+                    <div>
+                      <p className="text-sm font-medium">Descontar automaticamente em caso de Rescisão sem Devolução</p>
+                      <p className="text-xs text-muted-foreground">
+                        Se o funcionário rescindir o contrato enquanto o activo estiver em sua posse, danificado ou extraviado, o valor será incluído nas pendências a descontar no acerto final.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={form.deduct_on_termination}
+                      onChange={(e) => setForm((p) => ({ ...p, deduct_on_termination: e.target.checked }))}
+                      className="h-4 w-4 shrink-0"
+                    />
+                  </label>
+
+                  <div>
+                    <Label className="text-xs font-semibold">Observações Gerais da Entrega</Label>
+                    <Textarea
+                      rows={2}
+                      value={form.notes}
+                      onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+                      placeholder="Observações gerais aplicáveis a todos os artigos desta entrega..."
+                      className="mt-1.5 bg-background"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <DialogFooter className="shrink-0 border-t border-border bg-muted/20 px-6 py-3.5 gap-2">
@@ -751,14 +1039,27 @@ export function EmployeeAssetsTab({
             <Button
               size="sm"
               onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending || !form.name.trim()}
+              disabled={
+                saveMutation.isPending ||
+                (editingAsset ? !form.name.trim() : items.length === 0 || items.some((i) => !i.name.trim()))
+              }
             >
               {saveMutation.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-              {editingAsset ? 'Guardar Alterações' : 'Atribuir Activo'}
+              {editingAsset
+                ? 'Guardar Alterações'
+                : items.length > 1
+                  ? `Atribuir ${items.length} Activos`
+                  : 'Atribuir Activo'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PdfLanguageDialog
+        open={pdfPrompt.open}
+        onOpenChange={pdfPrompt.onOpenChange}
+        onSelect={pdfPrompt.handleSelect}
+      />
     </div>
   )
 }

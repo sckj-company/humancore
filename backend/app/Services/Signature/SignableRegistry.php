@@ -175,6 +175,19 @@ class SignableRegistry
                 ]));
                 break;
 
+            case 'employee_asset':
+                /** @var EmployeeAsset $model */
+                $model->loadMissing('employee');
+                $title = 'Termo de Recebimento de Activos / 资产领用确认书 — '.($model->name ?: '#'.$model->getKey());
+                $summary = array_values(array_filter([
+                    $model->employee ? ['label' => 'Colaborador / 员工', 'value' => $model->employee->full_name] : null,
+                    $model->name ? ['label' => 'Artigo / 物品', 'value' => $model->name] : null,
+                    $model->category ? ['label' => 'Categoria / 类别', 'value' => EmployeeAsset::CATEGORIES[$model->category] ?? $model->category] : null,
+                    $model->receipt_batch_code ? ['label' => 'Lote / 批次', 'value' => $model->receipt_batch_code] : null,
+                    $model->assigned_at ? ['label' => 'Data de Entrega / 交付日期', 'value' => $model->assigned_at->format('d/m/Y')] : null,
+                ]));
+                break;
+
             case 'tenant_report':
                 /** @var Tenant $model */
                 $title = 'Relatório da Empresa / 公司报告 — '.($model->name ?: 'Empresa #'.$model->getKey());

@@ -5,9 +5,14 @@ namespace App\Http\Controllers\Api\V1\Employee;
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\Employee;
 use App\Models\EmployeeAsset;
+use App\Services\DocumentStorageService;
 use App\Services\Report\ModuleReportPdfService;
+use App\Support\PdfDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
@@ -47,6 +52,85 @@ class EmployeeAssetController extends BaseController
     {
         $this->authorize('update', $employee);
 
+        if ($request->has('items')) {
+            $data = $request->validate([
+                'assigned_at' => ['nullable', 'date'],
+                'deduct_on_termination' => ['nullable', 'boolean'],
+                'notes' => ['nullable', 'string', 'max:1000'],
+                'items' => ['required', 'array', 'min:1', 'max:50'],
+                'items.*.name' => ['required', 'string', 'max:190'],
+                'items.*.category' => ['required', 'string', Rule::in(array_keys(EmployeeAsset::CATEGORIES))],
+                'items.*.asset_code' => ['nullable', 'string', 'max:100'],
+                'items.*.serial_number' => ['nullable', 'string', 'max:150'],
+                'items.*.brand_model' => ['nullable', 'string', 'max:150'],
+                'items.*.condition' => ['nullable', 'string', Rule::in(array_keys(EmployeeAsset::CONDITIONS))],
+                'items.*.status' => ['nullable', 'string', Rule::in(array_keys(EmployeeAsset::STATUSES))],
+                'items.*.estimated_value' => ['nullable', 'numeric', 'min:0'],
+                'items.*.chargeable_amount' => ['nullable', 'numeric', 'min:0'],
+                'items.*.deduct_on_termination' => ['nullable', 'boolean'],
+                'items.*.is_settled' => ['nullable', 'boolean'],
+                'items.*.assigned_at' => ['nullable', 'date'],
+                'items.*.expected_return_at' => ['nullable', 'date'],
+                'items.*.returned_at' => ['nullable', 'date'],
+                'items.*.return_notes' => ['nullable', 'string', 'max:1000'],
+                'items.*.notes' => ['nullable', 'string', 'max:1000'],
+            ]);
+
+            $batchCode = 'TRM-'.now()->format('Ymd').'-'.strtoupper(Str::random(5));
+            $defaultAssignedAt = $data['assigned_at'] ?? now()->toDateString();
+            $defaultDeduct = (bool) ($data['deduct_on_termination'] ?? true);
+            $defaultNotes = $data['notes'] ?? null;
+            $assignedById = $request->user()?->id;
+
+            $created = DB::transaction(function () use ($data, $employee, $batchCode, $defaultAssignedAt, $defaultDeduct, $defaultNotes, $assignedById) {
+                $collection = collect();
+                foreach ($data['items'] as $item) {
+                    $status = $item['status'] ?? 'assigned';
+                    $asset = EmployeeAsset::query()->create([
+                        'tenant_id' => $employee->tenant_id,
+                        'employee_id' => $employee->id,
+                        'receipt_batch_code' => $batchCode,
+                        'name' => $item['name'],
+                        'category' => $item['category'],
+                        'asset_code' => $item['asset_code'] ?? null,
+                        'serial_number' => $item['serial_number'] ?? null,
+                        'brand_model' => $item['brand_model'] ?? null,
+                        'condition' => $item['condition'] ?? 'good',
+                        'status' => $status,
+                        'estimated_value' => (float) ($item['estimated_value'] ?? 0),
+                        'chargeable_amount' => (float) ($item['chargeable_amount'] ?? 0),
+                        'deduct_on_termination' => array_key_exists('deduct_on_termination', $item)
+                            ? (bool) $item['deduct_on_termination']
+                            : $defaultDeduct,
+                        'is_settled' => (bool) ($item['is_settled'] ?? false),
+                        'assigned_at' => $item['assigned_at'] ?? $defaultAssignedAt,
+                        'expected_return_at' => $item['expected_return_at'] ?? null,
+                        'returned_at' => $item['returned_at'] ?? ($status === 'returned' ? now()->toDateString() : null),
+                        'assigned_by' => $assignedById,
+                        'return_notes' => $item['return_notes'] ?? null,
+                        'notes' => $item['notes'] ?? $defaultNotes,
+                    ]);
+                    $collection->push($asset);
+                }
+
+                return $collection;
+            });
+
+            $created->each->load([
+                'assignedByUser:id,name',
+                'employee:id,first_name,last_name,employee_code,department_id',
+            ]);
+
+            $formatted = $created->map(fn (EmployeeAsset $asset) => $this->formatAsset($asset))->values();
+
+            return $this->success([
+                'items' => $formatted,
+                'ids' => $created->pluck('id')->values()->all(),
+                'receipt_batch_code' => $batchCode,
+                'employee_id' => $employee->id,
+            ], $created->count() > 1 ? 'Activos atribuídos com sucesso.' : 'Activo atribuído com sucesso.', 201);
+        }
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:190'],
             'category' => ['required', 'string', Rule::in(array_keys(EmployeeAsset::CATEGORIES))],
@@ -66,9 +150,12 @@ class EmployeeAssetController extends BaseController
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
+        $batchCode = 'TRM-'.now()->format('Ymd').'-'.strtoupper(Str::random(5));
+
         $asset = EmployeeAsset::query()->create([
             'tenant_id' => $employee->tenant_id,
             'employee_id' => $employee->id,
+            'receipt_batch_code' => $batchCode,
             'name' => $data['name'],
             'category' => $data['category'],
             'asset_code' => $data['asset_code'] ?? null,
@@ -130,7 +217,7 @@ class EmployeeAssetController extends BaseController
         return $this->success($this->formatAsset($asset), 'Activo atualizado com sucesso.');
     }
 
-    public function destroy(Request $request, Employee $employee, EmployeeAsset $asset): JsonResponse
+    public function destroy(Request $request, Employee $employee, EmployeeAsset $asset, DocumentStorageService $storage): JsonResponse
     {
         $this->authorize('update', $employee);
 
@@ -138,7 +225,12 @@ class EmployeeAssetController extends BaseController
             return $this->error('O activo não pertence a este funcionário.', 404);
         }
 
+        $oldPath = $asset->signed_document_path;
         $asset->delete();
+
+        if ($oldPath && ! EmployeeAsset::query()->where('signed_document_path', $oldPath)->exists()) {
+            $storage->delete($oldPath);
+        }
 
         return $this->success(null, 'Activo removido com sucesso.');
     }
@@ -191,11 +283,11 @@ class EmployeeAssetController extends BaseController
         return $this->update($request, $employee, $asset);
     }
 
-    public function destroyGeneral(Request $request, EmployeeAsset $asset): JsonResponse
+    public function destroyGeneral(Request $request, EmployeeAsset $asset, DocumentStorageService $storage): JsonResponse
     {
         $employee = Employee::findOrFail($asset->employee_id);
 
-        return $this->destroy($request, $employee, $asset);
+        return $this->destroy($request, $employee, $asset, $storage);
     }
 
     public function reportPdf(Request $request, ModuleReportPdfService $pdfService): SymfonyResponse
@@ -265,12 +357,233 @@ class EmployeeAssetController extends BaseController
         );
     }
 
+    public function receiptPdf(Request $request, Employee $employee, EmployeeAsset $asset): SymfonyResponse
+    {
+        $this->authorize('view', $employee);
+
+        if ((int) $asset->employee_id !== (int) $employee->id) {
+            return $this->error('O activo não pertence a este funcionário.', 404);
+        }
+
+        if ($request->boolean('batch', true) && ! empty($asset->receipt_batch_code)) {
+            $assets = EmployeeAsset::query()
+                ->where('employee_id', $employee->id)
+                ->where('receipt_batch_code', $asset->receipt_batch_code)
+                ->orderBy('id')
+                ->get();
+        } else {
+            $assets = collect([$asset]);
+        }
+
+        return $this->renderReceiptPdf($request, $employee, $assets, $asset->receipt_batch_code);
+    }
+
+    public function receiptPdfGeneral(Request $request, EmployeeAsset $asset): SymfonyResponse
+    {
+        $employee = Employee::findOrFail($asset->employee_id);
+
+        return $this->receiptPdf($request, $employee, $asset);
+    }
+
+    public function receiptPdfForEmployee(Request $request, Employee $employee): SymfonyResponse
+    {
+        $this->authorize('view', $employee);
+
+        $ids = collect(array_merge(
+            (array) $request->input('ids', []),
+            (array) $request->input('asset_ids', []),
+        ))->filter(fn ($v) => is_numeric($v))->map(fn ($v) => (int) $v)->unique()->values()->all();
+
+        $query = EmployeeAsset::query()->where('employee_id', $employee->id);
+
+        if ($ids !== []) {
+            $assets = $query->whereIn('id', $ids)->orderBy('id')->get();
+            if ($assets->isEmpty()) {
+                return $this->error('Nenhum activo selecionado encontrado para este funcionário.', 422);
+            }
+        } else {
+            $assets = (clone $query)->where('status', 'assigned')->orderBy('id')->get();
+            if ($assets->isEmpty()) {
+                $assets = $query->orderBy('id')->get();
+            }
+            if ($assets->isEmpty()) {
+                return $this->error('Este funcionário não possui activos atribuídos para gerar o termo de recebimento.', 422);
+            }
+        }
+
+        $batchCodes = $assets->pluck('receipt_batch_code')->filter()->unique();
+        $batchCode = $batchCodes->count() === 1 ? $batchCodes->first() : null;
+
+        return $this->renderReceiptPdf($request, $employee, $assets, $batchCode);
+    }
+
+    public function receiptPdfBatch(Request $request): SymfonyResponse
+    {
+        $this->authorize('viewAny', Employee::class);
+
+        $request->validate([
+            'ids' => ['nullable', 'array'],
+            'asset_ids' => ['nullable', 'array'],
+            'employee_id' => ['nullable', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
+            'lang' => ['nullable', 'string'],
+        ]);
+
+        $ids = collect(array_merge(
+            (array) $request->input('ids', []),
+            (array) $request->input('asset_ids', []),
+        ))->filter(fn ($v) => is_numeric($v))->map(fn ($v) => (int) $v)->unique()->values()->all();
+
+        if ($ids === []) {
+            return $this->error('Nenhum activo selecionado para gerar o termo de recebimento.', 422);
+        }
+
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+
+        $assets = EmployeeAsset::query()
+            ->whereIn('id', $ids)
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDepartmentIds)))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->orderBy('id')
+            ->get();
+
+        if ($assets->isEmpty()) {
+            return $this->error('Nenhum activo selecionado para gerar o termo de recebimento.', 422);
+        }
+
+        $employeeIds = $assets->pluck('employee_id')->unique()->values();
+        if ($employeeIds->count() > 1) {
+            return $this->error('Selecione apenas activos pertencentes ao mesmo funcionário para gerar um único termo de recebimento.', 422);
+        }
+
+        $employee = Employee::with(['tenant', 'department', 'position'])->findOrFail((int) $employeeIds->first());
+        $this->authorize('view', $employee);
+
+        $batchCodes = $assets->pluck('receipt_batch_code')->filter()->unique();
+        $batchCode = $batchCodes->count() === 1 ? $batchCodes->first() : null;
+
+        return $this->renderReceiptPdf($request, $employee, $assets, $batchCode);
+    }
+
+    public function uploadSignedDocument(Request $request, Employee $employee, EmployeeAsset $asset, DocumentStorageService $storage): JsonResponse
+    {
+        $this->authorize('update', $employee);
+
+        if ((int) $asset->employee_id !== (int) $employee->id) {
+            return $this->error('O activo não pertence a este funcionário.', 404);
+        }
+
+        $stored = $storage->storeFromRequest(
+            request: $request,
+            fileField: 'document',
+            localDir: 'tenants/'.$asset->tenant_id.'/asset-documents',
+            cloudinaryFolder: 'humancore/tenants/'.$asset->tenant_id.'/asset-documents',
+            prefix: 'asset_signed_',
+        );
+
+        if (! $stored) {
+            return $this->error('Selecione um documento assinado válido.', 422);
+        }
+
+        $oldPath = $asset->signed_document_path;
+        $payload = [
+            'signed_document_path' => $stored['path'],
+            'signed_document_name' => $stored['name'],
+            'signed_document_mime' => $stored['mime'],
+            'signed_document_uploaded_at' => now(),
+        ];
+
+        $asset->update($payload);
+
+        if (! empty($asset->receipt_batch_code)) {
+            EmployeeAsset::query()
+                ->where('employee_id', $employee->id)
+                ->where('receipt_batch_code', $asset->receipt_batch_code)
+                ->where('id', '!=', $asset->id)
+                ->update($payload);
+        }
+
+        if ($oldPath && $oldPath !== $stored['path'] && ! EmployeeAsset::query()->where('signed_document_path', $oldPath)->exists()) {
+            $storage->delete($oldPath);
+        }
+
+        $asset->refresh()->load(['assignedByUser:id,name', 'employee:id,first_name,last_name,employee_code,department_id']);
+
+        return $this->success($this->formatAsset($asset), 'Termo assinado carregado com sucesso.');
+    }
+
+    public function uploadSignedDocumentGeneral(Request $request, EmployeeAsset $asset, DocumentStorageService $storage): JsonResponse
+    {
+        $employee = Employee::findOrFail($asset->employee_id);
+
+        return $this->uploadSignedDocument($request, $employee, $asset, $storage);
+    }
+
+    public function downloadSignedDocument(Employee $employee, EmployeeAsset $asset, DocumentStorageService $storage): SymfonyResponse
+    {
+        $this->authorize('view', $employee);
+
+        if ((int) $asset->employee_id !== (int) $employee->id) {
+            return $this->error('O activo não pertence a este funcionário.', 404);
+        }
+
+        if (! $asset->signed_document_path) {
+            return $this->error('Documento assinado não encontrado.', 404);
+        }
+
+        return $storage->download(
+            $asset->signed_document_path,
+            $asset->signed_document_name ?: "termo-activos-assinado-{$asset->id}",
+        );
+    }
+
+    public function downloadSignedDocumentGeneral(EmployeeAsset $asset, DocumentStorageService $storage): SymfonyResponse
+    {
+        $employee = Employee::findOrFail($asset->employee_id);
+
+        return $this->downloadSignedDocument($employee, $asset, $storage);
+    }
+
+    protected function renderReceiptPdf(Request $request, Employee $employee, Collection $assets, ?string $batchCode = null): SymfonyResponse
+    {
+        $employee->loadMissing(['tenant', 'department', 'position']);
+        $assets->loadMissing('assignedByUser:id,name');
+
+        $firstAsset = $assets->first();
+        $documentCode = $batchCode ?: sprintf('TRM-%05d', $firstAsset?->id ?? 0);
+        $operatorName = $request->user()?->name ?? ($firstAsset?->assignedByUser?->name ?? 'Sistema');
+
+        $pdf = PdfDocument::make(
+            view: 'pdf.asset-receipt',
+            data: [
+                'tenant' => $employee->tenant,
+                'employee' => $employee,
+                'asset' => $firstAsset,
+                'assets' => $assets,
+                'documentCode' => $documentCode,
+                'operatorName' => $operatorName,
+            ],
+            paper: 'a4',
+            orientation: 'portrait',
+            lang: $request->input('lang') ?? $request->query('lang'),
+        );
+
+        $slug = Str::slug($employee->employee_code ?: $employee->full_name ?: 'funcionario');
+        $filename = 'termo-recebimento-'.$slug.'-'.now()->format('Ymd').'.pdf';
+
+        if ($request->boolean('inline')) {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
+    }
+
     protected function formatAsset(EmployeeAsset $asset): array
     {
         return [
             'id' => $asset->id,
             'employee_id' => $asset->employee_id,
             'tenant_id' => $asset->tenant_id,
+            'receipt_batch_code' => $asset->receipt_batch_code,
             'name' => $asset->name,
             'category' => $asset->category,
             'category_label' => EmployeeAsset::CATEGORIES[$asset->category] ?? $asset->category,
@@ -300,6 +613,12 @@ class EmployeeAssetController extends BaseController
             ] : null,
             'return_notes' => $asset->return_notes,
             'notes' => $asset->notes,
+            'has_signed_document' => ! empty($asset->signed_document_path),
+            'signed_document_name' => $asset->signed_document_name,
+            'signed_document_url' => $asset->signed_document_path && str_starts_with($asset->signed_document_path, 'http')
+                ? $asset->signed_document_path
+                : null,
+            'signed_document_uploaded_at' => $asset->signed_document_uploaded_at?->toIso8601String(),
             'created_at' => $asset->created_at?->toIso8601String(),
             'updated_at' => $asset->updated_at?->toIso8601String(),
         ];

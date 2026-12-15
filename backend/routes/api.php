@@ -272,11 +272,19 @@ Route::prefix('v1')->group(function () {
                 // Activos atribuídos aos funcionários
                 Route::get('assets', [EmployeeAssetController::class, 'indexGeneral']);
                 Route::post('assets', [EmployeeAssetController::class, 'storeGeneral']);
+                Route::post('assets/report.pdf', [EmployeeAssetController::class, 'reportPdf']);
+                Route::post('assets/receipt.pdf', [EmployeeAssetController::class, 'receiptPdfBatch']);
+                Route::get('assets/{asset}/receipt.pdf', [EmployeeAssetController::class, 'receiptPdfGeneral']);
+                Route::post('assets/{asset}/signed-document', [EmployeeAssetController::class, 'uploadSignedDocumentGeneral']);
+                Route::get('assets/{asset}/signed-document', [EmployeeAssetController::class, 'downloadSignedDocumentGeneral']);
                 Route::put('assets/{asset}', [EmployeeAssetController::class, 'updateGeneral']);
                 Route::delete('assets/{asset}', [EmployeeAssetController::class, 'destroyGeneral']);
-                Route::post('assets/report.pdf', [EmployeeAssetController::class, 'reportPdf']);
                 Route::get('employees/{employee}/assets', [EmployeeAssetController::class, 'index']);
                 Route::post('employees/{employee}/assets', [EmployeeAssetController::class, 'store']);
+                Route::post('employees/{employee}/assets/receipt.pdf', [EmployeeAssetController::class, 'receiptPdfForEmployee']);
+                Route::get('employees/{employee}/assets/{asset}/receipt.pdf', [EmployeeAssetController::class, 'receiptPdf']);
+                Route::post('employees/{employee}/assets/{asset}/signed-document', [EmployeeAssetController::class, 'uploadSignedDocument']);
+                Route::get('employees/{employee}/assets/{asset}/signed-document', [EmployeeAssetController::class, 'downloadSignedDocument']);
                 Route::put('employees/{employee}/assets/{asset}', [EmployeeAssetController::class, 'update']);
                 Route::delete('employees/{employee}/assets/{asset}', [EmployeeAssetController::class, 'destroy']);
 

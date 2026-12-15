@@ -43,6 +43,7 @@ class EmployeeAsset extends Model
     protected $fillable = [
         'tenant_id',
         'employee_id',
+        'receipt_batch_code',
         'name',
         'category',
         'asset_code',
@@ -60,6 +61,10 @@ class EmployeeAsset extends Model
         'assigned_by',
         'return_notes',
         'notes',
+        'signed_document_path',
+        'signed_document_name',
+        'signed_document_mime',
+        'signed_document_uploaded_at',
     ];
 
     protected function casts(): array
@@ -72,6 +77,7 @@ class EmployeeAsset extends Model
             'assigned_at' => 'date',
             'expected_return_at' => 'date',
             'returned_at' => 'date',
+            'signed_document_uploaded_at' => 'datetime',
         ];
     }
 

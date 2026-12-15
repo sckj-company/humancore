@@ -306,6 +306,7 @@ export interface EmployeeAsset {
   id: number
   employee_id: number
   tenant_id: number
+  receipt_batch_code?: string | null
   name: string
   category: EmployeeAssetCategory
   category_label?: string
@@ -327,6 +328,10 @@ export interface EmployeeAsset {
   assigned_by?: { id: number; name: string } | null
   return_notes?: string | null
   notes?: string | null
+  has_signed_document?: boolean
+  signed_document_name?: string | null
+  signed_document_url?: string | null
+  signed_document_uploaded_at?: string | null
   created_at?: string
   updated_at?: string
 }
