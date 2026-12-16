@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import {
   Activity,
   Clock,
@@ -52,6 +53,7 @@ const emptyForm: DeviceFormState = {
 }
 
 export function BiometricDevicesPanel() {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: devices, isLoading, isError, refetch } = useBiometricDevices()
 
@@ -95,22 +97,22 @@ export function BiometricDevicesPanel() {
       return api.post<BiometricDeviceDTO>('integrations/biometric/devices', payload)
     },
     onSuccess: () => {
-      toast.success(editing ? 'Terminal atualizado com sucesso.' : 'Terminal registado com sucesso.')
+      toast.success(editing ? t('biometricDevices.updatedToast') : t('biometricDevices.createdToast'))
       setFormOpen(false)
       setEditing(null)
       setForm(emptyForm)
       invalidate()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao guardar terminal biométrico.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('biometricDevices.saveError'))),
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => api.delete(`integrations/biometric/devices/${id}`),
     onSuccess: () => {
-      toast.success('Terminal removido.')
+      toast.success(t('biometricDevices.deletedToast'))
       invalidate()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao remover terminal.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('biometricDevices.deleteError'))),
   })
 
   const provisionMutation = useMutation({
@@ -119,41 +121,41 @@ export function BiometricDevicesPanel() {
         public_base_url: publicBaseUrl.trim() || undefined,
       }),
     onSuccess: () => {
-      toast.success('Terminal provisionado! Envio automático PUSH activado.')
+      toast.success(t('biometricDevices.provisionedToast'))
       invalidate()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao provisionar terminal.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('biometricDevices.provisionError'))),
   })
 
   const pullMutation = useMutation({
     mutationFn: (id: number) =>
       api.post<{ received: number; inserted_raw: number; processed: number }>(`integrations/biometric/devices/${id}/pull`),
     onSuccess: (res) => {
-      toast.success(`PULL concluído: ${res.received} recebidas, ${res.processed} processadas.`)
+      toast.success(t('biometricDevices.pullSuccessToast', { received: res.received, processed: res.processed }))
       invalidate()
       void queryClient.invalidateQueries({ queryKey: ['attendance'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao puxar marcações.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('biometricDevices.pullError'))),
   })
 
   const syncEmployeesMutation = useMutation({
     mutationFn: (id: number) =>
       api.post<{ synced: number; failed: number }>(`integrations/biometric/devices/${id}/sync-employees`),
     onSuccess: (res) => {
-      toast.success(`Funcionários sincronizados: ${res.synced} enviados, ${res.failed} falhas.`)
+      toast.success(t('biometricDevices.syncEmployeesToast', { synced: res.synced, failed: res.failed }))
       invalidate()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao sincronizar funcionários.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('biometricDevices.syncEmployeesError'))),
   })
 
   const syncTimeMutation = useMutation({
     mutationFn: (id: number) =>
       api.post<{ device_time: string }>(`integrations/biometric/devices/${id}/sync-time`),
     onSuccess: (res) => {
-      toast.success(`Hora acertada no terminal: ${res.device_time}`)
+      toast.success(t('biometricDevices.syncTimeToast', { time: res.device_time }))
       invalidate()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao acertar hora.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('biometricDevices.syncTimeError'))),
   })
 
   const statusMutation = useMutation({
@@ -165,7 +167,7 @@ export function BiometricDevicesPanel() {
       setStatusModal(res)
       invalidate()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Não foi possível contactar o terminal.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('biometricDevices.statusError'))),
   })
 
   const openCreate = () => {
@@ -192,9 +194,9 @@ export function BiometricDevicesPanel() {
   const copyUploadUrl = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url)
-      toast.success('URL de upload PUSH copiado.')
+      toast.success(t('biometricDevices.copiedToast'))
     } catch {
-      toast.error('Não foi possível copiar o URL.')
+      toast.error(t('biometricDevices.copyError'))
     }
   }
 
@@ -202,40 +204,40 @@ export function BiometricDevicesPanel() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold">Terminais Biométricos (Deli ES172)</h3>
+          <h3 className="text-base font-semibold">{t('biometricDevices.heading')}</h3>
           <p className="text-xs text-muted-foreground">
-            Comunicação bidireccional HTTP/JSON (PUSH automático + PULL de reconciliação + sincronização de utilizadores).
+            {t('biometricDevices.subheading')}
           </p>
         </div>
         <Button size="sm" onClick={openCreate}>
           <Plus className="mr-1.5 h-4 w-4" />
-          Novo Terminal
+          {t('biometricDevices.newDevice')}
         </Button>
       </div>
 
       <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3 sm:flex-row sm:items-end">
         <div className="flex-1 space-y-1">
-          <Label className="text-xs">URL Base do Servidor acessível pelo relógio (sem localhost)</Label>
+          <Label className="text-xs">{t('biometricDevices.publicBaseUrlLabel')}</Label>
           <Input
             className="h-8 text-xs font-mono"
-            placeholder="Ex.: http://192.168.1.50:8000 ou https://rh.suaempresa.ao"
+            placeholder={t('biometricDevices.publicBaseUrlPlaceholder')}
             value={publicBaseUrl}
             onChange={(e) => setPublicBaseUrl(e.target.value)}
           />
         </div>
         <p className="text-[11px] text-muted-foreground sm:max-w-xs">
-          Usado ao clicar em <strong>Provisionar</strong> para configurar o <code>target_uri</code> no Deli ES172. Se vazio, usa o <code>APP_URL</code> do servidor.
+          {t('biometricDevices.publicBaseUrlHintPrefix')} <strong>{t('biometricDevices.publicBaseUrlHintAction')}</strong> {t('biometricDevices.publicBaseUrlHintMiddle')} <code>target_uri</code> {t('biometricDevices.publicBaseUrlHintSuffix')} <code>APP_URL</code> {t('biometricDevices.publicBaseUrlHintEnd')}
         </p>
       </div>
 
       {isLoading ? (
         <LoadingState />
       ) : isError ? (
-        <ErrorState message="Erro ao carregar terminais biométricos." onRetry={() => void refetch()} />
+        <ErrorState message={t('biometricDevices.loadError')} onRetry={() => void refetch()} />
       ) : !devices || devices.length === 0 ? (
         <EmptyState
-          title="Nenhum terminal registado"
-          description="Adicione o seu relógio de ponto Deli ES172 com IP e API Key para iniciar a sincronização."
+          title={t('biometricDevices.emptyTitle')}
+          description={t('biometricDevices.emptyDescription')}
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -251,7 +253,7 @@ export function BiometricDevicesPanel() {
                       <div className="flex items-center gap-2">
                         <span className="font-semibold">{device.name}</span>
                         <Badge variant={device.is_active ? 'default' : 'secondary'}>
-                          {device.is_active ? 'Ativo' : 'Inativo'}
+                          {device.is_active ? t('biometricDevices.active') : t('biometricDevices.inactive')}
                         </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground">
@@ -263,14 +265,14 @@ export function BiometricDevicesPanel() {
                   </div>
                   <div className="flex items-center gap-1">
                     <Button size="sm" variant="ghost" onClick={() => openEdit(device)}>
-                      Editar
+                      {t('biometricDevices.editBtn')}
                     </Button>
                     <Button
                       size="icon-sm"
                       variant="ghost"
                       className="text-destructive"
                       onClick={() => {
-                        if (window.confirm(`Remover terminal "${device.name}"?`)) {
+                        if (window.confirm(t('biometricDevices.confirmDelete', { name: device.name }))) {
                           deleteMutation.mutate(device.id)
                         }
                       }}
@@ -282,17 +284,17 @@ export function BiometricDevicesPanel() {
 
                 <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-2.5 text-xs">
                   <div>
-                    <span className="text-muted-foreground">Cursor PUSH</span>
+                    <span className="text-muted-foreground">{t('biometricDevices.pushCursor')}</span>
                     <p className="font-mono font-medium">{device.push_cursor ?? '—'}</p>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Cursor PULL</span>
+                    <span className="text-muted-foreground">{t('biometricDevices.pullCursor')}</span>
                     <p className="font-mono font-medium">{device.pull_cursor ?? '—'}</p>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Última actividade</span>
+                    <span className="text-muted-foreground">{t('biometricDevices.lastActivity')}</span>
                     <p className="font-medium">
-                      {device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : 'Nunca'}
+                      {device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : t('biometricDevices.never')}
                     </p>
                   </div>
                 </div>
@@ -307,7 +309,7 @@ export function BiometricDevicesPanel() {
                     variant="ghost"
                     className="ml-auto shrink-0"
                     onClick={() => void copyUploadUrl(device.upload_url)}
-                    title="Copiar URL de upload"
+                    title={t('biometricDevices.copyUploadUrlTitle')}
                   >
                     <Copy className="h-3.5 w-3.5" />
                   </Button>
@@ -315,7 +317,7 @@ export function BiometricDevicesPanel() {
 
                 {device.last_error && (
                   <p className="rounded bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
-                    Último erro: {device.last_error}
+                    {t('biometricDevices.lastErrorPrefix')} {device.last_error}
                   </p>
                 )}
 
@@ -327,7 +329,7 @@ export function BiometricDevicesPanel() {
                     onClick={() => provisionMutation.mutate(device.id)}
                   >
                     {provisionMutation.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Wifi className="mr-1.5 h-3.5 w-3.5" />}
-                    Provisionar
+                    {t('biometricDevices.provisionBtn')}
                   </Button>
                   <Button
                     size="sm"
@@ -336,7 +338,7 @@ export function BiometricDevicesPanel() {
                     onClick={() => statusMutation.mutate(device)}
                   >
                     <Activity className="mr-1.5 h-3.5 w-3.5" />
-                    Estado
+                    {t('biometricDevices.statusBtn')}
                   </Button>
                   <Button
                     size="sm"
@@ -345,7 +347,7 @@ export function BiometricDevicesPanel() {
                     onClick={() => pullMutation.mutate(device.id)}
                   >
                     {pullMutation.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />}
-                    Puxar (PULL)
+                    {t('biometricDevices.pullBtn')}
                   </Button>
                   <Button
                     size="sm"
@@ -354,7 +356,7 @@ export function BiometricDevicesPanel() {
                     onClick={() => syncEmployeesMutation.mutate(device.id)}
                   >
                     <Users className="mr-1.5 h-3.5 w-3.5" />
-                    Enviar Funcionários
+                    {t('biometricDevices.syncEmployeesBtn')}
                   </Button>
                   <Button
                     size="sm"
@@ -363,7 +365,7 @@ export function BiometricDevicesPanel() {
                     onClick={() => syncTimeMutation.mutate(device.id)}
                   >
                     <Clock className="mr-1.5 h-3.5 w-3.5" />
-                    Acertar Hora
+                    {t('biometricDevices.syncTimeBtn')}
                   </Button>
                   <Button
                     size="sm"
@@ -371,7 +373,7 @@ export function BiometricDevicesPanel() {
                     onClick={() => setLogsDevice(device)}
                   >
                     <List className="mr-1.5 h-3.5 w-3.5" />
-                    Logs ({device.attend_logs_count ?? 0})
+                    {t('biometricDevices.logsBtn', { count: device.attend_logs_count ?? 0 })}
                   </Button>
                 </div>
               </CardContent>
@@ -384,23 +386,23 @@ export function BiometricDevicesPanel() {
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editing ? 'Editar Terminal Biométrico' : 'Novo Terminal Deli ES172'}</DialogTitle>
+            <DialogTitle>{editing ? t('biometricDevices.editModalTitle') : t('biometricDevices.createModalTitle')}</DialogTitle>
             <DialogDescription>
-              Configure o endereço IP local e a API Key definida no menu do relógio ou via SDKDemoApp.
+              {t('biometricDevices.modalDesc')}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">
             <div className="space-y-1.5">
-              <Label>Nome do Terminal</Label>
+              <Label>{t('biometricDevices.deviceNameLabel')}</Label>
               <Input
-                placeholder="Ex.: Portaria Principal"
+                placeholder={t('biometricDevices.deviceNamePlaceholder')}
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               />
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2 space-y-1.5">
-                <Label>IP ou Hostname</Label>
+                <Label>{t('biometricDevices.ipLabel')}</Label>
                 <Input
                   placeholder="192.168.1.80"
                   value={form.ip}
@@ -408,7 +410,7 @@ export function BiometricDevicesPanel() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Porta (opcional)</Label>
+                <Label>{t('biometricDevices.portLabel')}</Label>
                 <Input
                   type="number"
                   placeholder="80"
@@ -418,24 +420,24 @@ export function BiometricDevicesPanel() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>{editing ? 'Nova API Key (deixe em branco para manter)' : 'API Key'}</Label>
+              <Label>{editing ? t('biometricDevices.newApiKeyLabel') : t('biometricDevices.apiKeyLabel')}</Label>
               <Input
                 type="password"
-                placeholder="Chave configurada no aparelho"
+                placeholder={t('biometricDevices.apiKeyPlaceholder')}
                 value={form.api_key}
                 onChange={(e) => setForm((f) => ({ ...f, api_key: e.target.value }))}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Fuso Horário</Label>
+                <Label>{t('biometricDevices.timezoneLabel')}</Label>
                 <Input
                   value={form.timezone}
                   onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Intervalo PUSH (5–3600 s)</Label>
+                <Label>{t('biometricDevices.uploadIntervalLabel')}</Label>
                 <Input
                   type="number"
                   min={5}
@@ -453,7 +455,7 @@ export function BiometricDevicesPanel() {
                   onChange={(e) => setForm((f) => ({ ...f, use_https: e.target.checked }))}
                   className="h-4 w-4"
                 />
-                Usar HTTPS
+                {t('biometricDevices.useHttpsLabel')}
               </label>
               {form.use_https && (
                 <label className="flex items-center gap-2">
@@ -463,19 +465,19 @@ export function BiometricDevicesPanel() {
                     onChange={(e) => setForm((f) => ({ ...f, verify_tls: e.target.checked }))}
                     className="h-4 w-4"
                   />
-                  Validar certificado TLS
+                  {t('biometricDevices.verifyTlsLabel')}
                 </label>
               )}
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setFormOpen(false)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setFormOpen(false)}>{t('biometricDevices.cancel')}</Button>
             <Button
               disabled={saveMutation.isPending || !form.name.trim() || !form.ip.trim() || (!editing && !form.api_key.trim())}
               onClick={() => saveMutation.mutate()}
             >
               {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Guardar
+              {t('biometricDevices.save')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -485,7 +487,7 @@ export function BiometricDevicesPanel() {
       <Dialog open={!!statusModal} onOpenChange={(o) => !o && setStatusModal(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Estado ao Vivo — {statusModal?.device.name}</DialogTitle>
+            <DialogTitle>{t('biometricDevices.liveStatusTitle', { name: statusModal?.device.name ?? '' })}</DialogTitle>
           </DialogHeader>
           <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 text-xs">
             {JSON.stringify(statusModal?.data, null, 2)}
@@ -498,7 +500,7 @@ export function BiometricDevicesPanel() {
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              Registos Brutos — {logsDevice?.name}
+              {t('biometricDevices.rawLogsTitle', { name: logsDevice?.name ?? '' })}
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -511,18 +513,18 @@ export function BiometricDevicesPanel() {
           {isLoadingLogs ? (
             <LoadingState />
           ) : !logsData || logsData.data.length === 0 ? (
-            <EmptyState title="Sem registos" description="Ainda não foram recebidas marcações deste terminal." />
+            <EmptyState title={t('biometricDevices.logsEmptyTitle')} description={t('biometricDevices.logsEmptyDescription')} />
           ) : (
             <div className="max-h-96 overflow-auto">
               <table className="w-full text-xs">
                 <thead className="border-b bg-muted/40 text-left uppercase text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-2">ID Relógio</th>
-                    <th className="px-3 py-2">Funcionário</th>
-                    <th className="px-3 py-2">Hora Local</th>
-                    <th className="px-3 py-2">Modo</th>
-                    <th className="px-3 py-2">Via</th>
-                    <th className="px-3 py-2">Estado</th>
+                    <th className="px-3 py-2">{t('biometricDevices.colClockId')}</th>
+                    <th className="px-3 py-2">{t('biometricDevices.colEmployee')}</th>
+                    <th className="px-3 py-2">{t('biometricDevices.colLocalTime')}</th>
+                    <th className="px-3 py-2">{t('biometricDevices.colMode')}</th>
+                    <th className="px-3 py-2">{t('biometricDevices.colVia')}</th>
+                    <th className="px-3 py-2">{t('biometricDevices.colStatus')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -532,7 +534,7 @@ export function BiometricDevicesPanel() {
                       <td className="px-3 py-2">
                         {log.employee
                           ? `${log.employee.first_name} ${log.employee.last_name} (${log.employee.employee_code})`
-                          : <span className="text-muted-foreground">Não associado</span>}
+                          : <span className="text-muted-foreground">{t('biometricDevices.unlinked')}</span>}
                       </td>
                       <td className="px-3 py-2 font-mono">{new Date(log.punched_at).toLocaleString()}</td>
                       <td className="px-3 py-2">{log.modes || '—'}</td>

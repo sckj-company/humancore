@@ -55,8 +55,8 @@ export function PerformancePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Avaliação Mensal"
-        description="Registo mensal de desempenho (0% a 100%) para apuramento da média anual e bónus."
+        title={t('performance.monthlyTitle')}
+        description={t('performance.monthlyDescription')}
         actions={
           canCreate ? (
             <div className="flex flex-wrap gap-2">
@@ -74,11 +74,11 @@ export function PerformancePage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome, código do funcionário ou mês (YYYY-MM)..."
+              placeholder={t('performance.searchPlaceholder')}
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Mês de Referência</Label>
+            <Label className="text-xs">{t('performance.refMonthLabel')}</Label>
             <Input
               type="month"
               className="w-[170px]"
@@ -87,7 +87,7 @@ export function PerformancePage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Estado</Label>
+            <Label className="text-xs">{t('performance.statusLabel')}</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -101,7 +101,7 @@ export function PerformancePage() {
           </div>
           {monthFilter && (
             <Button variant="ghost" size="sm" onClick={() => setMonthFilter('')}>
-              Limpar mês
+              {t('performance.clearMonth')}
             </Button>
           )}
         </CardContent>
@@ -120,10 +120,10 @@ export function PerformancePage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-                    <th className="px-4 py-3 font-medium">Mês</th>
-                    <th className="px-4 py-3 font-medium">Colaborador</th>
-                    <th className="px-4 py-3 font-medium">Desempenho (%)</th>
-                    <th className="px-4 py-3 font-medium">Estado</th>
+                    <th className="px-4 py-3 font-medium">{t('performance.colMonth')}</th>
+                    <th className="px-4 py-3 font-medium">{t('performance.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('performance.colPerformancePct')}</th>
+                    <th className="px-4 py-3 font-medium">{t('performance.colStatus')}</th>
                     <th className="px-4 py-3 text-right font-medium">{t('common.actions')}</th>
                   </tr>
                 </thead>
@@ -148,7 +148,7 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
   const submit = useMutation({
     mutationFn: () => api.put<PerformanceEvaluation>(`performance/${ev.id}`, { status: 'submitted' }),
     onSuccess: () => {
-      toast.success('Avaliação submetida.')
+      toast.success(t('performance.submittedToast'))
       qc.invalidateQueries({ queryKey: ['performance'] })
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onChange()
@@ -158,7 +158,7 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
   const approve = useMutation({
     mutationFn: () => api.post<PerformanceEvaluation>(`performance/${ev.id}/approve`),
     onSuccess: () => {
-      toast.success('Avaliação aprovada.')
+      toast.success(t('performance.approvedToast'))
       qc.invalidateQueries({ queryKey: ['performance'] })
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onChange()
@@ -168,7 +168,7 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
   const reject = useMutation({
     mutationFn: () => api.post<PerformanceEvaluation>(`performance/${ev.id}/reject`),
     onSuccess: () => {
-      toast.success('Avaliação rejeitada.')
+      toast.success(t('performance.rejectedToast'))
       qc.invalidateQueries({ queryKey: ['performance'] })
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onChange()
@@ -249,7 +249,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
         status: form.status === 'submitted' ? 'submitted' : 'draft',
       }),
     onSuccess: () => {
-      toast.success('Avaliação mensal registada com sucesso.')
+      toast.success(t('performance.monthlyCreatedToast'))
       setOpen(false)
       setForm({ ...form, employee_id: '', score: '', strengths: '', improvements: '' })
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
@@ -263,25 +263,25 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
       <DialogTrigger asChild>
         <Button>
           <Plus className="mr-2 h-4 w-4" />
-          Nova Avaliação Mensal
+          {t('performance.newMonthlyBtn')}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Registar Avaliação Mensal</DialogTitle>
+          <DialogTitle>{t('performance.newMonthlyModalTitle')}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Colaborador *</Label>
+            <Label>{t('performance.employeeRequired')}</Label>
             <EmployeeCombobox
               value={form.employee_id}
               onChange={(val) => setForm({ ...form, employee_id: val })}
-              placeholder="Selecionar colaborador..."
+              placeholder={t('performance.selectEmployeePlaceholder')}
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label>Mês de Referência *</Label>
+              <Label>{t('performance.refMonthRequired')}</Label>
               <Input
                 type="month"
                 value={form.reference_month}
@@ -289,7 +289,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Estado Inicial</Label>
+              <Label>{t('performance.initialStatusLabel')}</Label>
               <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v as PerformanceStatus })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -301,7 +301,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
           </div>
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label>Desempenho (0% a 100%) *</Label>
+              <Label>{t('performance.scoreRangeRequired')}</Label>
               {form.score !== '' && (
                 <Badge variant="secondary">{clampedPct.toFixed(2)}%</Badge>
               )}
@@ -311,7 +311,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
               step="0.5"
               min={0}
               max={100}
-              placeholder="Ex: 85"
+              placeholder={t('performance.scorePlaceholder')}
               value={form.score}
               onChange={(e) => setForm({ ...form, score: e.target.value })}
             />
@@ -346,6 +346,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
 }
 
 function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; onCreated: () => void }) {
+  const { t } = useTranslation()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const [referenceMonth, setReferenceMonth] = useState(defaultMonth)
@@ -374,13 +375,13 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
       })
     },
     onSuccess: () => {
-      toast.success('Avaliações mensais registadas em lote.')
+      toast.success(t('performance.bulkSuccessToast'))
       setOpen(false)
       setScores({})
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onCreated()
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao registar avaliações em lote.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('performance.bulkErrorToast'))),
   })
 
   const filledCount = Object.values(scores).filter((v) => v !== '').length
@@ -390,25 +391,25 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
       <DialogTrigger asChild>
         <Button variant="outline">
           <Users className="mr-2 h-4 w-4" />
-          Lançamento em Lote
+          {t('performance.bulkBtn')}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Lançamento Mensal em Lote (0% a 100%)</DialogTitle>
+          <DialogTitle>{t('performance.bulkModalTitle')}</DialogTitle>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
-            <Label>Mês de Referência</Label>
+            <Label>{t('performance.refMonthLabel')}</Label>
             <Input type="month" value={referenceMonth} onChange={(e) => setReferenceMonth(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label>Estado ao Gravar</Label>
+            <Label>{t('performance.saveStatusLabel')}</Label>
             <Select value={status} onValueChange={(v) => setStatus(v as 'submitted' | 'approved')}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="submitted">Submetida</SelectItem>
-                <SelectItem value="approved">Aprovada imediatamente</SelectItem>
+                <SelectItem value="submitted">{t('performance.bulkStatusSubmitted')}</SelectItem>
+                <SelectItem value="approved">{t('performance.bulkStatusApproved')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -417,8 +418,8 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-                <th className="px-3 py-2">Colaborador</th>
-                <th className="px-3 py-2 w-[150px]">Desempenho (%)</th>
+                <th className="px-3 py-2">{t('performance.colEmployee')}</th>
+                <th className="px-3 py-2 w-[150px]">{t('performance.colPerformancePct')}</th>
               </tr>
             </thead>
             <tbody>
@@ -445,10 +446,10 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
           </table>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
+          <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => bulkSave.mutate()} disabled={filledCount === 0 || !referenceMonth || bulkSave.isPending}>
             {bulkSave.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Gravar ({filledCount})
+            {t('performance.saveCount', { count: filledCount })}
           </Button>
         </DialogFooter>
       </DialogContent>

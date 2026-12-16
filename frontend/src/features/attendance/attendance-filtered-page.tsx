@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { AlertCircle, CheckCircle2, FileDown, Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -49,6 +50,7 @@ interface AttendanceFilteredPageProps {
 }
 
 export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageProps) {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -122,19 +124,19 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
         notes: manualForm.notes || null,
       }),
     onSuccess: () => {
-      toast.success(statusFilter === 'late' ? 'Atraso registado com sucesso.' : 'Falta injustificada registada com sucesso.')
+      toast.success(statusFilter === 'late' ? t('attendanceFilteredPage.lateCreatedToast') : t('attendanceFilteredPage.absentCreatedToast'))
       setDialogOpen(false)
       qc.invalidateQueries({ queryKey: ['attendance-filtered'] })
       qc.invalidateQueries({ queryKey: ['attendance'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao registar ocorrência.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('attendanceFilteredPage.createError'))),
   })
 
   const isLate = statusFilter === 'late'
-  const title = isLate ? 'Atrasos' : 'Faltas Injustificadas'
+  const title = isLate ? t('attendanceFilteredPage.lateTitle') : t('attendanceFilteredPage.absentTitle')
   const description = isLate
-    ? 'Controlo de atrasos registados, minutos acumulados e comprovativos'
-    : 'Registo e acompanhamento de faltas injustificadas por funcionário'
+    ? t('attendanceFilteredPage.lateDescription')
+    : t('attendanceFilteredPage.absentDescription')
 
   const rows = query.data?.data ?? []
   const allIds = rows.map((r) => r.id)
@@ -150,7 +152,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Presença"
+        eyebrow={t('attendanceFilteredPage.eyebrow')}
         title={title}
         description={description}
         actions={
@@ -171,7 +173,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
             {canManage && (
               <Button onClick={() => setDialogOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
-                {isLate ? 'Registar Atraso' : 'Registar Falta'}
+                {isLate ? t('attendanceFilteredPage.registerLate') : t('attendanceFilteredPage.registerAbsent')}
               </Button>
             )}
           </div>
@@ -181,15 +183,15 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="flex-1 min-w-[200px] space-y-1.5">
-            <Label className="text-xs">Pesquisar</Label>
+            <Label className="text-xs">{t('attendanceFilteredPage.searchLabel')}</Label>
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome ou código do funcionário..."
+              placeholder={t('attendanceFilteredPage.searchPlaceholder')}
             />
           </div>
           <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">Funcionário</Label>
+            <Label className="text-xs">{t('attendanceFilteredPage.employee')}</Label>
             <EmployeeCombobox
               allowAll
               value={employeeId}
@@ -203,22 +205,22 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">De</Label>
+            <Label className="text-xs">{t('attendanceFilteredPage.from')}</Label>
             <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-[150px]" />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Até</Label>
+            <Label className="text-xs">{t('attendanceFilteredPage.to')}</Label>
             <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-[150px]" />
           </div>
         </CardContent>
       </Card>
 
       {query.isLoading && <LoadingState />}
-      {query.isError && <ErrorState message="Não foi possível carregar os registos." onRetry={query.refetch} />}
+      {query.isError && <ErrorState message={t('attendanceFilteredPage.loadError')} onRetry={query.refetch} />}
       {!query.isLoading && rows.length === 0 && (
         <EmptyState
-          title={`Sem ${title.toLowerCase()}`}
-          description="Não existem registos para os filtros selecionados."
+          title={isLate ? t('attendanceFilteredPage.emptyLateTitle') : t('attendanceFilteredPage.emptyAbsentTitle')}
+          description={t('attendanceFilteredPage.emptyDescription')}
         />
       )}
 
@@ -230,15 +232,15 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="w-10 px-4 py-3">
-                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={t('attendanceFilteredPage.selectAll')} />
                     </th>
-                    <th className="px-4 py-3 font-medium">Funcionário</th>
-                    <th className="px-4 py-3 font-medium">Data</th>
-                    <th className="px-4 py-3 font-medium">Turno</th>
-                    <th className="px-4 py-3 font-medium">Entrada / Saída</th>
-                    <th className="px-4 py-3 font-medium text-right">{isLate ? 'Atraso' : 'Desconto Salarial'}</th>
-                    <th className="px-4 py-3 font-medium">Observações</th>
-                    <th className="px-4 py-3 font-medium text-right">Comprovativo</th>
+                    <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colDate')}</th>
+                    <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colShift')}</th>
+                    <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colClockInOut')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{isLate ? t('attendanceFilteredPage.colLate') : t('attendanceFilteredPage.colSalaryDeduction')}</th>
+                    <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colNotes')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('attendanceFilteredPage.colReceipt')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -248,7 +250,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
                         <Checkbox
                           checked={selectedIds.includes(r.id)}
                           onCheckedChange={() => toggleOne(r.id)}
-                          aria-label={`Selecionar registo ${r.id}`}
+                          aria-label={t('attendanceFilteredPage.selectOne', { id: r.id })}
                         />
                       </td>
                       <td className="px-4 py-3">
@@ -263,11 +265,11 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
                       <td className="px-4 py-3 text-right">
                         {isLate ? (
                           <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30">
-                            {r.late_minutes} min
+                            {t('attendanceFilteredPage.minutesShort', { min: r.late_minutes })}
                           </Badge>
                         ) : (
                           <Badge variant={r.deduct_from_salary ? 'destructive' : 'secondary'}>
-                            {r.deduct_from_salary ? 'Com desconto' : 'Sem desconto'}
+                            {r.deduct_from_salary ? t('attendanceFilteredPage.withDeduction') : t('attendanceFilteredPage.withoutDeduction')}
                           </Badge>
                         )}
                       </td>
@@ -279,7 +281,10 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
                           <DocumentSignaturesButton
                             signableType="attendance_record"
                             signableId={r.id}
-                            documentTitle={`${r.status === 'absent' ? 'Falta Injustificada' : 'Atraso'} — ${r.employee?.full_name ?? ''} (${r.date})`}
+                            documentTitle={t(
+                              r.status === 'absent' ? 'attendanceFilteredPage.docTitleAbsent' : 'attendanceFilteredPage.docTitleLate',
+                              { name: r.employee?.full_name ?? '', date: r.date },
+                            )}
                             compact
                           />
                           <Button
@@ -291,7 +296,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
                             }
                           >
                             <FileDown className="h-3.5 w-3.5 mr-1" />
-                            PDF
+                            {t('attendanceFilteredPage.pdfBtn')}
                           </Button>
                           {r.late_document_path ? (
                             <CheckCircle2 className="h-4 w-4 text-success" />
@@ -312,12 +317,12 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{isLate ? 'Registar Atraso' : 'Registar Falta Injustificada'}</DialogTitle>
-            <DialogDescription>Pesquise e selecione o funcionário para registar a ocorrência.</DialogDescription>
+            <DialogTitle>{isLate ? t('attendanceFilteredPage.modalLateTitle') : t('attendanceFilteredPage.modalAbsentTitle')}</DialogTitle>
+            <DialogDescription>{t('attendanceFilteredPage.modalDesc')}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
             <div className="space-y-1.5">
-              <Label>Funcionário *</Label>
+              <Label>{t('attendanceFilteredPage.employeeRequired')}</Label>
               <EmployeeCombobox
                 value={manualForm.employee_id}
                 onChange={(v) => setManualForm((p) => ({ ...p, employee_id: v, shift_id: '' }))}
@@ -325,9 +330,9 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
             </div>
             {manualShifts.length > 0 && (
               <div className="space-y-1.5">
-                <Label>Turno</Label>
+                <Label>{t('attendanceFilteredPage.shiftLabel')}</Label>
                 <Select value={manualForm.shift_id} onValueChange={(v) => setManualForm((p) => ({ ...p, shift_id: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Selecionar turno..." /></SelectTrigger>
+                  <SelectTrigger><SelectValue placeholder={t('attendanceFilteredPage.selectShiftPlaceholder')} /></SelectTrigger>
                   <SelectContent>
                     {manualShifts.map((s) => (
                       <SelectItem key={s.id} value={String(s.shift_id)}>
@@ -339,7 +344,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
               </div>
             )}
             <div className="space-y-1.5">
-              <Label>Data *</Label>
+              <Label>{t('attendanceFilteredPage.dateRequired')}</Label>
               <Input
                 type="date"
                 value={manualForm.date}
@@ -349,7 +354,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
             {isLate && (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>Hora de Entrada</Label>
+                  <Label>{t('attendanceFilteredPage.clockInLabel')}</Label>
                   <Input
                     type="time"
                     value={manualForm.clock_in}
@@ -357,7 +362,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Hora de Saída</Label>
+                  <Label>{t('attendanceFilteredPage.clockOutLabel')}</Label>
                   <Input
                     type="time"
                     value={manualForm.clock_out}
@@ -368,8 +373,8 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
             )}
             <div className="flex items-center justify-between rounded-lg border border-border p-3">
               <div>
-                <Label className="text-sm font-medium">Descontar no salário</Label>
-                <p className="text-xs text-muted-foreground">Aplicar impacto financeiro no processamento salarial</p>
+                <Label className="text-sm font-medium">{t('attendanceFilteredPage.deductSalaryLabel')}</Label>
+                <p className="text-xs text-muted-foreground">{t('attendanceFilteredPage.deductSalaryDesc')}</p>
               </div>
               <Switch
                 checked={manualForm.deduct_from_salary}
@@ -377,7 +382,7 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Observações</Label>
+              <Label>{t('attendanceFilteredPage.notesLabel')}</Label>
               <Textarea
                 rows={2}
                 value={manualForm.notes}
@@ -386,13 +391,13 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>{t('attendanceFilteredPage.cancel')}</Button>
             <Button
               disabled={!manualForm.employee_id || !manualForm.date || createManual.isPending}
               onClick={() => createManual.mutate()}
             >
               {createManual.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Guardar
+              {t('attendanceFilteredPage.save')}
             </Button>
           </DialogFooter>
         </DialogContent>

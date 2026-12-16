@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { CheckCircle2, FileDown, Loader2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -32,6 +33,7 @@ export function AssetDocumentActions({
   compact?: boolean
   basePath?: string
 }) {
+  const { t } = useTranslation()
   const qc = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [downloading, setDownloading] = useState<'receipt' | 'signed' | null>(null)
@@ -61,12 +63,12 @@ export function AssetDocumentActions({
       })
     },
     onSuccess: () => {
-      toast.success('Termo assinado carregado com sucesso.')
+      toast.success(t('assetsPage.docActions.signedUploadedToast'))
       qc.invalidateQueries({ queryKey: ['assets-global'] })
       qc.invalidateQueries({ queryKey: ['employee-assets', asset.employee_id] })
       qc.invalidateQueries({ queryKey: ['employee-assets'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao carregar documento assinado.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('assetsPage.docActions.signedUploadError'))),
   })
 
   const handleDownloadReceipt = () => {
@@ -79,7 +81,7 @@ export function AssetDocumentActions({
           { lang },
         )
       } catch (e) {
-        toast.error(getApiErrorMessage(e, 'Erro ao baixar Termo de Recebimento PDF.'))
+        toast.error(getApiErrorMessage(e, t('assetsPage.docActions.receiptDownloadError')))
       } finally {
         setDownloading(null)
       }
@@ -102,7 +104,7 @@ export function AssetDocumentActions({
         )
         return
       }
-      toast.error(getApiErrorMessage(e, 'Erro ao baixar documento assinado.'))
+      toast.error(getApiErrorMessage(e, t('assetsPage.docActions.signedDownloadError')))
     } finally {
       setDownloading(null)
     }
@@ -137,10 +139,10 @@ export function AssetDocumentActions({
         className={compact ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-xs'}
         disabled={downloading === 'receipt'}
         onClick={handleDownloadReceipt}
-        title="Baixar Termo de Recebimento (PDF)"
+        title={t('assetsPage.docActions.downloadReceiptTitle')}
       >
         {downloading === 'receipt' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FileDown className="mr-1 h-3.5 w-3.5" />}
-        Termo PDF
+        {t('assetsPage.docActions.receiptPdfBtn')}
       </Button>
 
       {canUpload && !asset.has_signed_document && (
@@ -151,10 +153,10 @@ export function AssetDocumentActions({
           className={compact ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-xs'}
           disabled={upload.isPending}
           onClick={() => inputRef.current?.click()}
-          title="Carregar termo assinado"
+          title={t('assetsPage.docActions.uploadSignedTitle')}
         >
           {upload.isPending ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />}
-          Enviar Assinado
+          {t('assetsPage.docActions.sendSignedBtn')}
         </Button>
       )}
 
@@ -167,10 +169,10 @@ export function AssetDocumentActions({
             className={compact ? 'h-7 px-2 text-xs text-emerald-700' : 'h-8 px-2.5 text-xs text-emerald-700'}
             disabled={downloading === 'signed'}
             onClick={handleDownloadSigned}
-            title={asset.signed_document_name || 'Baixar termo assinado'}
+            title={asset.signed_document_name || t('assetsPage.docActions.downloadSignedTitle')}
           >
             {downloading === 'signed' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="mr-1 h-3.5 w-3.5 text-emerald-600" />}
-            Assinado
+            {t('assetsPage.docActions.signedBtn')}
           </Button>
           {canUpload && (
             <Button
@@ -180,7 +182,7 @@ export function AssetDocumentActions({
               className="h-7 w-7"
               disabled={upload.isPending}
               onClick={() => inputRef.current?.click()}
-              title="Substituir documento assinado"
+              title={t('assetsPage.docActions.replaceSignedTitle')}
             >
               {upload.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
             </Button>

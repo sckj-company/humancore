@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
 import { MessageSquare } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { useChatStore } from '@/stores/chat-store'
 import type { ChatContextType } from '@/types/chat'
@@ -19,12 +20,14 @@ export function ContextualChatButton({
   contextLabel,
   contextUrl,
   participantIds,
-  label = 'Chat',
+  label,
   variant = 'outline',
   size = 'sm',
   ...props
 }: ContextualChatButtonProps) {
+  const { t } = useTranslation()
   const openContextualChat = useChatStore((s) => s.openContextualChat)
+  const resolvedLabel = label === undefined ? t('chat.defaultButtonLabel') : label
 
   return (
     <Button
@@ -42,8 +45,8 @@ export function ContextualChatButton({
       }
       {...props}
     >
-      <MessageSquare className={label ? 'mr-1.5 h-4 w-4' : 'h-4 w-4'} />
-      {label || null}
+      <MessageSquare className={resolvedLabel ? 'mr-1.5 h-4 w-4' : 'h-4 w-4'} />
+      {resolvedLabel || null}
     </Button>
   )
 }

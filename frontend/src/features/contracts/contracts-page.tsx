@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { ExternalLink, FileCheck, FileText, Loader2, Pencil, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -48,16 +49,17 @@ interface ContractRow {
   department?: { id: number; name: string } | null
 }
 
-const contractTypeLabels: Record<string, string> = {
-  permanent: 'Tempo Indeterminado',
-  fixed_term: 'Termo Certo',
-  temporary: 'Temporário',
-  internship: 'Estágio',
-  probation: 'Período Experimental',
-  freelance: 'Prestação de Serviços',
+const CONTRACT_TYPE_KEYS: Record<string, string> = {
+  permanent: 'contractsPage.types.permanent',
+  fixed_term: 'contractsPage.types.fixed_term',
+  temporary: 'contractsPage.types.temporary',
+  internship: 'contractsPage.types.internship',
+  probation: 'contractsPage.types.probation',
+  freelance: 'contractsPage.types.freelance',
 }
 
 export function ContractsPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -159,13 +161,13 @@ export function ContractsPage() {
       return api.post(`employees/${form.employee_id}/contracts`, payload)
     },
     onSuccess: () => {
-      toast.success(editingContract ? 'Contrato atualizado com sucesso.' : 'Contrato criado com sucesso.')
+      toast.success(editingContract ? t('contractsPage.updatedToast') : t('contractsPage.createdToast'))
       setDialogOpen(false)
       setEditingContract(null)
       qc.invalidateQueries({ queryKey: ['contracts-global'] })
       qc.invalidateQueries({ queryKey: ['employees'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, editingContract ? 'Erro ao atualizar contrato.' : 'Erro ao criar contrato.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, editingContract ? t('contractsPage.updateError') : t('contractsPage.createError'))),
   })
 
   const openHomologate = (contract: ContractRow) => {
@@ -179,14 +181,14 @@ export function ContractsPage() {
 
   const homologateMutation = useMutation({
     mutationFn: () => {
-      if (!homologateTarget) throw new Error('Contrato não selecionado.')
+      if (!homologateTarget) throw new Error(t('contractsPage.noContractSelectedError'))
       if (
         homologateForm.is_homologated
         && homologateTarget.employee?.is_foreign
         && !homologateFile
         && !homologateTarget.homologation_document_path
       ) {
-        throw new Error('Para funcionários estrangeiros é obrigatório anexar o comprovativo de homologação do contrato.')
+        throw new Error(t('contractsPage.foreignProofError'))
       }
       const fd = new FormData()
       fd.append('is_homologated', homologateForm.is_homologated ? '1' : '0')
@@ -202,8 +204,8 @@ export function ContractsPage() {
       const empId = homologateTarget?.employee_id
       toast.success(
         homologateForm.is_homologated
-          ? 'Contrato homologado com sucesso.'
-          : 'Homologação do contrato removida.',
+          ? t('contractsPage.homologatedToast')
+          : t('contractsPage.homologationRemovedToast'),
       )
       setHomologateTarget(null)
       setHomologateFile(null)
@@ -215,7 +217,7 @@ export function ContractsPage() {
         qc.invalidateQueries({ queryKey: ['employee-documents', String(empId)] })
       }
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao atualizar homologação do contrato.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('contractsPage.homologationError'))),
   })
 
   const rows = query.data?.data ?? []
@@ -231,9 +233,9 @@ export function ContractsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Pessoas"
-        title="Contratos"
-        description="Listagem global de contratos de trabalho, vigência e salários base"
+        eyebrow={t('contractsPage.eyebrow')}
+        title={t('contractsPage.title')}
+        description={t('contractsPage.description')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ReportExportBar
@@ -251,7 +253,7 @@ export function ContractsPage() {
             {canManage && (
               <Button onClick={openCreate}>
                 <Plus className="mr-2 h-4 w-4" />
-                Novo Contrato
+                {t('contractsPage.newContract')}
               </Button>
             )}
           </div>
@@ -261,15 +263,15 @@ export function ContractsPage() {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="flex-1 min-w-[200px] space-y-1.5">
-            <Label className="text-xs">Pesquisar</Label>
+            <Label className="text-xs">{t('contractsPage.searchLabel')}</Label>
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome ou código do funcionário..."
+              placeholder={t('contractsPage.searchPlaceholder')}
             />
           </div>
           <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">Funcionário</Label>
+            <Label className="text-xs">{t('contractsPage.employee')}</Label>
             <EmployeeCombobox
               allowAll
               value={employeeId}
@@ -283,36 +285,36 @@ export function ContractsPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Tipo</Label>
+            <Label className="text-xs">{t('contractsPage.type')}</Label>
             <Select value={typeFilter} onValueChange={setTypeFilter}>
               <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                {Object.entries(contractTypeLabels).map(([k, label]) => (
-                  <SelectItem key={k} value={k}>{label}</SelectItem>
+                <SelectItem value="all">{t('contractsPage.all')}</SelectItem>
+                {Object.entries(CONTRACT_TYPE_KEYS).map(([k, key]) => (
+                  <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Estado</Label>
+            <Label className="text-xs">{t('contractsPage.status')}</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="active">Ativo</SelectItem>
-                <SelectItem value="inactive">Inativo</SelectItem>
+                <SelectItem value="all">{t('contractsPage.all')}</SelectItem>
+                <SelectItem value="active">{t('contractsPage.active')}</SelectItem>
+                <SelectItem value="inactive">{t('contractsPage.inactive')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Homologação</Label>
+            <Label className="text-xs">{t('contractsPage.homologation')}</Label>
             <Select value={homologationFilter} onValueChange={setHomologationFilter}>
               <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todas</SelectItem>
-                <SelectItem value="homologated">Homologados</SelectItem>
-                <SelectItem value="non_homologated">Não homologados</SelectItem>
+                <SelectItem value="all">{t('contractsPage.allFem')}</SelectItem>
+                <SelectItem value="homologated">{t('contractsPage.homologated')}</SelectItem>
+                <SelectItem value="non_homologated">{t('contractsPage.nonHomologated')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -320,9 +322,9 @@ export function ContractsPage() {
       </Card>
 
       {query.isLoading && <LoadingState />}
-      {query.isError && <ErrorState message="Não foi possível carregar os contratos." onRetry={query.refetch} />}
+      {query.isError && <ErrorState message={t('contractsPage.loadError')} onRetry={query.refetch} />}
       {!query.isLoading && rows.length === 0 && (
-        <EmptyState title="Sem contratos" description="Nenhum contrato encontrado para os filtros selecionados." />
+        <EmptyState title={t('contractsPage.emptyTitle')} description={t('contractsPage.emptyDescription')} />
       )}
 
       {rows.length > 0 && (
@@ -333,17 +335,17 @@ export function ContractsPage() {
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="w-10 px-4 py-3">
-                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={t('contractsPage.selectAll')} />
                     </th>
-                    <th className="px-4 py-3 font-medium">Funcionário</th>
-                    <th className="px-4 py-3 font-medium">Tipo</th>
-                    <th className="px-4 py-3 font-medium">Cargo / Depto.</th>
-                    <th className="px-4 py-3 font-medium">Vigência</th>
-                    <th className="px-4 py-3 font-medium text-right">Salário Base</th>
-                    <th className="px-4 py-3 font-medium text-right">Bónus Anual</th>
-                    <th className="px-4 py-3 font-medium">Estado</th>
-                    <th className="px-4 py-3 font-medium">Homologação</th>
-                    <th className="px-4 py-3 font-medium text-right">Ações</th>
+                    <th className="px-4 py-3 font-medium">{t('contractsPage.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('contractsPage.colType')}</th>
+                    <th className="px-4 py-3 font-medium">{t('contractsPage.colPositionDept')}</th>
+                    <th className="px-4 py-3 font-medium">{t('contractsPage.colTerm')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('contractsPage.colBaseSalary')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('contractsPage.colAnnualBonus')}</th>
+                    <th className="px-4 py-3 font-medium">{t('contractsPage.colStatus')}</th>
+                    <th className="px-4 py-3 font-medium">{t('contractsPage.colHomologation')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('contractsPage.colActions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -353,19 +355,19 @@ export function ContractsPage() {
                         <Checkbox
                           checked={selectedIds.includes(r.id)}
                           onCheckedChange={() => toggleOne(r.id)}
-                          aria-label={`Selecionar contrato ${r.id}`}
+                          aria-label={t('contractsPage.selectOne', { id: r.id })}
                         />
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-medium">{r.employee?.full_name ?? `#${r.employee_id}`}</p>
                         <p className="text-xs text-muted-foreground">{r.employee?.employee_code}</p>
                       </td>
-                      <td className="px-4 py-3">{contractTypeLabels[r.contract_type] ?? r.contract_type}</td>
+                      <td className="px-4 py-3">{CONTRACT_TYPE_KEYS[r.contract_type] ? t(CONTRACT_TYPE_KEYS[r.contract_type]) : r.contract_type}</td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {r.position?.title ?? '—'} {r.department?.name ? `· ${r.department.name}` : ''}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {r.start_date} – {r.end_date ?? 'Sem termo'}
+                        {r.start_date} – {r.end_date ?? t('contractsPage.noEndDate')}
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-medium">
                         {Number(r.base_salary).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
@@ -377,14 +379,14 @@ export function ContractsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <Badge className={r.is_active ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}>
-                          {r.is_active ? 'Ativo' : 'Inativo'}
+                          {r.is_active ? t('contractsPage.active') : t('contractsPage.inactive')}
                         </Badge>
                       </td>
                       <td className="px-4 py-3">
                         {r.is_homologated ? (
                           <div className="space-y-0.5">
                             <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" variant="secondary">
-                              Homologado
+                              {t('contractsPage.homologatedBadge')}
                             </Badge>
                             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                               {r.homologated_at && <span>{r.homologated_at}</span>}
@@ -396,7 +398,7 @@ export function ContractsPage() {
                                   className="inline-flex items-center gap-0.5 text-primary hover:underline"
                                 >
                                   <FileText className="h-3 w-3" />
-                                  Comprov.
+                                  {t('contractsPage.proofShort')}
                                 </a>
                               )}
                             </div>
@@ -404,10 +406,10 @@ export function ContractsPage() {
                         ) : (
                           <div className="space-y-0.5">
                             <Badge className="bg-rose-500/10 text-rose-700 dark:text-rose-400" variant="secondary">
-                              Não homologado
+                              {t('contractsPage.notHomologatedBadge')}
                             </Badge>
                             {r.employee?.is_foreign && (
-                              <p className="text-[11px] text-amber-600 dark:text-amber-400">Estrangeiro (comprov. obrigatório)</p>
+                              <p className="text-[11px] text-amber-600 dark:text-amber-400">{t('contractsPage.foreignRequiredHint')}</p>
                             )}
                           </div>
                         )}
@@ -417,25 +419,25 @@ export function ContractsPage() {
                           <DocumentSignaturesButton
                             signableType="contract"
                             signableId={r.id}
-                            documentTitle={`Contrato #${r.id}`}
+                            documentTitle={t('contractsPage.contractNumberTitle', { id: r.id })}
                             compact
                           />
                           {canManage && (
                             <Button variant="ghost" size="sm" onClick={() => openHomologate(r)}>
                               <FileCheck className="h-3.5 w-3.5 mr-1" />
-                              Homologar
+                              {t('contractsPage.homologateBtn')}
                             </Button>
                           )}
                           {canManage && (
                             <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>
                               <Pencil className="h-3.5 w-3.5 mr-1" />
-                              Editar
+                              {t('contractsPage.editBtn')}
                             </Button>
                           )}
                           <Button asChild variant="ghost" size="sm">
                             <Link to={`/employees/${r.employee_id}`}>
                               <ExternalLink className="h-3.5 w-3.5 mr-1" />
-                              Perfil
+                              {t('contractsPage.profileBtn')}
                             </Link>
                           </Button>
                         </div>
@@ -452,17 +454,17 @@ export function ContractsPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editingContract ? 'Editar Contrato' : 'Novo Contrato'}</DialogTitle>
+            <DialogTitle>{editingContract ? t('contractsPage.editTitle') : t('contractsPage.createTitle')}</DialogTitle>
             <DialogDescription>
               {editingContract
-                ? `Atualize os dados do contrato de ${editingContract.employee?.full_name ?? `#${editingContract.employee_id}`}.`
-                : 'Pesquise e selecione o funcionário para registar um contrato.'}
+                ? t('contractsPage.editDesc', { name: editingContract.employee?.full_name ?? `#${editingContract.employee_id}` })
+                : t('contractsPage.createDesc')}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
             {!editingContract && (
               <div className="space-y-1.5">
-                <Label>Funcionário *</Label>
+                <Label>{t('contractsPage.employeeRequired')}</Label>
                 <EmployeeCombobox
                   value={form.employee_id}
                   onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
@@ -471,18 +473,18 @@ export function ContractsPage() {
             )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Tipo de Contrato</Label>
+                <Label>{t('contractsPage.contractTypeLabel')}</Label>
                 <Select value={form.contract_type} onValueChange={(v) => setForm((p) => ({ ...p, contract_type: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {Object.entries(contractTypeLabels).map(([k, label]) => (
-                      <SelectItem key={k} value={k}>{label}</SelectItem>
+                    {Object.entries(CONTRACT_TYPE_KEYS).map(([k, key]) => (
+                      <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Salário Base (AOA) *</Label>
+                <Label>{t('contractsPage.baseSalaryRequired')}</Label>
                 <Input
                   type="number"
                   min="0"
@@ -493,19 +495,19 @@ export function ContractsPage() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>Bónus Anual de Referência (AOA)</Label>
+              <Label>{t('contractsPage.annualBonusLabel')}</Label>
               <Input
                 type="number"
                 min="0"
                 step="0.01"
-                placeholder="Ex: 500000"
+                placeholder={t('contractsPage.annualBonusPlaceholder')}
                 value={form.annual_bonus_target}
                 onChange={(e) => setForm((p) => ({ ...p, annual_bonus_target: e.target.value }))}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Data de Início *</Label>
+                <Label>{t('contractsPage.startDateRequired')}</Label>
                 <Input
                   type="date"
                   value={form.start_date}
@@ -513,7 +515,7 @@ export function ContractsPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Data de Fim (opcional)</Label>
+                <Label>{t('contractsPage.endDateOptional')}</Label>
                 <Input
                   type="date"
                   min={form.start_date}
@@ -523,7 +525,7 @@ export function ContractsPage() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>Observações</Label>
+              <Label>{t('contractsPage.notesLabel')}</Label>
               <Textarea
                 rows={2}
                 value={form.notes}
@@ -532,13 +534,13 @@ export function ContractsPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>{t('contractsPage.cancel')}</Button>
             <Button
               disabled={!form.employee_id || !form.base_salary || !form.start_date || saveMutation.isPending}
               onClick={() => saveMutation.mutate()}
             >
               {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {editingContract ? 'Atualizar' : 'Guardar'}
+              {editingContract ? t('contractsPage.update') : t('contractsPage.save')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -555,17 +557,17 @@ export function ContractsPage() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Homologação do Contrato</DialogTitle>
+            <DialogTitle>{t('contractsPage.homologateModalTitle')}</DialogTitle>
             <DialogDescription>
               {homologateTarget?.employee?.full_name
-                ? `Contrato de ${homologateTarget.employee.full_name}`
-                : 'Atualize o estado de homologação do contrato.'}
+                ? t('contractsPage.homologateModalDescName', { name: homologateTarget.employee.full_name })
+                : t('contractsPage.homologateModalDescDefault')}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             {homologateTarget?.employee?.is_foreign && (
               <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-                Funcionário estrangeiro: é obrigatório anexar o comprovativo de homologação do contrato.
+                {t('contractsPage.foreignAlert')}
               </div>
             )}
 
@@ -576,13 +578,13 @@ export function ContractsPage() {
                 onChange={(e) => setHomologateForm((f) => ({ ...f, is_homologated: e.target.checked }))}
                 className="h-4 w-4 rounded border-input"
               />
-              Contrato homologado
+              {t('contractsPage.homologateCheckbox')}
             </label>
 
             {homologateForm.is_homologated && (
               <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <Label>Data de homologação</Label>
+                  <Label>{t('contractsPage.homologatedAtLabel')}</Label>
                   <Input
                     type="date"
                     value={homologateForm.homologated_at}
@@ -591,7 +593,7 @@ export function ContractsPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>
-                    Comprovativo de Homologação
+                    {t('contractsPage.homologationDocLabel')}
                     {homologateTarget?.employee?.is_foreign && !homologateTarget?.homologation_document_path ? ' *' : ''}
                   </Label>
                   <Input
@@ -607,7 +609,7 @@ export function ContractsPage() {
                       className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                     >
                       <FileText className="h-3.5 w-3.5" />
-                      Ver comprovativo atual
+                      {t('contractsPage.viewCurrentDoc')}
                     </a>
                   )}
                 </div>
@@ -621,7 +623,7 @@ export function ContractsPage() {
               onClick={() => setHomologateTarget(null)}
               disabled={homologateMutation.isPending}
             >
-              Cancelar
+              {t('contractsPage.cancel')}
             </Button>
             <Button
               type="button"
@@ -633,7 +635,7 @@ export function ContractsPage() {
               ) : (
                 <FileCheck className="mr-1.5 h-4 w-4" />
               )}
-              Guardar Homologação
+              {t('contractsPage.saveHomologation')}
             </Button>
           </DialogFooter>
         </DialogContent>

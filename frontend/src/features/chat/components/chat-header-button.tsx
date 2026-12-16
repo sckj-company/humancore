@@ -1,9 +1,11 @@
 import { MessageSquare } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { useChatStore } from '@/stores/chat-store'
 import { useGlobalChatUnreadCount } from '@/features/chat/use-chat-realtime'
 
 export function ChatHeaderButton() {
+  const { t } = useTranslation()
   const drawerOpen = useChatStore((s) => s.drawerOpen)
   const openDrawer = useChatStore((s) => s.openDrawer)
   const { data } = useGlobalChatUnreadCount(drawerOpen)
@@ -16,8 +18,8 @@ export function ChatHeaderButton() {
       size="icon-sm"
       className="relative"
       onClick={() => openDrawer()}
-      title="Chat da equipa"
-      aria-label="Abrir chat"
+      title={t('chat.teamChat')}
+      aria-label={t('chat.openChatAria')}
     >
       <MessageSquare className="h-4 w-4" />
       {unread > 0 && (

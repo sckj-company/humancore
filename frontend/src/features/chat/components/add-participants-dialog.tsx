@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { Loader2, Search, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { chatApi } from '../chat-api'
@@ -37,6 +38,7 @@ interface AddParticipantsDialogProps {
 }
 
 export function AddParticipantsDialog({ open, onOpenChange, conversation, onUpdated }: AddParticipantsDialogProps) {
+  const { t } = useTranslation()
   const [search, setSearch] = useState('')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [groupTitle, setGroupTitle] = useState('')
@@ -64,14 +66,14 @@ export function AddParticipantsDialog({ open, onOpenChange, conversation, onUpda
         group_title: conversation.type === 'direct' && groupTitle.trim() ? groupTitle.trim() : undefined,
       }),
     onSuccess: (updated) => {
-      toast.success('Colegas adicionados à conversa.')
+      toast.success(t('chat.addParticipants.addedToast'))
       onUpdated(updated)
       setSelectedIds([])
       setGroupTitle('')
       setSearch('')
       onOpenChange(false)
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'Não foi possível adicionar colegas.')),
+    onError: (err) => toast.error(getApiErrorMessage(err, t('chat.addParticipants.addError'))),
   })
 
   const toggle = (id: number) => {
@@ -84,23 +86,23 @@ export function AddParticipantsDialog({ open, onOpenChange, conversation, onUpda
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="h-5 w-5 text-primary" />
-            Adicionar colegas à conversa
+            {t('chat.addParticipants.title')}
           </DialogTitle>
           <DialogDescription>
             {conversation.type === 'direct'
-              ? 'Ao adicionar outro colega, esta conversa direta será convertida automaticamente em grupo.'
-              : 'Selecione os colegas que deseja incluir nesta conversa.'}
+              ? t('chat.addParticipants.directDesc')
+              : t('chat.addParticipants.groupDesc')}
           </DialogDescription>
         </DialogHeader>
 
         {conversation.type === 'direct' && (
           <div>
-            <Label htmlFor="new-group-name">Nome do grupo (opcional)</Label>
+            <Label htmlFor="new-group-name">{t('chat.addParticipants.groupNameOptional')}</Label>
             <Input
               id="new-group-name"
               value={groupTitle}
               onChange={(e) => setGroupTitle(e.target.value)}
-              placeholder="Ex: Alinhamento RH & Operações"
+              placeholder={t('chat.addParticipants.groupNamePlaceholder')}
               className="mt-1"
             />
           </div>
@@ -111,7 +113,7 @@ export function AddParticipantsDialog({ open, onOpenChange, conversation, onUpda
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Pesquisar colega..."
+            placeholder={t('chat.addParticipants.searchPlaceholder')}
             className="pl-9"
           />
         </div>
@@ -123,7 +125,7 @@ export function AddParticipantsDialog({ open, onOpenChange, conversation, onUpda
             </div>
           ) : availableColleagues.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              Todos os colegas disponíveis já estão na conversa.
+              {t('chat.addParticipants.allIncluded')}
             </p>
           ) : (
             availableColleagues.map((c) => {
@@ -150,7 +152,7 @@ export function AddParticipantsDialog({ open, onOpenChange, conversation, onUpda
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancelar
+            {t('chat.addParticipants.cancel')}
           </Button>
           <Button
             type="button"
@@ -158,7 +160,7 @@ export function AddParticipantsDialog({ open, onOpenChange, conversation, onUpda
             onClick={() => mutation.mutate()}
           >
             {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Adicionar ({selectedIds.length})
+            {t('chat.addParticipants.addBtn', { count: selectedIds.length })}
           </Button>
         </DialogFooter>
       </DialogContent>

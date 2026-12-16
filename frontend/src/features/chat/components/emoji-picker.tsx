@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Smile, Search } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -159,6 +160,7 @@ interface EmojiPickerProps {
 }
 
 export function EmojiPicker({ onSelect, disabled }: EmojiPickerProps) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [activeCat, setActiveCat] = useState<string>('faces')
@@ -185,8 +187,8 @@ export function EmojiPicker({ onSelect, disabled }: EmojiPickerProps) {
           variant="ghost"
           size="icon-sm"
           disabled={disabled}
-          title="Inserir emoji"
-          aria-label="Inserir emoji"
+          title={t('chat.emoji.insertTitle')}
+          aria-label={t('chat.emoji.insertTitle')}
         >
           <Smile className="h-4 w-4 text-muted-foreground" />
         </Button>
@@ -197,7 +199,7 @@ export function EmojiPicker({ onSelect, disabled }: EmojiPickerProps) {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Pesquisar emoji..."
+            placeholder={t('chat.emoji.searchPlaceholder')}
             className="h-8 pl-8 text-xs"
           />
         </div>
@@ -211,7 +213,7 @@ export function EmojiPicker({ onSelect, disabled }: EmojiPickerProps) {
                 className={`rounded px-2 py-1 text-xs transition-colors ${
                   activeCat === 'recent' ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'
                 }`}
-                title="Recentes"
+                title={t('chat.emoji.recentTitle')}
               >
                 🕒
               </button>
@@ -224,7 +226,7 @@ export function EmojiPicker({ onSelect, disabled }: EmojiPickerProps) {
                 className={`rounded px-2 py-1 text-xs transition-colors ${
                   activeCat === cat.id ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'
                 }`}
-                title={cat.label}
+                title={t(`chat.emoji.categories.${cat.id}`, { defaultValue: cat.label })}
               >
                 {cat.icon}
               </button>
@@ -247,7 +249,7 @@ export function EmojiPicker({ onSelect, disabled }: EmojiPickerProps) {
               ))
             ) : (
               <div className="col-span-8 py-4 text-center text-xs text-muted-foreground">
-                Nenhum emoji encontrado
+                {t('chat.emoji.empty')}
               </div>
             )
           ) : activeCat === 'recent' && recents.length > 0 ? (

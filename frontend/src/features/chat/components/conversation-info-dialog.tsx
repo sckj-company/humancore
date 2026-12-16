@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { ExternalLink, LogOut, Trash2, UserPlus, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -27,20 +28,6 @@ function getInitials(name?: string | null): string {
     .join('')
 }
 
-function formatReadTime(iso?: string | null): string {
-  if (!iso) return 'Ainda não visualizou'
-  try {
-    return `Visto ${new Intl.DateTimeFormat('pt-PT', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(iso))}`
-  } catch {
-    return 'Visualizado'
-  }
-}
-
 interface ConversationInfoDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -58,25 +45,42 @@ export function ConversationInfoDialog({
   onUpdated,
   onLeftConversation,
 }: ConversationInfoDialogProps) {
+  const { t, i18n } = useTranslation()
+  const dateLocale = i18n.language === 'zh' ? 'zh-CN' : i18n.language === 'en' ? 'en-US' : 'pt-PT'
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
   const myParticipant = conversation.participants.find((p) => Number(p.user_id) === Number(user?.id))
   const canManage =
     myParticipant?.role === 'owner' || hasAnyRole(user, ['admin', 'super-admin'])
 
+  const formatReadTime = (iso?: string | null): string => {
+    if (!iso) return t('chat.infoDialog.notSeenYet')
+    try {
+      const formatted = new Intl.DateTimeFormat(dateLocale, {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(iso))
+      return t('chat.infoDialog.seenAt', { date: formatted })
+    } catch {
+      return t('chat.infoDialog.seenFallback')
+    }
+  }
+
   const removeMutation = useMutation({
     mutationFn: (userId: number) => chatApi.removeParticipant(conversation.id, userId),
     onSuccess: (updated, userId) => {
       if (Number(userId) === Number(user?.id)) {
-        toast.success('Saiu da conversa.')
+        toast.success(t('chat.infoDialog.leftToast'))
         onOpenChange(false)
         onLeftConversation()
       } else {
-        toast.success('Participante removido.')
+        toast.success(t('chat.infoDialog.removedToast'))
         onUpdated(updated)
       }
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'Não foi possível atualizar os participantes.')),
+    onError: (err) => toast.error(getApiErrorMessage(err, t('chat.infoDialog.updateError'))),
   })
 
   return (
@@ -88,7 +92,7 @@ export function ConversationInfoDialog({
             <span className="truncate">{conversation.display_title}</span>
           </DialogTitle>
           <DialogDescription>
-            {conversation.description || `${conversation.participants.length} participante(s) na conversa`}
+            {conversation.description || t('chat.participantsCount', { count: conversation.participants.length })}
           </DialogDescription>
         </DialogHeader>
 
@@ -103,14 +107,16 @@ export function ConversationInfoDialog({
               navigate(conversation.context_url!)
             }}
           >
-            <span className="truncate">Abrir {conversation.context_label || 'registo associado'}</span>
+            <span className="truncate">
+              {t('chat.infoDialog.openPrefix', { label: conversation.context_label || t('chat.infoDialog.associatedRecord') })}
+            </span>
             <ExternalLink className="h-3.5 w-3.5 shrink-0" />
           </Button>
         )}
 
         <div className="flex items-center justify-between pt-1">
           <span className="text-xs font-medium text-muted-foreground">
-            Participantes ({conversation.participants.length})
+            {t('chat.infoDialog.participantsHeader', { count: conversation.participants.length })}
           </span>
           <Button
             type="button"
@@ -122,7 +128,7 @@ export function ConversationInfoDialog({
             }}
           >
             <UserPlus className="mr-1.5 h-3.5 w-3.5" />
-            Adicionar colegas
+            {t('chat.infoDialog.addColleagues')}
           </Button>
         </div>
 
@@ -138,11 +144,11 @@ export function ConversationInfoDialog({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <p className="truncate text-sm font-medium">
-                      {p.name} {isSelf ? '(Você)' : ''}
+                      {p.name} {isSelf ? t('chat.infoDialog.youSuffix') : ''}
                     </p>
                     {p.role === 'owner' && (
                       <Badge variant="secondary" className="text-[10px]">
-                        Criador
+                        {t('chat.infoDialog.ownerBadge')}
                       </Badge>
                     )}
                   </div>
@@ -155,7 +161,7 @@ export function ConversationInfoDialog({
                     size="icon-sm"
                     disabled={removeMutation.isPending}
                     onClick={() => removeMutation.mutate(p.user_id)}
-                    title="Remover da conversa"
+                    title={t('chat.infoDialog.removeTitle')}
                   >
                     <Trash2 className="h-3.5 w-3.5 text-destructive" />
                   </Button>
@@ -174,7 +180,7 @@ export function ConversationInfoDialog({
             onClick={() => removeMutation.mutate(user.id)}
           >
             <LogOut className="mr-2 h-4 w-4" />
-            Sair da conversa
+            {t('chat.infoDialog.leaveBtn')}
           </Button>
         )}
       </DialogContent>

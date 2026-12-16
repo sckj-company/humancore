@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { Award, Calculator, CheckCircle2, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -20,26 +21,14 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import type { AnnualPerformanceSummaryRow } from '@/types'
 
-const MONTH_LABELS = [
-  { key: '01', label: 'Jan' },
-  { key: '02', label: 'Fev' },
-  { key: '03', label: 'Mar' },
-  { key: '04', label: 'Abr' },
-  { key: '05', label: 'Mai' },
-  { key: '06', label: 'Jun' },
-  { key: '07', label: 'Jul' },
-  { key: '08', label: 'Ago' },
-  { key: '09', label: 'Set' },
-  { key: '10', label: 'Out' },
-  { key: '11', label: 'Nov' },
-  { key: '12', label: 'Dez' },
-]
+const MONTH_KEYS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'] as const
 
 function fmtMoney(val: number) {
   return new Intl.NumberFormat('pt-AO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val)
 }
 
 export function PerformanceAnnualPage() {
+  const { t } = useTranslation()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_performance')
@@ -64,7 +53,7 @@ export function PerformanceAnnualPage() {
 
   const calculateMutation = useMutation({
     mutationFn: () => {
-      if (!calcTarget) throw new Error('Colaborador não selecionado')
+      if (!calcTarget) throw new Error(t('performance.annual.noEmployeeSelectedError'))
       return api.post('performance/annual-bonus/calculate', {
         employee_id: calcTarget.employee_id,
         reference_year: year,
@@ -74,11 +63,11 @@ export function PerformanceAnnualPage() {
       })
     },
     onSuccess: () => {
-      toast.success('Bónus anual calculado com sucesso.')
+      toast.success(t('performance.annual.calculatedToast'))
       setCalcTarget(null)
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao calcular bónus anual.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('performance.annual.calculateError'))),
   })
 
   const approveMutation = useMutation({
@@ -87,11 +76,11 @@ export function PerformanceAnnualPage() {
         payment_reference_month: row.annual_bonus?.payment_reference_month || `${year}-12`,
       }),
     onSuccess: () => {
-      toast.success('Bónus anual aprovado e enviado para Bónus de Desempenho!')
+      toast.success(t('performance.annual.approvedToast'))
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       qc.invalidateQueries({ queryKey: ['bonuses'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao aprovar bónus anual.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('performance.annual.approveError'))),
   })
 
   const openCalcDialog = (row: AnnualPerformanceSummaryRow) => {
@@ -106,14 +95,14 @@ export function PerformanceAnnualPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Avaliação Anual & Bónus"
-        description="Consolidação das médias mensais (até 100%) cruzadas com o bónus anual definido no contrato."
+        title={t('performance.annual.title')}
+        description={t('performance.annual.description')}
       />
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="space-y-1.5">
-            <Label className="text-xs">Ano</Label>
+            <Label className="text-xs">{t('performance.annual.yearLabel')}</Label>
             <Input
               type="number"
               className="w-[120px]"
@@ -124,11 +113,11 @@ export function PerformanceAnnualPage() {
             />
           </div>
           <div className="flex-1 min-w-[220px] space-y-1.5">
-            <Label className="text-xs">Pesquisar colaborador</Label>
+            <Label className="text-xs">{t('performance.annual.searchEmployeeLabel')}</Label>
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome ou código..."
+              placeholder={t('performance.annual.searchEmployeePlaceholder')}
             />
           </div>
         </CardContent>
@@ -137,9 +126,9 @@ export function PerformanceAnnualPage() {
       {summaryQuery.isLoading ? (
         <LoadingState />
       ) : summaryQuery.isError ? (
-        <ErrorState message="Erro ao carregar consolidação anual." onRetry={summaryQuery.refetch} />
+        <ErrorState message={t('performance.annual.loadError')} onRetry={summaryQuery.refetch} />
       ) : rows.length === 0 ? (
-        <EmptyState title="Sem colaboradores ativos encontrados." />
+        <EmptyState title={t('performance.annual.emptyTitle')} />
       ) : (
         <Card>
           <CardContent className="p-0">
@@ -147,13 +136,13 @@ export function PerformanceAnnualPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-                    <th className="px-4 py-3 font-medium">Colaborador</th>
-                    <th className="px-4 py-3 font-medium">Meses Avaliados ({year})</th>
-                    <th className="px-4 py-3 font-medium text-right">Média Anual</th>
-                    <th className="px-4 py-3 font-medium text-right">Bónus Anual (Contrato)</th>
-                    <th className="px-4 py-3 font-medium text-right">Valor a Receber</th>
-                    <th className="px-4 py-3 font-medium">Estado</th>
-                    <th className="px-4 py-3 text-right font-medium">Ações</th>
+                    <th className="px-4 py-3 font-medium">{t('performance.annual.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('performance.annual.colEvaluatedMonths', { year })}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('performance.annual.colAnnualAvg')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('performance.annual.colContractBonus')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('performance.annual.colReceivableAmount')}</th>
+                    <th className="px-4 py-3 font-medium">{t('performance.annual.colStatus')}</th>
+                    <th className="px-4 py-3 text-right font-medium">{t('performance.annual.colActions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -172,12 +161,13 @@ export function PerformanceAnnualPage() {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex flex-wrap gap-1">
-                            {MONTH_LABELS.map((m) => {
-                              const entry = row.months[m.key]
+                            {MONTH_KEYS.map((mKey) => {
+                              const mLabel = t(`performance.annual.monthsShort.${mKey}`)
+                              const entry = row.months[mKey]
                               if (!entry) {
                                 return (
-                                  <span key={m.key} className="rounded bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                    {m.label}: —
+                                  <span key={mKey} className="rounded bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                    {mLabel}: —
                                   </span>
                                 )
                               }
@@ -189,25 +179,25 @@ export function PerformanceAnnualPage() {
                                     : 'bg-warning/15 text-warning'
                               return (
                                 <span
-                                  key={m.key}
-                                  title={`${m.label}: ${entry.percentage.toFixed(1)}% (${entry.status})`}
+                                  key={mKey}
+                                  title={`${mLabel}: ${entry.percentage.toFixed(1)}% (${entry.status})`}
                                   className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${colorClass}`}
                                 >
-                                  {m.label}: {entry.percentage.toFixed(0)}%
+                                  {mLabel}: {entry.percentage.toFixed(0)}%
                                 </span>
                               )
                             })}
                           </div>
                           <div className="mt-1 text-xs text-muted-foreground">
-                            {row.months_evaluated} aprovado(s)
-                            {row.pending_months > 0 ? ` · ${row.pending_months} pendente(s)` : ''}
+                            {t('performance.annual.approvedMonthsCount', { count: row.months_evaluated })}
+                            {row.pending_months > 0 ? ` · ${t('performance.annual.pendingMonthsCount', { count: row.pending_months })}` : ''}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right font-semibold">
                           {row.average_percentage.toFixed(2)}%
                         </td>
                         <td className="px-4 py-3 text-right font-mono text-xs">
-                          {row.annual_bonus_target > 0 ? `${fmtMoney(row.annual_bonus_target)} AOA` : 'Não definido'}
+                          {row.annual_bonus_target > 0 ? `${fmtMoney(row.annual_bonus_target)} AOA` : t('performance.annual.notDefined')}
                         </td>
                         <td className="px-4 py-3 text-right font-mono font-semibold text-primary">
                           {fmtMoney(finalAmount)} AOA
@@ -218,7 +208,7 @@ export function PerformanceAnnualPage() {
                               {saved.status_label}
                             </Badge>
                           ) : (
-                            <Badge variant="outline">Por calcular</Badge>
+                            <Badge variant="outline">{t('performance.annual.toCalculate')}</Badge>
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -232,7 +222,7 @@ export function PerformanceAnnualPage() {
                                   onClick={() => openCalcDialog(row)}
                                 >
                                   <Calculator className="mr-1 h-3.5 w-3.5" />
-                                  {saved ? 'Recalcular' : 'Calcular'}
+                                  {saved ? t('performance.annual.recalculateBtn') : t('performance.annual.calculateBtn')}
                                 </Button>
                               )}
                               {saved && saved.status === 'draft' && (
@@ -242,13 +232,13 @@ export function PerformanceAnnualPage() {
                                   disabled={approveMutation.isPending}
                                 >
                                   <Award className="mr-1 h-3.5 w-3.5" />
-                                  Aprovar & Gerar Bónus
+                                  {t('performance.annual.approveGenerateBtn')}
                                 </Button>
                               )}
                               {isApproved && (
                                 <span className="inline-flex items-center gap-1 text-xs text-success">
                                   <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Enviado ({saved?.payment_reference_month})
+                                  {t('performance.annual.sentBadge', { month: saved?.payment_reference_month ?? '' })}
                                 </span>
                               )}
                             </div>
@@ -267,26 +257,26 @@ export function PerformanceAnnualPage() {
       <Dialog open={!!calcTarget} onOpenChange={(o) => !o && setCalcTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Calcular Bónus Anual — {calcTarget?.full_name}</DialogTitle>
+            <DialogTitle>{t('performance.annual.calcModalTitle', { name: calcTarget?.full_name ?? '' })}</DialogTitle>
             <DialogDescription>
-              Média apurada em {calcTarget?.months_evaluated ?? 0} mês(es) avaliado(s):{' '}
-              <strong>{calcTarget?.average_percentage.toFixed(2)}%</strong> (limite máximo 100%).
+              {t('performance.annual.calcModalDescPrefix', { count: calcTarget?.months_evaluated ?? 0 })}{' '}
+              <strong>{calcTarget?.average_percentage.toFixed(2)}%</strong> {t('performance.annual.calcModalDescSuffix')}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <Label>Valor Base de Bónus Anual (AOA)</Label>
+              <Label>{t('performance.annual.baseBonusLabel')}</Label>
               <Input
                 type="number"
                 min={0}
                 step="0.01"
                 value={overrideTarget}
                 onChange={(e) => setOverrideTarget(e.target.value)}
-                placeholder="Definido no contrato"
+                placeholder={t('performance.annual.baseBonusPlaceholder')}
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Mês de Pagamento na Folha (YYYY-MM)</Label>
+              <Label>{t('performance.annual.paymentMonthLabel')}</Label>
               <Input
                 type="month"
                 value={paymentMonth}
@@ -295,7 +285,7 @@ export function PerformanceAnnualPage() {
             </div>
             <div className="rounded-md bg-muted/50 p-3 text-sm">
               <div className="flex justify-between">
-                <span>Valor Apurado:</span>
+                <span>{t('performance.annual.calculatedAmountLabel')}</span>
                 <strong className="text-primary">
                   {fmtMoney(
                     (Number(overrideTarget || 0) * ((calcTarget?.average_percentage ?? 0) / 100))
@@ -305,18 +295,18 @@ export function PerformanceAnnualPage() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>Notas (opcional)</Label>
-              <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Observações do fecho anual..." />
+              <Label>{t('performance.annual.notesOptionalLabel')}</Label>
+              <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('performance.annual.notesPlaceholder')} />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCalcTarget(null)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setCalcTarget(null)}>{t('common.cancel')}</Button>
             <Button
               onClick={() => calculateMutation.mutate()}
               disabled={!overrideTarget || Number(overrideTarget) <= 0 || calculateMutation.isPending}
             >
               {calculateMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Gravar Cálculo
+              {t('performance.annual.saveCalculationBtn')}
             </Button>
           </DialogFooter>
         </DialogContent>

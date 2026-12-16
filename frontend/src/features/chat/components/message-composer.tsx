@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Paperclip, Send, X, FileText, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -17,6 +18,7 @@ const MAX_FILES = 5
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024
 
 export function MessageComposer({ onSend, disabled, sending, uploadProgress }: MessageComposerProps) {
+  const { t } = useTranslation()
   const [body, setBody] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [isDragging, setIsDragging] = useState(false)
@@ -28,11 +30,11 @@ export function MessageComposer({ onSend, disabled, sending, uploadProgress }: M
     const next: File[] = [...files]
     for (const file of list) {
       if (next.length >= MAX_FILES) {
-        toast.warning(`Máximo de ${MAX_FILES} ficheiros por mensagem.`)
+        toast.warning(t('chat.composer.maxFilesWarning', { max: MAX_FILES }))
         break
       }
       if (file.size > MAX_FILE_SIZE_BYTES) {
-        toast.error(`"${file.name}" excede o limite de 15 MB.`)
+        toast.error(t('chat.composer.maxSizeError', { name: file.name }))
         continue
       }
       next.push(file)
@@ -122,7 +124,7 @@ export function MessageComposer({ onSend, disabled, sending, uploadProgress }: M
                 type="button"
                 onClick={() => removeFile(idx)}
                 className="ml-0.5 rounded-full p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
-                aria-label="Remover ficheiro"
+                aria-label={t('chat.composer.removeFileAria')}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -160,8 +162,8 @@ export function MessageComposer({ onSend, disabled, sending, uploadProgress }: M
           size="icon-sm"
           disabled={disabled || sending}
           onClick={() => fileInputRef.current?.click()}
-          title="Anexar ficheiros"
-          aria-label="Anexar ficheiros"
+          title={t('chat.composer.attachFilesTitle')}
+          aria-label={t('chat.composer.attachFilesTitle')}
         >
           <Paperclip className="h-4 w-4 text-muted-foreground" />
         </Button>
@@ -172,7 +174,7 @@ export function MessageComposer({ onSend, disabled, sending, uploadProgress }: M
           onChange={(e) => setBody(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder="Escreva uma mensagem... (Enter para enviar, Shift+Enter quebra linha)"
+          placeholder={t('chat.composer.placeholder')}
           rows={1}
           disabled={disabled}
           className="max-h-32 min-h-[38px] flex-1 resize-none py-2 text-sm"
@@ -183,8 +185,8 @@ export function MessageComposer({ onSend, disabled, sending, uploadProgress }: M
           size="icon-sm"
           disabled={disabled || sending || (body.trim() === '' && files.length === 0)}
           onClick={() => void handleSubmit()}
-          title="Enviar mensagem"
-          aria-label="Enviar mensagem"
+          title={t('chat.composer.sendTitle')}
+          aria-label={t('chat.composer.sendTitle')}
         >
           {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
         </Button>

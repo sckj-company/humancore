@@ -8,6 +8,7 @@ interface BreadcrumbProps {
 
 const segments: Record<string, string> = {
   dashboard: 'nav.dashboard',
+  chat: 'nav.chat',
   employees: 'nav.employees',
   contracts: 'nav.contracts',
   assets: 'nav.assets',
@@ -27,7 +28,9 @@ const segments: Record<string, string> = {
   debits: 'nav.deductions_debits',
   others: 'nav.deductions_others',
   bonuses: 'nav.group_bonuses',
-  performance: 'nav.bonuses_performance',
+  performance: 'nav.performance',
+  monthly: 'nav.performance_monthly',
+  annual: 'nav.performance_annual',
   'caminha-juntos': 'nav.bonuses_caminha_juntos',
   benefits: 'nav.benefits',
   payroll: 'nav.payroll',
@@ -43,9 +46,13 @@ const segments: Record<string, string> = {
   reports: 'nav.reports',
   headcount: 'reports.tabs.headcount',
   turnover: 'reports.tabs.turnover',
+  audits: 'nav.audits',
   settings: 'nav.settings',
   remuneration: 'nav.settings_remuneration',
   discounts: 'nav.settings_discounts',
+  'payroll-components': 'nav.salaryComponents',
+  'payroll-tax-rules': 'nav.tax_rules_inss',
+  'email-templates': 'nav.emailTemplates',
   team: 'nav.team',
   billing: 'nav.billing',
   profile: 'nav.profile',
@@ -65,6 +72,24 @@ const segments: Record<string, string> = {
   new: 'employees.add',
 }
 
+const contextualSegments: Record<string, Record<string, string>> = {
+  bonuses: {
+    performance: 'nav.bonuses_performance',
+    others: 'nav.bonuses_others',
+  },
+  settings: {
+    documents: 'nav.settings_documents',
+  },
+  'payroll-tax-rules': {
+    inss: 'nav.tax_rules_inss',
+    irt: 'nav.tax_rules_irt',
+  },
+  reports: {
+    payroll: 'reports.tabs.payroll',
+    attendance: 'reports.tabs.attendance',
+  },
+}
+
 export function PageBreadcrumb({ pathname }: BreadcrumbProps) {
   const { t } = useTranslation()
   const parts = pathname.split('/').filter(Boolean)
@@ -80,7 +105,8 @@ export function PageBreadcrumb({ pathname }: BreadcrumbProps) {
       crumbs.push({ label: `#${seg}`, href: acc })
       return
     }
-    const key = segments[seg]
+    const prevSeg = idx > 0 ? parts[idx - 1] : ''
+    const key = contextualSegments[prevSeg]?.[seg] ?? segments[seg]
     const label = key ? t(key, { defaultValue: seg }) : seg
     crumbs.push({ label, href: acc })
   })

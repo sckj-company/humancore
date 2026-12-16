@@ -61,31 +61,31 @@ interface EmployeeAssetsTabProps {
   locale: string
 }
 
-const CATEGORY_OPTIONS: Array<{ value: EmployeeAssetCategory; label: string }> = [
-  { value: 'computer', label: 'Computador / Portátil' },
-  { value: 'phone', label: 'Telemóvel / Tablet' },
-  { value: 'vehicle', label: 'Viatura / Motorizada' },
-  { value: 'uniform', label: 'Fardamento / EPI' },
-  { value: 'tool', label: 'Ferramenta / Equipamento Técnico' },
-  { value: 'furniture', label: 'Mobiliário' },
-  { value: 'access_card', label: 'Cartão de Acesso / Chaves' },
-  { value: 'other', label: 'Outro Activo' },
+const CATEGORY_OPTIONS: Array<{ value: EmployeeAssetCategory; labelKey: string }> = [
+  { value: 'computer', labelKey: 'assetsPage.categories.computer' },
+  { value: 'phone', labelKey: 'assetsPage.categories.phone' },
+  { value: 'vehicle', labelKey: 'assetsPage.categories.vehicle' },
+  { value: 'uniform', labelKey: 'assetsPage.categories.uniform' },
+  { value: 'tool', labelKey: 'assetsPage.categories.tool' },
+  { value: 'furniture', labelKey: 'assetsPage.categories.furniture' },
+  { value: 'access_card', labelKey: 'assetsPage.categories.access_card' },
+  { value: 'other', labelKey: 'assetsPage.categories.other' },
 ]
 
-const CONDITION_OPTIONS: Array<{ value: EmployeeAssetCondition; label: string; color: string }> = [
-  { value: 'new', label: 'Novo', color: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30' },
-  { value: 'good', label: 'Bom estado', color: 'bg-sky-500/10 text-sky-700 border-sky-500/30' },
-  { value: 'fair', label: 'Uso normal / Razoável', color: 'bg-amber-500/10 text-amber-700 border-amber-500/30' },
-  { value: 'damaged', label: 'Danificado / Avariado', color: 'bg-orange-500/15 text-orange-700 border-orange-500/30' },
-  { value: 'lost', label: 'Extraviado / Perdido', color: 'bg-destructive/15 text-destructive border-destructive/30' },
+const CONDITION_OPTIONS: Array<{ value: EmployeeAssetCondition; labelKey: string; color: string }> = [
+  { value: 'new', labelKey: 'assetsPage.conditions.new', color: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30' },
+  { value: 'good', labelKey: 'assetsPage.conditions.good', color: 'bg-sky-500/10 text-sky-700 border-sky-500/30' },
+  { value: 'fair', labelKey: 'assetsPage.conditions.fair', color: 'bg-amber-500/10 text-amber-700 border-amber-500/30' },
+  { value: 'damaged', labelKey: 'assetsPage.conditions.damaged', color: 'bg-orange-500/15 text-orange-700 border-orange-500/30' },
+  { value: 'lost', labelKey: 'assetsPage.conditions.lost', color: 'bg-destructive/15 text-destructive border-destructive/30' },
 ]
 
-const STATUS_OPTIONS: Array<{ value: EmployeeAssetStatus; label: string; color: string }> = [
-  { value: 'assigned', label: 'Atribuído / Em posse', color: 'bg-primary/10 text-primary border-primary/30' },
-  { value: 'returned', label: 'Devolvido', color: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30' },
-  { value: 'damaged_pending', label: 'Danificado (Pendente imputação)', color: 'bg-orange-500/15 text-orange-700 border-orange-500/30' },
-  { value: 'lost_unreturned', label: 'Extraviado / Não devolvido', color: 'bg-destructive/15 text-destructive border-destructive/30' },
-  { value: 'maintenance', label: 'Em manutenção', color: 'bg-amber-500/10 text-amber-700 border-amber-500/30' },
+const STATUS_OPTIONS: Array<{ value: EmployeeAssetStatus; labelKey: string; color: string }> = [
+  { value: 'assigned', labelKey: 'assetsPage.statuses.assigned', color: 'bg-primary/10 text-primary border-primary/30' },
+  { value: 'returned', labelKey: 'assetsPage.statuses.returned', color: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30' },
+  { value: 'damaged_pending', labelKey: 'assetsPage.statuses.damaged_pending_full', color: 'bg-orange-500/15 text-orange-700 border-orange-500/30' },
+  { value: 'lost_unreturned', labelKey: 'assetsPage.statuses.lost_unreturned', color: 'bg-destructive/15 text-destructive border-destructive/30' },
+  { value: 'maintenance', labelKey: 'assetsPage.statuses.maintenance', color: 'bg-amber-500/10 text-amber-700 border-amber-500/30' },
 ]
 
 function CategoryIcon({ category }: { category: EmployeeAssetCategory }) {
@@ -241,7 +241,7 @@ export function EmployeeAssetsTab({
           `termo-recebimento-${employeeId}.pdf`,
         )
       } catch (e) {
-        toast.error(getApiErrorMessage(e, 'Erro ao gerar Termo de Recebimento PDF.'))
+        toast.error(getApiErrorMessage(e, t('assetsPage.receiptPdfError')))
       } finally {
         setDownloadingReceipt(false)
       }
@@ -316,7 +316,7 @@ export function EmployeeAssetsTab({
         editingAsset
           ? t('employeeDetail.assets.updated', { defaultValue: 'Activo atualizado com sucesso.' })
           : items.length > 1
-            ? `${items.length} activos atribuídos ao funcionário.`
+            ? t('assetsPage.createdMultipleToast', { count: items.length })
             : t('employeeDetail.assets.created', { defaultValue: 'Activo atribuído ao funcionário.' }),
       )
       setDialogOpen(false)
@@ -351,7 +351,7 @@ export function EmployeeAssetsTab({
             </p>
             <p className="text-xl font-bold text-foreground">
               {summary.assigned_count}{' '}
-              <span className="text-xs font-normal text-muted-foreground">/ {summary.total_count} total</span>
+              <span className="text-xs font-normal text-muted-foreground">{t('assetsPage.tab.totalSuffix', { total: summary.total_count })}</span>
             </p>
           </div>
         </Card>
@@ -427,7 +427,7 @@ export function EmployeeAssetsTab({
                   ) : (
                     <FileText className="h-4 w-4" />
                   )}
-                  Termo de Recebimento (PDF)
+                  {t('assetsPage.tab.receiptPdfBtn')}
                 </Button>
               )}
               {canManage && (
@@ -454,13 +454,13 @@ export function EmployeeAssetsTab({
             </div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="h-9 w-full sm:w-52">
-                <SelectValue placeholder="Estado do activo" />
+                <SelectValue placeholder={t('assetsPage.statusPlaceholder')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos os estados</SelectItem>
+                <SelectItem value="all">{t('assetsPage.allStatuses')}</SelectItem>
                 {STATUS_OPTIONS.map((opt) => (
                   <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
+                    {t(opt.labelKey)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -470,7 +470,7 @@ export function EmployeeAssetsTab({
           {isLoading ? (
             <div className="flex items-center justify-center py-12 text-muted-foreground text-sm">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              A carregar activos atribuídos...
+              {t('assetsPage.tab.loadingAssigned')}
             </div>
           ) : filteredAssets.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border py-12 text-center">
@@ -497,15 +497,15 @@ export function EmployeeAssetsTab({
               <table className="w-full min-w-[820px] text-sm">
                 <thead>
                   <tr className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-                    <th className="px-4 py-3 font-semibold">Activo / Equipamento</th>
-                    <th className="px-4 py-3 font-semibold">Código / Nº Série</th>
-                    <th className="px-4 py-3 font-semibold">Condição</th>
-                    <th className="px-4 py-3 font-semibold">Estado Atual</th>
-                    <th className="px-4 py-3 font-semibold text-right">Valor Estimado</th>
-                    <th className="px-4 py-3 font-semibold text-right">Imputável / Pendente</th>
-                    <th className="px-4 py-3 font-semibold">Datas</th>
-                    <th className="px-4 py-3 font-semibold">Termo / Assinatura</th>
-                    {canManage && <th className="px-4 py-3 font-semibold text-right">Ações</th>}
+                    <th className="px-4 py-3 font-semibold">{t('assetsPage.colAssetEquipment')}</th>
+                    <th className="px-4 py-3 font-semibold">{t('assetsPage.colCodeSerial')}</th>
+                    <th className="px-4 py-3 font-semibold">{t('assetsPage.colCondition')}</th>
+                    <th className="px-4 py-3 font-semibold">{t('assetsPage.colCurrentStatus')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{t('assetsPage.colEstimatedValue')}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{t('assetsPage.colChargeablePending')}</th>
+                    <th className="px-4 py-3 font-semibold">{t('assetsPage.colDates')}</th>
+                    <th className="px-4 py-3 font-semibold">{t('assetsPage.colReceiptSignature')}</th>
+                    {canManage && <th className="px-4 py-3 font-semibold text-right">{t('assetsPage.colActions')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -523,7 +523,7 @@ export function EmployeeAssetsTab({
                             <div>
                               <p className="font-semibold text-foreground">{asset.name}</p>
                               <p className="text-xs text-muted-foreground">
-                                {asset.category_label}
+                                {t(`assetsPage.categories.${asset.category}`, { defaultValue: asset.category_label })}
                                 {asset.brand_model ? ` · ${asset.brand_model}` : ''}
                               </p>
                               {asset.notes && (
@@ -542,17 +542,17 @@ export function EmployeeAssetsTab({
                         </td>
                         <td className="px-4 py-3">
                           <Badge variant="outline" className={`text-xs ${conditionOpt?.color ?? ''}`}>
-                            {conditionOpt?.label ?? asset.condition_label ?? asset.condition}
+                            {conditionOpt ? t(conditionOpt.labelKey) : (asset.condition_label ?? asset.condition)}
                           </Badge>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex flex-col items-start gap-1">
                             <Badge variant="outline" className={`text-xs ${statusOpt?.color ?? ''}`}>
-                              {statusOpt?.label ?? asset.status_label ?? asset.status}
+                              {statusOpt ? t(statusOpt.labelKey) : (asset.status_label ?? asset.status)}
                             </Badge>
                             {asset.is_settled && (
                               <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
-                                Liquidado na rescisão
+                                {t('assetsPage.tab.settledBadge')}
                               </Badge>
                             )}
                           </div>
@@ -570,10 +570,10 @@ export function EmployeeAssetsTab({
                           )}
                         </td>
                         <td className="px-4 py-3 text-xs text-muted-foreground">
-                          <div>Atribuído: <span className="font-mono">{asset.assigned_at ?? '—'}</span></div>
+                          <div>{t('assetsPage.tab.assignedPrefix')} <span className="font-mono">{asset.assigned_at ?? '—'}</span></div>
                           {asset.returned_at && (
                             <div className="text-emerald-600">
-                              Devolvido: <span className="font-mono">{asset.returned_at}</span>
+                              {t('assetsPage.tab.returnedPrefix')} <span className="font-mono">{asset.returned_at}</span>
                             </div>
                           )}
                         </td>
@@ -594,11 +594,11 @@ export function EmployeeAssetsTab({
                                   size="sm"
                                   variant="outline"
                                   className="h-7 px-2 text-xs gap-1"
-                                  title="Registar devolução do activo"
+                                  title={t('assetsPage.tab.returnTitle')}
                                   onClick={() => openEditDialog(asset, true)}
                                 >
                                   <RotateCcw className="h-3 w-3" />
-                                  Devolver
+                                  {t('assetsPage.tab.returnBtn')}
                                 </Button>
                               )}
                               <Button
@@ -614,7 +614,7 @@ export function EmployeeAssetsTab({
                                 className="text-destructive hover:text-destructive"
                                 disabled={deleteMutation.isPending}
                                 onClick={() => {
-                                  if (window.confirm(`Remover o activo "${asset.name}"?`)) {
+                                  if (window.confirm(t('assetsPage.confirmDelete', { name: asset.name }))) {
                                     deleteMutation.mutate(asset.id)
                                   }
                                 }}
@@ -640,10 +640,10 @@ export function EmployeeAssetsTab({
           <DialogHeader className="shrink-0 border-b border-border bg-muted/20 px-6 py-4 pr-12">
             <DialogTitle className="flex items-center gap-2 text-lg">
               <Laptop className="h-5 w-5 text-primary" />
-              {editingAsset ? 'Editar Activo / Estado de Conservação' : 'Atribuir Novo Activo ao Funcionário'}
+              {editingAsset ? t('assetsPage.tab.editModalTitle') : t('assetsPage.tab.createModalTitle')}
             </DialogTitle>
             <DialogDescription>
-              Funcionário: <strong>{employeeName}</strong>. Os activos não devolvidos ou danificados podem ser abatidos automaticamente na rescisão contratual.
+              {t('assetsPage.tab.modalDescPrefix')} <strong>{employeeName}</strong>. {t('assetsPage.tab.modalDescSuffix')}
             </DialogDescription>
           </DialogHeader>
 
@@ -653,23 +653,23 @@ export function EmployeeAssetsTab({
                 {/* Bloco 1: Identificação do Activo */}
             <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-4">
               <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                1. Identificação do Activo e Património
+                {t('assetsPage.tab.section1Edit')}
               </p>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="sm:col-span-3">
                   <Label className="text-xs font-semibold">
-                    Nome / Descrição do Activo <span className="text-destructive">*</span>
+                    {t('assetsPage.tab.assetFullNameLabel')} <span className="text-destructive">*</span>
                   </Label>
                   <Input
                     value={form.name}
                     onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                    placeholder="Ex: Portátil MacBook Pro 14 M3 / Telemóvel Corporativo"
+                    placeholder={t('assetsPage.tab.assetFullNamePlaceholder')}
                     className="mt-1.5 bg-background"
                   />
                 </div>
 
                 <div>
-                  <Label className="text-xs font-semibold">Categoria</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.category')}</Label>
                   <Select
                     value={form.category}
                     onValueChange={(v) => setForm((p) => ({ ...p, category: v as EmployeeAssetCategory }))}
@@ -680,7 +680,7 @@ export function EmployeeAssetsTab({
                     <SelectContent>
                       {CATEGORY_OPTIONS.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>
-                          {opt.label}
+                          {t(opt.labelKey)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -688,31 +688,31 @@ export function EmployeeAssetsTab({
                 </div>
 
                 <div>
-                  <Label className="text-xs font-semibold">Marca / Modelo</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.brandModelLabel')}</Label>
                   <Input
                     value={form.brand_model}
                     onChange={(e) => setForm((p) => ({ ...p, brand_model: e.target.value }))}
-                    placeholder="Ex: Dell Latitude 5540"
+                    placeholder={t('assetsPage.tab.brandModelPlaceholder')}
                     className="mt-1.5 bg-background"
                   />
                 </div>
 
                 <div>
-                  <Label className="text-xs font-semibold">Código de Património</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.tab.assetCodeFullLabel')}</Label>
                   <Input
                     value={form.asset_code}
                     onChange={(e) => setForm((p) => ({ ...p, asset_code: e.target.value }))}
-                    placeholder="Ex: PAT-2026-041"
+                    placeholder={t('assetsPage.tab.assetCodePlaceholder')}
                     className="mt-1.5 bg-background font-mono"
                   />
                 </div>
 
                 <div className="sm:col-span-3">
-                  <Label className="text-xs font-semibold">Número de Série (S/N)</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.tab.serialNumberFullLabel')}</Label>
                   <Input
                     value={form.serial_number}
                     onChange={(e) => setForm((p) => ({ ...p, serial_number: e.target.value }))}
-                    placeholder="Ex: SN-9843120B"
+                    placeholder={t('assetsPage.tab.serialNumberPlaceholder')}
                     className="mt-1.5 bg-background font-mono"
                   />
                 </div>
@@ -722,11 +722,11 @@ export function EmployeeAssetsTab({
             {/* Bloco 2: Estado, Conservação e Valores */}
             <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-4">
               <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                2. Estado de Conservação e Valorização
+                {t('assetsPage.tab.section2Edit')}
               </p>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
-                  <Label className="text-xs font-semibold">Condição Física</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.physicalConditionLabel')}</Label>
                   <Select
                     value={form.condition}
                     onValueChange={(v) => setForm((p) => ({ ...p, condition: v as EmployeeAssetCondition }))}
@@ -737,7 +737,7 @@ export function EmployeeAssetsTab({
                     <SelectContent>
                       {CONDITION_OPTIONS.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>
-                          {opt.label}
+                          {t(opt.labelKey)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -745,7 +745,7 @@ export function EmployeeAssetsTab({
                 </div>
 
                 <div>
-                  <Label className="text-xs font-semibold">Situação / Posse</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.tab.possessionStatusLabel')}</Label>
                   <Select
                     value={form.status}
                     onValueChange={(v) =>
@@ -762,7 +762,7 @@ export function EmployeeAssetsTab({
                     <SelectContent>
                       {STATUS_OPTIONS.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>
-                          {opt.label}
+                          {t(opt.labelKey)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -770,7 +770,7 @@ export function EmployeeAssetsTab({
                 </div>
 
                 <div>
-                  <Label className="text-xs font-semibold">Valor Estimado ({currency})</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.tab.estimatedValueCurrency', { currency })}</Label>
                   <Input
                     type="number"
                     min="0"
@@ -783,14 +783,14 @@ export function EmployeeAssetsTab({
                 </div>
 
                 <div>
-                  <Label className="text-xs font-semibold">Valor Imputável ({currency})</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.tab.chargeableValueCurrency', { currency })}</Label>
                   <Input
                     type="number"
                     min="0"
                     step="0.01"
                     value={form.chargeable_amount}
                     onChange={(e) => setForm((p) => ({ ...p, chargeable_amount: e.target.value }))}
-                    placeholder="Se 0, usa estimado"
+                    placeholder={t('assetsPage.tab.chargeablePlaceholder')}
                     className="mt-1.5 bg-background font-mono"
                   />
                 </div>
@@ -800,11 +800,11 @@ export function EmployeeAssetsTab({
             {/* Bloco 3: Datas, Devolução e Termo */}
             <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-4">
               <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                3. Datas, Responsabilidade e Observações
+                {t('assetsPage.tab.section3Edit')}
               </p>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <Label className="text-xs font-semibold">Data de Entrega / Atribuição</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.tab.deliveryDateLabel')}</Label>
                   <Input
                     type="date"
                     value={form.assigned_at}
@@ -814,7 +814,7 @@ export function EmployeeAssetsTab({
                 </div>
 
                 <div>
-                  <Label className="text-xs font-semibold">Data de Devolução (se devolvido)</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.tab.returnDateLabel')}</Label>
                   <Input
                     type="date"
                     value={form.returned_at}
@@ -825,9 +825,9 @@ export function EmployeeAssetsTab({
 
                 <label className="sm:col-span-2 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-background px-4 py-3">
                   <div>
-                    <p className="text-sm font-medium">Descontar automaticamente em caso de Rescisão sem Devolução</p>
+                    <p className="text-sm font-medium">{t('assetsPage.tab.deductTerminationTitle')}</p>
                     <p className="text-xs text-muted-foreground">
-                      Se o funcionário rescindir o contrato enquanto o activo estiver em sua posse, danificado ou extraviado, o valor será incluído nas pendências a descontar no acerto final.
+                      {t('assetsPage.tab.deductTerminationDesc')}
                     </p>
                   </div>
                   <input
@@ -839,12 +839,12 @@ export function EmployeeAssetsTab({
                 </label>
 
                 <div className="sm:col-span-2">
-                  <Label className="text-xs font-semibold">Observações / Termo de Responsabilidade</Label>
+                  <Label className="text-xs font-semibold">{t('assetsPage.tab.notesResponsibilityLabel')}</Label>
                   <Textarea
                     rows={2}
                     value={form.notes}
                     onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-                    placeholder="Observações sobre acessórios entregues (carregador, mala), estado inicial ou avarias..."
+                    placeholder={t('assetsPage.tab.notesResponsibilityPlaceholder')}
                     className="mt-1.5 bg-background"
                   />
                 </div>
@@ -855,11 +855,11 @@ export function EmployeeAssetsTab({
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                    1. Artigos a Atribuir ({items.length})
+                    {t('assetsPage.tab.section1Create', { count: items.length })}
                   </p>
                   <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={addDraftItem}>
                     <Plus className="h-3.5 w-3.5" />
-                    Adicionar outro artigo
+                    {t('assetsPage.addAnotherItem')}
                   </Button>
                 </div>
 
@@ -867,7 +867,7 @@ export function EmployeeAssetsTab({
                   {items.map((item, idx) => (
                     <div key={idx} className="rounded-xl border border-border bg-muted/15 p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-muted-foreground">Artigo #{idx + 1}</span>
+                        <span className="text-xs font-semibold text-muted-foreground">{t('assetsPage.itemNumber', { num: idx + 1 })}</span>
                         {items.length > 1 && (
                           <Button
                             type="button"
@@ -884,17 +884,17 @@ export function EmployeeAssetsTab({
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="sm:col-span-2">
                           <Label className="text-xs font-semibold">
-                            Nome / Descrição do Activo <span className="text-destructive">*</span>
+                            {t('assetsPage.tab.assetFullNameLabel')} <span className="text-destructive">*</span>
                           </Label>
                           <Input
                             value={item.name}
                             onChange={(e) => updateDraftItem(idx, { name: e.target.value })}
-                            placeholder="Ex: Portátil MacBook Pro 14 M3 / Farda"
+                            placeholder={t('assetsPage.assetNamePlaceholder')}
                             className="mt-1.5 bg-background"
                           />
                         </div>
                         <div>
-                          <Label className="text-xs font-semibold">Categoria</Label>
+                          <Label className="text-xs font-semibold">{t('assetsPage.category')}</Label>
                           <Select
                             value={item.category}
                             onValueChange={(v) => updateDraftItem(idx, { category: v as EmployeeAssetCategory })}
@@ -905,7 +905,7 @@ export function EmployeeAssetsTab({
                             <SelectContent>
                               {CATEGORY_OPTIONS.map((opt) => (
                                 <SelectItem key={opt.value} value={opt.value}>
-                                  {opt.label}
+                                  {t(opt.labelKey)}
                                 </SelectItem>
                               ))}
                             </SelectContent>
@@ -915,29 +915,29 @@ export function EmployeeAssetsTab({
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
-                          <Label className="text-xs font-semibold">Marca / Modelo</Label>
+                          <Label className="text-xs font-semibold">{t('assetsPage.brandModelLabel')}</Label>
                           <Input
                             value={item.brand_model}
                             onChange={(e) => updateDraftItem(idx, { brand_model: e.target.value })}
-                            placeholder="Ex: Dell Latitude 5540"
+                            placeholder={t('assetsPage.tab.brandModelPlaceholder')}
                             className="mt-1.5 bg-background"
                           />
                         </div>
                         <div>
-                          <Label className="text-xs font-semibold">Código de Património</Label>
+                          <Label className="text-xs font-semibold">{t('assetsPage.tab.assetCodeFullLabel')}</Label>
                           <Input
                             value={item.asset_code}
                             onChange={(e) => updateDraftItem(idx, { asset_code: e.target.value })}
-                            placeholder="Ex: PAT-2026-041"
+                            placeholder={t('assetsPage.tab.assetCodePlaceholder')}
                             className="mt-1.5 bg-background font-mono"
                           />
                         </div>
                         <div>
-                          <Label className="text-xs font-semibold">Número de Série (S/N)</Label>
+                          <Label className="text-xs font-semibold">{t('assetsPage.tab.serialNumberFullLabel')}</Label>
                           <Input
                             value={item.serial_number}
                             onChange={(e) => updateDraftItem(idx, { serial_number: e.target.value })}
-                            placeholder="Ex: SN-9843120B"
+                            placeholder={t('assetsPage.tab.serialNumberPlaceholder')}
                             className="mt-1.5 bg-background font-mono"
                           />
                         </div>
@@ -945,7 +945,7 @@ export function EmployeeAssetsTab({
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
-                          <Label className="text-xs font-semibold">Condição Física</Label>
+                          <Label className="text-xs font-semibold">{t('assetsPage.physicalConditionLabel')}</Label>
                           <Select
                             value={item.condition}
                             onValueChange={(v) => updateDraftItem(idx, { condition: v as EmployeeAssetCondition })}
@@ -956,14 +956,14 @@ export function EmployeeAssetsTab({
                             <SelectContent>
                               {CONDITION_OPTIONS.map((opt) => (
                                 <SelectItem key={opt.value} value={opt.value}>
-                                  {opt.label}
+                                  {t(opt.labelKey)}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                         </div>
                         <div>
-                          <Label className="text-xs font-semibold">Valor Estimado ({currency})</Label>
+                          <Label className="text-xs font-semibold">{t('assetsPage.tab.estimatedValueCurrency', { currency })}</Label>
                           <Input
                             type="number"
                             min="0"
@@ -975,11 +975,11 @@ export function EmployeeAssetsTab({
                           />
                         </div>
                         <div>
-                          <Label className="text-xs font-semibold">Observação do artigo</Label>
+                          <Label className="text-xs font-semibold">{t('assetsPage.itemNotesLabel')}</Label>
                           <Input
                             value={item.notes}
                             onChange={(e) => updateDraftItem(idx, { notes: e.target.value })}
-                            placeholder="Ex: Inclui carregador..."
+                            placeholder={t('assetsPage.itemNotesPlaceholder')}
                             className="mt-1.5 bg-background"
                           />
                         </div>
@@ -990,10 +990,10 @@ export function EmployeeAssetsTab({
 
                 <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-3">
                   <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                    2. Data, Responsabilidade e Termo de Recebimento
+                    {t('assetsPage.tab.section2Create')}
                   </p>
                   <div>
-                    <Label className="text-xs font-semibold">Data de Entrega / Atribuição</Label>
+                    <Label className="text-xs font-semibold">{t('assetsPage.tab.deliveryDateLabel')}</Label>
                     <Input
                       type="date"
                       value={form.assigned_at}
@@ -1004,9 +1004,9 @@ export function EmployeeAssetsTab({
 
                   <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-background px-4 py-3">
                     <div>
-                      <p className="text-sm font-medium">Descontar automaticamente em caso de Rescisão sem Devolução</p>
+                      <p className="text-sm font-medium">{t('assetsPage.tab.deductTerminationTitle')}</p>
                       <p className="text-xs text-muted-foreground">
-                        Se o funcionário rescindir o contrato enquanto o activo estiver em sua posse, danificado ou extraviado, o valor será incluído nas pendências a descontar no acerto final.
+                        {t('assetsPage.tab.deductTerminationDesc')}
                       </p>
                     </div>
                     <input
@@ -1018,12 +1018,12 @@ export function EmployeeAssetsTab({
                   </label>
 
                   <div>
-                    <Label className="text-xs font-semibold">Observações Gerais da Entrega</Label>
+                    <Label className="text-xs font-semibold">{t('assetsPage.generalNotesLabel')}</Label>
                     <Textarea
                       rows={2}
                       value={form.notes}
                       onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-                      placeholder="Observações gerais aplicáveis a todos os artigos desta entrega..."
+                      placeholder={t('assetsPage.generalNotesPlaceholder')}
                       className="mt-1.5 bg-background"
                     />
                   </div>
@@ -1034,7 +1034,7 @@ export function EmployeeAssetsTab({
 
           <DialogFooter className="shrink-0 border-t border-border bg-muted/20 px-6 py-3.5 gap-2">
             <Button variant="outline" size="sm" onClick={() => setDialogOpen(false)} disabled={saveMutation.isPending}>
-              Cancelar
+              {t('assetsPage.cancel')}
             </Button>
             <Button
               size="sm"
@@ -1046,10 +1046,10 @@ export function EmployeeAssetsTab({
             >
               {saveMutation.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
               {editingAsset
-                ? 'Guardar Alterações'
+                ? t('assetsPage.saveChanges')
                 : items.length > 1
-                  ? `Atribuir ${items.length} Activos`
-                  : 'Atribuir Activo'}
+                  ? t('assetsPage.assignMultipleAssets', { count: items.length })
+                  : t('assetsPage.assignAsset')}
             </Button>
           </DialogFooter>
         </DialogContent>

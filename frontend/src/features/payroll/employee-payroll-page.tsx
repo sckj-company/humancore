@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { ChevronRight, Search, User } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useAuthStore, hasAnyRole, hasFieldPermission, hasPermission } from '@/stores/auth-store'
@@ -14,6 +15,7 @@ import { EmployeePayrollTab } from '@/features/employees/employee-payroll-tab'
 import type { Employee, EmployeeSummary, Paginated } from '@/types'
 
 export function EmployeePayrollPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const [selectedEmployeeId, setSelectedEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
@@ -62,13 +64,13 @@ export function EmployeePayrollPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Folha Salarial"
-        title="Subsídios & Histórico Salarial"
-        description="Configure subsídios individuais e consulte o histórico salarial por funcionário"
+        eyebrow={t('employeePayrollPage.eyebrow')}
+        title={t('employeePayrollPage.title')}
+        description={t('employeePayrollPage.description')}
         actions={
           selectedEmployeeId ? (
             <Button variant="outline" size="sm" onClick={() => selectEmployee('')}>
-              Ver Lista de Funcionários
+              {t('employeePayrollPage.viewEmployeeList')}
             </Button>
           ) : undefined
         }
@@ -77,22 +79,22 @@ export function EmployeePayrollPage() {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-4 pt-6">
           <div className="w-full sm:w-[320px] space-y-1.5">
-            <Label className="text-xs">Pesquisar e Escolher Funcionário</Label>
+            <Label className="text-xs">{t('employeePayrollPage.searchSelectLabel')}</Label>
             <EmployeeCombobox
               value={selectedEmployeeId}
               onChange={selectEmployee}
-              placeholder="Pesquisar e escolher funcionário..."
+              placeholder={t('employeePayrollPage.searchSelectPlaceholder')}
             />
           </div>
           {!selectedEmployeeId && (
             <div className="flex-1 min-w-[220px] space-y-1.5">
-              <Label className="text-xs">Filtro Rápido na Listagem</Label>
+              <Label className="text-xs">{t('employeePayrollPage.quickFilterLabel')}</Label>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={quickSearch}
                   onChange={(e) => setQuickSearch(e.target.value)}
-                  placeholder="Filtrar por nome ou código..."
+                  placeholder={t('employeePayrollPage.quickFilterPlaceholder')}
                   className="pl-9"
                 />
               </div>
@@ -105,7 +107,7 @@ export function EmployeePayrollPage() {
         employeeQuery.isLoading ? (
           <LoadingState />
         ) : employeeQuery.isError || !employeeQuery.data ? (
-          <ErrorState message="Não foi possível carregar os dados do funcionário." onRetry={employeeQuery.refetch} />
+          <ErrorState message={t('employeePayrollPage.loadEmployeeError')} onRetry={employeeQuery.refetch} />
         ) : (
           <EmployeePayrollTab
             employee={employeeQuery.data}
@@ -118,7 +120,7 @@ export function EmployeePayrollPage() {
       ) : directoryQuery.isLoading ? (
         <LoadingState />
       ) : directoryQuery.isError ? (
-        <ErrorState message="Não foi possível carregar os funcionários." onRetry={directoryQuery.refetch} />
+        <ErrorState message={t('employeePayrollPage.loadDirectoryError')} onRetry={directoryQuery.refetch} />
       ) : (
         <Card>
           <CardContent className="p-0">

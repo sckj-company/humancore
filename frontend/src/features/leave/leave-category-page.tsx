@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { Check, Clock, FileDown, Loader2, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -35,11 +36,11 @@ const statusStyle: Record<string, string> = {
   cancelled: 'bg-muted text-muted-foreground',
 }
 
-const statusLabels: Record<string, string> = {
-  pending: 'Pendente',
-  approved: 'Aprovado',
-  rejected: 'Rejeitado',
-  cancelled: 'Cancelado',
+const STATUS_KEYS: Record<string, string> = {
+  pending: 'leaveCategoryPage.statuses.pending',
+  approved: 'leaveCategoryPage.statuses.approved',
+  rejected: 'leaveCategoryPage.statuses.rejected',
+  cancelled: 'leaveCategoryPage.statuses.cancelled',
 }
 
 interface LeaveCategoryPageProps {
@@ -57,6 +58,7 @@ function calcHoursDiff(start: string, end: string): string {
 }
 
 export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -138,28 +140,28 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
         reason: form.reason || null,
       }),
     onSuccess: () => {
-      toast.success(category === 'day_off' ? 'Folga registada com sucesso.' : 'Férias registadas com sucesso.')
+      toast.success(category === 'day_off' ? t('leaveCategoryPage.dayOffCreatedToast') : t('leaveCategoryPage.vacationCreatedToast'))
       setDialogOpen(false)
       qc.invalidateQueries({ queryKey: ['leave-category'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao guardar registo.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('leaveCategoryPage.saveError'))),
   })
 
   const decide = useMutation({
     mutationFn: ({ id, action }: { id: number; action: 'approve' | 'reject' }) =>
       api.post(`leave/${id}/${action}`, {}),
     onSuccess: () => {
-      toast.success('Estado atualizado.')
+      toast.success(t('leaveCategoryPage.statusUpdatedToast'))
       qc.invalidateQueries({ queryKey: ['leave-category'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao atualizar estado.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('leaveCategoryPage.statusUpdateError'))),
   })
 
   const isDayOff = category === 'day_off'
-  const title = isDayOff ? 'Folgas' : 'Férias'
+  const title = isDayOff ? t('leaveCategoryPage.dayOffTitle') : t('leaveCategoryPage.vacationTitle')
   const description = isDayOff
-    ? 'Marcação de folgas por dia inteiro ou por horas (meio dia)'
-    : 'Gestão e aprovação de períodos de férias dos funcionários'
+    ? t('leaveCategoryPage.dayOffDescription')
+    : t('leaveCategoryPage.vacationDescription')
 
   const rows = requests.data?.data ?? []
   const allIds = rows.map((r) => r.id)
@@ -181,7 +183,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Presença"
+        eyebrow={t('leaveCategoryPage.eyebrow')}
         title={title}
         description={description}
         actions={
@@ -201,7 +203,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
             {canCreate && (
               <Button onClick={() => setDialogOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
-                {isDayOff ? 'Marcar Folga' : 'Marcar Férias'}
+                {isDayOff ? t('leaveCategoryPage.scheduleDayOff') : t('leaveCategoryPage.scheduleVacation')}
               </Button>
             )}
           </div>
@@ -211,15 +213,15 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="flex-1 min-w-[200px] space-y-1.5">
-            <Label className="text-xs">Pesquisar</Label>
+            <Label className="text-xs">{t('leaveCategoryPage.searchLabel')}</Label>
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Funcionário ou motivo..."
+              placeholder={t('leaveCategoryPage.searchPlaceholder')}
             />
           </div>
           <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">Funcionário</Label>
+            <Label className="text-xs">{t('leaveCategoryPage.employee')}</Label>
             <EmployeeCombobox
               allowAll
               value={employeeId}
@@ -233,14 +235,14 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Estado</Label>
+            <Label className="text-xs">{t('leaveCategoryPage.status')}</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="pending">Pendente</SelectItem>
-                <SelectItem value="approved">Aprovado</SelectItem>
-                <SelectItem value="rejected">Rejeitado</SelectItem>
+                <SelectItem value="all">{t('leaveCategoryPage.all')}</SelectItem>
+                <SelectItem value="pending">{t('leaveCategoryPage.statuses.pending')}</SelectItem>
+                <SelectItem value="approved">{t('leaveCategoryPage.statuses.approved')}</SelectItem>
+                <SelectItem value="rejected">{t('leaveCategoryPage.statuses.rejected')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -248,9 +250,12 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
       </Card>
 
       {requests.isLoading && <LoadingState />}
-      {requests.isError && <ErrorState message="Não foi possível carregar os registos." onRetry={requests.refetch} />}
+      {requests.isError && <ErrorState message={t('leaveCategoryPage.loadError')} onRetry={requests.refetch} />}
       {!requests.isLoading && rows.length === 0 && (
-        <EmptyState title={`Sem ${title.toLowerCase()}`} description="Ainda não existem registos para os filtros selecionados." />
+        <EmptyState
+          title={isDayOff ? t('leaveCategoryPage.emptyDayOffTitle') : t('leaveCategoryPage.emptyVacationTitle')}
+          description={t('leaveCategoryPage.emptyDescription')}
+        />
       )}
 
       {rows.length > 0 && (
@@ -261,14 +266,14 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="w-10 px-4 py-3">
-                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={t('leaveCategoryPage.selectAll')} />
                     </th>
-                    <th className="px-4 py-3 font-medium">Funcionário</th>
-                    <th className="px-4 py-3 font-medium">Período / Horário</th>
-                    <th className="px-4 py-3 font-medium text-right">Duração</th>
-                    <th className="px-4 py-3 font-medium">Documentos</th>
-                    <th className="px-4 py-3 font-medium">Estado</th>
-                    <th className="px-4 py-3 font-medium text-right">Ações</th>
+                    <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colPeriodSchedule')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('leaveCategoryPage.colDuration')}</th>
+                    <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colDocuments')}</th>
+                    <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colStatus')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('leaveCategoryPage.colActions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -278,7 +283,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                         <Checkbox
                           checked={selectedIds.includes(r.id)}
                           onCheckedChange={() => toggleOne(r.id)}
-                          aria-label={`Selecionar ${r.id}`}
+                          aria-label={t('leaveCategoryPage.selectOne', { id: r.id })}
                         />
                       </td>
                       <td className="px-4 py-3">
@@ -300,10 +305,10 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                       <td className="px-4 py-3 text-right">
                         {r.is_hourly ? (
                           <Badge variant="outline" className="bg-primary/5 text-primary border-primary/25">
-                            {r.total_hours ?? 0}h ({r.total_days} dia)
+                            {t('leaveCategoryPage.hoursDayLabel', { hours: r.total_hours ?? 0, days: r.total_days })}
                           </Badge>
                         ) : (
-                          <span className="font-medium">{r.total_days} dia(s)</span>
+                          <span className="font-medium">{t('leaveCategoryPage.daysCount', { days: r.total_days })}</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -311,7 +316,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                       </td>
                       <td className="px-4 py-3">
                         <Badge className={statusStyle[r.status] ?? ''}>
-                          {statusLabels[r.status] ?? r.status}
+                          {STATUS_KEYS[r.status] ? t(STATUS_KEYS[r.status]) : r.status}
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -319,14 +324,14 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                           <DocumentSignaturesButton
                             signableType="leave_request"
                             signableId={r.id}
-                            documentTitle={`${r.leave_type?.name ?? 'Ausência'} — ${r.employee?.full_name ?? ''}`}
+                            documentTitle={`${r.leave_type?.name ?? t('leaveCategoryPage.absenceDefault')} — ${r.employee?.full_name ?? ''}`}
                             compact
                           />
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            title="Comprovativo PDF"
+                            title={t('leaveCategoryPage.receiptPdfTitle')}
                             onClick={() => api.downloadFile(`leave/${r.id}/receipt.pdf`, `comprovativo-${r.id}.pdf`)}
                           >
                             <FileDown className="h-3.5 w-3.5" />
@@ -367,16 +372,16 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{isDayOff ? 'Marcar Folga' : 'Marcar Férias'}</DialogTitle>
+            <DialogTitle>{isDayOff ? t('leaveCategoryPage.scheduleDayOff') : t('leaveCategoryPage.scheduleVacation')}</DialogTitle>
             <DialogDescription>
               {isDayOff
-                ? 'Marque folga de dia inteiro ou por horas (ex.: meio dia).'
-                : 'Pesquise o funcionário e defina o período de férias.'}
+                ? t('leaveCategoryPage.modalDayOffDesc')
+                : t('leaveCategoryPage.modalVacationDesc')}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
             <div className="space-y-1.5">
-              <Label>Funcionário *</Label>
+              <Label>{t('leaveCategoryPage.employeeRequired')}</Label>
               <EmployeeCombobox
                 value={form.employee_id}
                 onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
@@ -386,7 +391,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
             {isDayOff && (
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                 <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Modalidade da Folga
+                  {t('leaveCategoryPage.dayOffModality')}
                 </Label>
                 <div className="grid grid-cols-2 gap-2">
                   <Button
@@ -395,7 +400,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                     size="sm"
                     onClick={() => setForm((p) => ({ ...p, is_hourly: false }))}
                   >
-                    Dia inteiro
+                    {t('leaveCategoryPage.fullDay')}
                   </Button>
                   <Button
                     type="button"
@@ -403,7 +408,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                     size="sm"
                     onClick={() => setForm((p) => ({ ...p, is_hourly: true, end_date: p.start_date }))}
                   >
-                    Por horas (Meio dia)
+                    {t('leaveCategoryPage.hourlyHalfDay')}
                   </Button>
                 </div>
 
@@ -419,7 +424,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                           setForm((p) => ({ ...p, start_time: '08:00', end_time: '12:00', total_hours: '4' }))
                         }
                       >
-                        Meio dia — Manhã (08:00–12:00)
+                        {t('leaveCategoryPage.halfDayMorning')}
                       </Button>
                       <Button
                         type="button"
@@ -430,12 +435,12 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                           setForm((p) => ({ ...p, start_time: '13:00', end_time: '17:00', total_hours: '4' }))
                         }
                       >
-                        Meio dia — Tarde (13:00–17:00)
+                        {t('leaveCategoryPage.halfDayAfternoon')}
                       </Button>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       <div className="space-y-1">
-                        <Label className="text-xs">Início</Label>
+                        <Label className="text-xs">{t('leaveCategoryPage.startLabel')}</Label>
                         <Input
                           type="time"
                           value={form.start_time}
@@ -447,7 +452,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">Fim</Label>
+                        <Label className="text-xs">{t('leaveCategoryPage.endLabel')}</Label>
                         <Input
                           type="time"
                           value={form.end_time}
@@ -459,7 +464,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">Horas</Label>
+                        <Label className="text-xs">{t('leaveCategoryPage.hoursLabel')}</Label>
                         <Input
                           type="number"
                           step="0.5"
@@ -471,7 +476,9 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Equivalente estimado: <strong>{form.total_hours || 0}h = {previewFraction} dia</strong> (base 8h/dia ou turno do funcionário).
+                      {t('leaveCategoryPage.estimatedEquivPrefix')}{' '}
+                      <strong>{t('leaveCategoryPage.estimatedEquivValue', { hours: form.total_hours || 0, fraction: previewFraction })}</strong>{' '}
+                      {t('leaveCategoryPage.estimatedEquivSuffix')}
                     </p>
                   </div>
                 )}
@@ -480,7 +487,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
 
             <div className={form.is_hourly ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-2 gap-3'}>
               <div className="space-y-1.5">
-                <Label>{form.is_hourly ? 'Data da Folga *' : 'Data de Início *'}</Label>
+                <Label>{form.is_hourly ? t('leaveCategoryPage.dayOffDateRequired') : t('leaveCategoryPage.startDateRequired')}</Label>
                 <Input
                   type="date"
                   value={form.start_date}
@@ -496,7 +503,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
               </div>
               {!form.is_hourly && (
                 <div className="space-y-1.5">
-                  <Label>Data de Fim *</Label>
+                  <Label>{t('leaveCategoryPage.endDateRequired')}</Label>
                   <Input
                     type="date"
                     min={form.start_date}
@@ -508,7 +515,7 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
             </div>
 
             <div className="space-y-1.5">
-              <Label>Motivo / Observações</Label>
+              <Label>{t('leaveCategoryPage.reasonNotesLabel')}</Label>
               <Textarea
                 rows={2}
                 value={form.reason}
@@ -517,13 +524,13 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>{t('leaveCategoryPage.cancel')}</Button>
             <Button
               disabled={!form.employee_id || !form.start_date || createMutation.isPending}
               onClick={() => createMutation.mutate()}
             >
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Guardar
+              {t('leaveCategoryPage.save')}
             </Button>
           </DialogFooter>
         </DialogContent>

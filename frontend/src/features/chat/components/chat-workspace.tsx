@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft,
   ExternalLink,
@@ -44,29 +45,29 @@ function getInitials(name?: string | null): string {
     .join('')
 }
 
-function formatListTime(iso?: string | null): string {
+function formatListTime(iso: string | null | undefined, locale: string): string {
   if (!iso) return ''
   try {
     const date = new Date(iso)
     const now = new Date()
     const isToday = date.toDateString() === now.toDateString()
     if (isToday) {
-      return new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit' }).format(date)
+      return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(date)
     }
-    return new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit' }).format(date)
+    return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit' }).format(date)
   } catch {
     return ''
   }
 }
 
-const CONTEXT_LABELS: Record<string, string> = {
-  employee: 'Funcionário',
-  payroll_period: 'Folha Salarial',
-  leave_request: 'Férias / Ausência',
-  department: 'Departamento',
-  job_opening: 'Vaga',
-  candidate: 'Candidato',
-  employee_document: 'Documento',
+const CONTEXT_LABEL_KEYS: Record<string, string> = {
+  employee: 'chat.contexts.employee',
+  payroll_period: 'chat.contexts.payroll_period',
+  leave_request: 'chat.contexts.leave_request',
+  department: 'chat.contexts.department',
+  job_opening: 'chat.contexts.job_opening',
+  candidate: 'chat.contexts.candidate',
+  employee_document: 'chat.contexts.employee_document',
 }
 
 interface ChatWorkspaceProps {
@@ -76,6 +77,8 @@ interface ChatWorkspaceProps {
 }
 
 export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorkspaceProps) {
+  const { t, i18n } = useTranslation()
+  const dateLocale = i18n.language === 'zh' ? 'zh-CN' : i18n.language === 'en' ? 'en-US' : 'pt-PT'
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -119,9 +122,9 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
         queryClient.invalidateQueries({ queryKey: ['chat', 'conversations'] })
       })
       .catch((err) => {
-        toast.error(getApiErrorMessage(err, 'Não foi possível abrir o chat contextual.'))
+        toast.error(getApiErrorMessage(err, t('chat.contextualOpenError')))
       })
-  }, [active, clearPendingContext, pendingContext, queryClient, setActiveConversationId])
+  }, [active, clearPendingContext, pendingContext, queryClient, setActiveConversationId, t])
 
   // Select first conversation on desktop page mode if none selected
   useEffect(() => {
@@ -218,7 +221,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
 
   const sendMutation = useMutation({
     mutationFn: async (payload: { body: string; files: File[] }) => {
-      if (!activeConversationId) throw new Error('Nenhuma conversa selecionada')
+      if (!activeConversationId) throw new Error(t('chat.noConversationSelectedError'))
       setUploadProgress(payload.files.length > 0 ? 10 : null)
       return chatApi.sendMessage(activeConversationId, payload, (pct) => setUploadProgress(pct))
     },
@@ -231,7 +234,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
         sender_id: user.id,
         sender: { id: user.id, name: user.name, email: user.email },
         type: 'text',
-        body: payload.body.trim() || (payload.files.length > 0 ? `A enviar ${payload.files.length} ficheiro(s)...` : ''),
+        body: payload.body.trim() || (payload.files.length > 0 ? t('chat.sendingFilesOptimistic', { count: payload.files.length }) : ''),
         attachments: [],
         created_at: new Date().toISOString(),
         optimistic: true,
@@ -270,7 +273,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
           prev ? { ...prev, messages: prev.messages.filter((m) => m.id !== context.tempId) } : prev,
         )
       }
-      toast.error(getApiErrorMessage(err, 'Não foi possível enviar a mensagem.'))
+      toast.error(getApiErrorMessage(err, t('chat.sendMessageError')))
     },
   })
 
@@ -321,7 +324,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
         <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-3">
           <div className="flex items-center gap-2">
             <MessageSquare className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold">Conversas</h2>
+            <h2 className="text-sm font-semibold">{t('chat.conversationsTitle')}</h2>
           </div>
           <div className="flex items-center gap-1.5">
             <Button
@@ -337,8 +340,8 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                   playChatNotificationSound(true)
                 }
               }}
-              title={soundEnabled ? 'Silenciar som de mensagens' : 'Ativar som de mensagens'}
-              aria-label={soundEnabled ? 'Silenciar som de mensagens' : 'Ativar som de mensagens'}
+              title={soundEnabled ? t('chat.muteSound') : t('chat.unmuteSound')}
+              aria-label={soundEnabled ? t('chat.muteSound') : t('chat.unmuteSound')}
             >
               {soundEnabled ? (
                 <Volume2 className="h-4 w-4 text-muted-foreground" />
@@ -348,7 +351,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
             </Button>
             <Button type="button" size="sm" onClick={() => setNewDialogOpen(true)} className="h-8 gap-1 px-2.5 text-xs">
               <MessageSquarePlus className="h-3.5 w-3.5" />
-              Nova
+              {t('chat.newConversationBtn')}
             </Button>
           </div>
         </div>
@@ -359,17 +362,17 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Pesquisar conversas..."
+              placeholder={t('chat.searchConversationsPlaceholder')}
               className="h-8 pl-8 text-xs"
             />
           </div>
           <div className="flex gap-1">
             {(
               [
-                { id: 'all', label: 'Todas' },
-                { id: 'direct', label: 'Diretas' },
-                { id: 'group', label: 'Grupos' },
-                { id: 'contextual', label: 'Contexto' },
+                { id: 'all', labelKey: 'chat.filters.all' },
+                { id: 'direct', labelKey: 'chat.filters.direct' },
+                { id: 'group', labelKey: 'chat.filters.group' },
+                { id: 'contextual', labelKey: 'chat.filters.contextual' },
               ] as const
             ).map((f) => (
               <button
@@ -382,7 +385,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                     : 'bg-muted/60 text-muted-foreground hover:bg-muted'
                 }`}
               >
-                {f.label}
+                {t(f.labelKey)}
               </button>
             ))}
           </div>
@@ -398,9 +401,9 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
           ) : conversations.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
               <MessageSquare className="mb-2 h-8 w-8 text-muted-foreground/50" />
-              <p className="text-sm font-medium text-muted-foreground">Sem conversas</p>
+              <p className="text-sm font-medium text-muted-foreground">{t('chat.emptyListTitle')}</p>
               <p className="mt-1 text-xs text-muted-foreground/80">
-                Inicie uma conversa direta, crie um grupo ou abra um chat contextual.
+                {t('chat.emptyListDesc')}
               </p>
             </div>
           ) : (
@@ -411,8 +414,8 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                 : null
               const previewText = conv.latest_message
                 ? conv.latest_message.body ||
-                  (conv.latest_message.attachments?.length ? '📎 Anexo enviado' : 'Mensagem')
-                : 'Sem mensagens ainda'
+                  (conv.latest_message.attachments?.length ? t('chat.attachmentSentPreview') : t('chat.messagePreviewFallback'))
+                : t('chat.noMessagesYet')
 
               return (
                 <button
@@ -439,7 +442,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="truncate text-sm font-medium">{conv.display_title}</span>
                       <span className="shrink-0 text-[10px] text-muted-foreground">
-                        {formatListTime(conv.last_message_at ?? conv.updated_at)}
+                        {formatListTime(conv.last_message_at ?? conv.updated_at, dateLocale)}
                       </span>
                     </div>
                     <div className="mt-0.5 flex items-center justify-between gap-1.5">
@@ -453,7 +456,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                     {conv.type === 'contextual' && conv.context_type && (
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
-                          {CONTEXT_LABELS[conv.context_type] ?? conv.context_type}
+                          {CONTEXT_LABEL_KEYS[conv.context_type] ? t(CONTEXT_LABEL_KEYS[conv.context_type]) : conv.context_type}
                         </Badge>
                         {conv.tenant_name && (
                           <Badge variant="secondary" className="h-4 max-w-[130px] truncate px-1.5 text-[10px]">
@@ -482,7 +485,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                   size="icon-sm"
                   className="md:hidden"
                   onClick={() => setActiveConversationId(null)}
-                  aria-label="Voltar às conversas"
+                  aria-label={t('chat.backToConversationsAria')}
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </Button>
@@ -492,7 +495,9 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                     {currentConversation.type === 'contextual' && currentConversation.context_type && (
                       <>
                         <Badge variant="secondary" className="hidden text-[10px] sm:inline-flex">
-                          {CONTEXT_LABELS[currentConversation.context_type] ?? currentConversation.context_type}
+                          {CONTEXT_LABEL_KEYS[currentConversation.context_type]
+                            ? t(CONTEXT_LABEL_KEYS[currentConversation.context_type])
+                            : currentConversation.context_type}
                         </Badge>
                         {currentConversation.tenant_name && (
                           <Badge variant="outline" className="hidden max-w-[150px] truncate text-[10px] md:inline-flex">
@@ -503,7 +508,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                     )}
                   </div>
                   <p className="truncate text-[11px] text-muted-foreground">
-                    {participants.length} participante(s)
+                    {t('chat.participantsCount', { count: participants.length })}
                   </p>
                 </div>
               </div>
@@ -531,7 +536,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                     }}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    Abrir registo
+                    {t('chat.openRecordBtn')}
                   </Button>
                 )}
                 <Button
@@ -540,17 +545,17 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                   size="sm"
                   className="h-8 gap-1 px-2.5 text-xs"
                   onClick={() => setAddParticipantsOpen(true)}
-                  title="Adicionar colegas à conversa"
+                  title={t('chat.addColleaguesTitle')}
                 >
                   <UserPlus className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Adicionar colegas</span>
+                  <span className="hidden sm:inline">{t('chat.addColleaguesBtn')}</span>
                 </Button>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-sm"
                   onClick={() => setInfoOpen(true)}
-                  title="Detalhes e visualizações"
+                  title={t('chat.detailsTitle')}
                 >
                   <Info className="h-4 w-4" />
                 </Button>
@@ -569,7 +574,7 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
                     className="h-7 text-xs"
                   >
                     {loadingOlder && <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />}
-                    Carregar mensagens anteriores
+                    {t('chat.loadOlderBtn')}
                   </Button>
                 </div>
               )}
@@ -583,9 +588,9 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
               ) : messages.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center text-center">
                   <MessageSquare className="mb-2 h-8 w-8 text-muted-foreground/40" />
-                  <p className="text-sm font-medium text-muted-foreground">Nenhuma mensagem ainda</p>
+                  <p className="text-sm font-medium text-muted-foreground">{t('chat.noMessagesTitle')}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Envie a primeira mensagem, um emoji ou um ficheiro abaixo.
+                    {t('chat.noMessagesDesc')}
                   </p>
                 </div>
               ) : (
@@ -620,13 +625,13 @@ export function ChatWorkspace({ mode, active = true, onCloseDrawer }: ChatWorksp
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
             <MessageSquare className="mb-3 h-10 w-10 text-muted-foreground/40" />
-            <h3 className="text-sm font-semibold">Selecione uma conversa</h3>
+            <h3 className="text-sm font-semibold">{t('chat.selectConversationTitle')}</h3>
             <p className="mt-1 max-w-xs text-xs text-muted-foreground">
-              Escolha uma conversa na lista ao lado ou inicie uma nova conversa com os seus colegas.
+              {t('chat.selectConversationDesc')}
             </p>
             <Button type="button" size="sm" className="mt-4" onClick={() => setNewDialogOpen(true)}>
               <MessageSquarePlus className="mr-1.5 h-4 w-4" />
-              Iniciar conversa
+              {t('chat.startConversationBtn')}
             </Button>
           </div>
         )}

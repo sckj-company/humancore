@@ -518,7 +518,7 @@ export function Sidebar() {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                aria-label="Menu do utilizador"
+                aria-label={t('nav.user_menu', { defaultValue: 'Menu do utilizador' })}
                 className={cn(
                   'flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-sidebar-accent',
                   !sidebarOpen && 'justify-center',
@@ -560,7 +560,7 @@ export function Sidebar() {
             'absolute -right-3 top-20 z-50 h-6 w-6 rounded-full border border-sidebar-border bg-sidebar-background text-sidebar-foreground/70 shadow-md',
             'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
           )}
-          aria-label="Toggle sidebar"
+          aria-label={t('nav.toggle_sidebar', { defaultValue: 'Alternar barra lateral' })}
         >
           {sidebarOpen ? (
             <ChevronsLeft className="h-3.5 w-3.5" />

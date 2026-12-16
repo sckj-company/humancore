@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { Check, Loader2, MessageSquarePlus, Search, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { chatApi } from '../chat-api'
@@ -38,6 +39,7 @@ interface NewConversationDialogProps {
 }
 
 export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConversationDialogProps) {
+  const { t } = useTranslation()
   const [tab, setTab] = useState<'direct' | 'group'>('direct')
   const [search, setSearch] = useState('')
   const [groupTitle, setGroupTitle] = useState('')
@@ -57,7 +59,7 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
       onOpenChange(false)
       resetForm()
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'Não foi possível iniciar a conversa.')),
+    onError: (err) => toast.error(getApiErrorMessage(err, t('chat.newDialog.startDirectError'))),
   })
 
   const createGroup = useMutation({
@@ -68,12 +70,12 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
         participant_ids: selectedIds,
       }),
     onSuccess: (conv) => {
-      toast.success('Grupo criado com sucesso.')
+      toast.success(t('chat.newDialog.groupCreatedToast'))
       onCreated(conv)
       onOpenChange(false)
       resetForm()
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'Não foi possível criar o grupo.')),
+    onError: (err) => toast.error(getApiErrorMessage(err, t('chat.newDialog.createGroupError'))),
   })
 
   const resetForm = () => {
@@ -93,17 +95,17 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MessageSquarePlus className="h-5 w-5 text-primary" />
-            Nova conversa
+            {t('chat.newDialog.title')}
           </DialogTitle>
           <DialogDescription>
-            Inicie uma conversa direta com um colega ou crie um grupo de trabalho.
+            {t('chat.newDialog.description')}
           </DialogDescription>
         </DialogHeader>
 
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'direct' | 'group')} className="flex min-h-0 flex-1 flex-col">
           <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="direct">Conversa direta</TabsTrigger>
-            <TabsTrigger value="group">Grupo</TabsTrigger>
+            <TabsTrigger value="direct">{t('chat.newDialog.directTab')}</TabsTrigger>
+            <TabsTrigger value="group">{t('chat.newDialog.groupTab')}</TabsTrigger>
           </TabsList>
 
           <div className="relative mt-3">
@@ -111,7 +113,7 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Pesquisar colega por nome ou e-mail..."
+              placeholder={t('chat.newDialog.searchPlaceholder')}
               className="pl-9"
             />
           </div>
@@ -122,7 +124,7 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
             ) : colleagues.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">Nenhum colega encontrado.</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">{t('chat.newDialog.noColleagues')}</p>
             ) : (
               <div className="divide-y divide-border rounded-md border border-border">
                 {colleagues.map((c) => (
@@ -152,22 +154,22 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
           <TabsContent value="group" className="mt-3 flex min-h-0 flex-1 flex-col space-y-3">
             <div className="space-y-2">
               <div>
-                <Label htmlFor="group-title">Nome do grupo</Label>
+                <Label htmlFor="group-title">{t('chat.newDialog.groupTitleLabel')}</Label>
                 <Input
                   id="group-title"
                   value={groupTitle}
                   onChange={(e) => setGroupTitle(e.target.value)}
-                  placeholder="Ex: Equipa de Processamento Salarial"
+                  placeholder={t('chat.newDialog.groupTitlePlaceholder')}
                   className="mt-1"
                 />
               </div>
               <div>
-                <Label htmlFor="group-desc">Descrição (opcional)</Label>
+                <Label htmlFor="group-desc">{t('chat.newDialog.groupDescLabel')}</Label>
                 <Textarea
                   id="group-desc"
                   value={groupDescription}
                   onChange={(e) => setGroupDescription(e.target.value)}
-                  placeholder="Objetivo do grupo..."
+                  placeholder={t('chat.newDialog.groupDescPlaceholder')}
                   rows={2}
                   className="mt-1 resize-none"
                 />
@@ -177,9 +179,9 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
                 <Users className="h-3.5 w-3.5" />
-                Selecionar colegas
+                {t('chat.newDialog.selectColleagues')}
               </span>
-              <span>{selectedIds.length} selecionado(s)</span>
+              <span>{t('chat.newDialog.selectedCount', { count: selectedIds.length })}</span>
             </div>
 
             <div className="min-h-0 max-h-52 flex-1 overflow-y-auto divide-y divide-border rounded-md border border-border">
@@ -188,7 +190,7 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
                   <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                 </div>
               ) : colleagues.length === 0 ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">Nenhum colega encontrado.</p>
+                <p className="py-6 text-center text-sm text-muted-foreground">{t('chat.newDialog.noColleagues')}</p>
               ) : (
                 colleagues.map((c) => {
                   const checked = selectedIds.includes(c.id)
@@ -215,7 +217,7 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancelar
+                {t('chat.newDialog.cancel')}
               </Button>
               <Button
                 type="button"
@@ -223,7 +225,7 @@ export function NewConversationDialog({ open, onOpenChange, onCreated }: NewConv
                 onClick={() => createGroup.mutate()}
               >
                 {createGroup.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Criar grupo
+                {t('chat.newDialog.createGroupBtn')}
               </Button>
             </DialogFooter>
           </TabsContent>

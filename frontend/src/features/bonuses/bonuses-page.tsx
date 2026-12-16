@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { FileDown, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -28,21 +29,6 @@ import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { BonusStatus, BonusType, EmployeeBonus, Paginated } from '@/types'
 
-const bonusMeta: Record<BonusType, { title: string; description: string }> = {
-  performance: {
-    title: 'Bónus de Desempenho',
-    description: 'Atribuição e controlo de bónus por avaliação e desempenho individual',
-  },
-  caminha_juntos: {
-    title: 'Bónus Caminha Juntos',
-    description: 'Gestão de prémios e incentivos do programa Caminha Juntos',
-  },
-  other: {
-    title: 'Outros Bónus',
-    description: 'Bónus extraordinários, comissões e prémios diversos',
-  },
-}
-
 const statusStyle: Record<BonusStatus, string> = {
   active: 'bg-success/10 text-success',
   paid: 'bg-primary/10 text-primary',
@@ -54,10 +40,14 @@ interface BonusesPageProps {
 }
 
 export function BonusesPage({ bonusType }: BonusesPageProps) {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const canManage = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager']) || hasPermission(user, 'create_benefit')
+
+  const typeTitle = t(`bonusesPage.types.${bonusType}.title`)
+  const typeDescription = t(`bonusesPage.types.${bonusType}.description`)
 
   const [search, setSearch] = useState('')
   const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
@@ -70,7 +60,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
   const currentMonth = new Date().toISOString().slice(0, 7)
   const [form, setForm] = useState({
     employee_id: '',
-    name: bonusMeta[bonusType].title,
+    name: typeTitle,
     amount: '',
     reference_month: currentMonth,
     effective_date: new Date().toISOString().slice(0, 10),
@@ -87,9 +77,9 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
     setForm((prev) => ({
       ...prev,
       employee_id: paramEmp,
-      name: bonusMeta[bonusType].title,
+      name: t(`bonusesPage.types.${bonusType}.title`),
     }))
-  }, [bonusType, searchParams])
+  }, [bonusType, searchParams, t])
 
   const query = useQuery({
     queryKey: ['bonuses', bonusType, search, employeeId, statusFilter, monthFilter],
@@ -108,7 +98,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
     setEditing(null)
     setForm({
       employee_id: employeeId || '',
-      name: bonusMeta[bonusType].title,
+      name: typeTitle,
       amount: '',
       reference_month: currentMonth,
       effective_date: new Date().toISOString().slice(0, 10),
@@ -153,20 +143,20 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
       return editing ? api.put(`bonuses/${editing.id}`, payload) : api.post('bonuses', payload)
     },
     onSuccess: () => {
-      toast.success(editing ? 'Bónus atualizado com sucesso.' : 'Bónus registado com sucesso.')
+      toast.success(editing ? t('bonusesPage.updatedToast') : t('bonusesPage.createdToast'))
       setDialogOpen(false)
       qc.invalidateQueries({ queryKey: ['bonuses'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao guardar bónus.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('bonusesPage.saveError'))),
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => api.delete(`bonuses/${id}`),
     onSuccess: () => {
-      toast.success('Bónus removido.')
+      toast.success(t('bonusesPage.deletedToast'))
       qc.invalidateQueries({ queryKey: ['bonuses'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao remover bónus.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('bonusesPage.deleteError'))),
   })
 
   const rows = query.data?.data ?? []
@@ -179,14 +169,12 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
-  const meta = bonusMeta[bonusType]
-
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Bónus"
-        title={meta.title}
-        description={meta.description}
+        eyebrow={t('bonusesPage.eyebrow')}
+        title={typeTitle}
+        description={typeDescription}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ReportExportBar
@@ -205,7 +193,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
             {canManage && (
               <Button onClick={openCreate}>
                 <Plus className="mr-2 h-4 w-4" />
-                Novo Bónus
+                {t('bonusesPage.newBonus')}
               </Button>
             )}
           </div>
@@ -215,15 +203,15 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="flex-1 min-w-[200px] space-y-1.5">
-            <Label className="text-xs">Pesquisar</Label>
+            <Label className="text-xs">{t('bonusesPage.searchLabel')}</Label>
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Descrição ou funcionário..."
+              placeholder={t('bonusesPage.searchPlaceholder')}
             />
           </div>
           <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">Funcionário</Label>
+            <Label className="text-xs">{t('bonusesPage.employee')}</Label>
             <EmployeeCombobox
               allowAll
               value={employeeId}
@@ -237,18 +225,18 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Mês Ref.</Label>
+            <Label className="text-xs">{t('bonusesPage.refMonthShort')}</Label>
             <Input type="month" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} className="w-[155px]" />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Estado</Label>
+            <Label className="text-xs">{t('bonusesPage.status')}</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="active">Ativo</SelectItem>
-                <SelectItem value="paid">Pago</SelectItem>
-                <SelectItem value="cancelled">Cancelado</SelectItem>
+                <SelectItem value="all">{t('bonusesPage.all')}</SelectItem>
+                <SelectItem value="active">{t('bonusesPage.statuses.active')}</SelectItem>
+                <SelectItem value="paid">{t('bonusesPage.statuses.paid')}</SelectItem>
+                <SelectItem value="cancelled">{t('bonusesPage.statuses.cancelled')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -256,9 +244,9 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
       </Card>
 
       {query.isLoading && <LoadingState />}
-      {query.isError && <ErrorState message="Não foi possível carregar os bónus." onRetry={query.refetch} />}
+      {query.isError && <ErrorState message={t('bonusesPage.loadError')} onRetry={query.refetch} />}
       {!query.isLoading && rows.length === 0 && (
-        <EmptyState title="Sem bónus registados" description="Adicione o primeiro bónus para os critérios selecionados." />
+        <EmptyState title={t('bonusesPage.emptyTitle')} description={t('bonusesPage.emptyDescription')} />
       )}
 
       {rows.length > 0 && (
@@ -269,14 +257,14 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="w-10 px-4 py-3">
-                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={t('bonusesPage.selectAll')} />
                     </th>
-                    <th className="px-4 py-3 font-medium">Funcionário</th>
-                    <th className="px-4 py-3 font-medium">Descrição</th>
-                    <th className="px-4 py-3 font-medium">Mês / Recorrência</th>
-                    <th className="px-4 py-3 font-medium text-right">Valor</th>
-                    <th className="px-4 py-3 font-medium">Estado</th>
-                    <th className="px-4 py-3 font-medium text-right">Ações</th>
+                    <th className="px-4 py-3 font-medium">{t('bonusesPage.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('bonusesPage.colDescription')}</th>
+                    <th className="px-4 py-3 font-medium">{t('bonusesPage.colMonthRecurrence')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('bonusesPage.colAmount')}</th>
+                    <th className="px-4 py-3 font-medium">{t('bonusesPage.colStatus')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('bonusesPage.colActions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -286,7 +274,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
                         <Checkbox
                           checked={selectedIds.includes(r.id)}
                           onCheckedChange={() => toggleOne(r.id)}
-                          aria-label={`Selecionar ${r.name}`}
+                          aria-label={t('bonusesPage.selectOne', { name: r.name })}
                         />
                       </td>
                       <td className="px-4 py-3">
@@ -299,7 +287,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {r.is_recurring ? (
-                          <Badge variant="outline">Recorrente</Badge>
+                          <Badge variant="outline">{t('bonusesPage.recurringBadge')}</Badge>
                         ) : (
                           <span>{r.reference_month ?? '—'}</span>
                         )}
@@ -308,7 +296,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
                         {r.amount.toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
                       </td>
                       <td className="px-4 py-3">
-                        <Badge className={statusStyle[r.status]}>{r.status_label}</Badge>
+                        <Badge className={statusStyle[r.status]}>{t(`bonusesPage.statuses.${r.status}`, { defaultValue: r.status_label })}</Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end gap-1">
@@ -321,7 +309,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
                           <Button
                             variant="ghost"
                             size="icon-sm"
-                            title="Baixar Comprovativo PDF"
+                            title={t('bonusesPage.downloadReceiptTitle')}
                             onClick={() => {
                               void api.downloadFile(`bonuses/${r.id}/receipt.pdf`, `comprovativo-bonus-${r.id}.pdf`)
                             }}
@@ -357,12 +345,12 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editing ? `Editar ${meta.title}` : `Novo ${meta.title}`}</DialogTitle>
-            <DialogDescription>Pesquise e selecione o funcionário beneficiário do bónus.</DialogDescription>
+            <DialogTitle>{editing ? t('bonusesPage.editModalTitle', { title: typeTitle }) : t('bonusesPage.createModalTitle', { title: typeTitle })}</DialogTitle>
+            <DialogDescription>{t('bonusesPage.modalDesc')}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
             <div className="space-y-1.5">
-              <Label>Funcionário *</Label>
+              <Label>{t('bonusesPage.employeeRequired')}</Label>
               <EmployeeCombobox
                 value={form.employee_id}
                 onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
@@ -371,11 +359,11 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Descrição *</Label>
+                <Label>{t('bonusesPage.descriptionRequired')}</Label>
                 <Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
               </div>
               <div className="space-y-1.5">
-                <Label>Valor (AOA) *</Label>
+                <Label>{t('bonusesPage.amountRequired')}</Label>
                 <Input
                   type="number"
                   min="0"
@@ -387,7 +375,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Mês de Referência</Label>
+                <Label>{t('bonusesPage.refMonthLabel')}</Label>
                 <Input
                   type="month"
                   disabled={form.is_recurring}
@@ -396,21 +384,21 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Estado</Label>
+                <Label>{t('bonusesPage.status')}</Label>
                 <Select value={form.status} onValueChange={(v) => setForm((p) => ({ ...p, status: v as BonusStatus }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="active">Ativo</SelectItem>
-                    <SelectItem value="paid">Pago</SelectItem>
-                    <SelectItem value="cancelled">Cancelado</SelectItem>
+                    <SelectItem value="active">{t('bonusesPage.statuses.active')}</SelectItem>
+                    <SelectItem value="paid">{t('bonusesPage.statuses.paid')}</SelectItem>
+                    <SelectItem value="cancelled">{t('bonusesPage.statuses.cancelled')}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border p-3">
               <div>
-                <Label className="text-sm font-medium">Bónus Recorrente (Mensal)</Label>
-                <p className="text-xs text-muted-foreground">Incluir automaticamente em todos os processamentos salariais</p>
+                <Label className="text-sm font-medium">{t('bonusesPage.recurringLabel')}</Label>
+                <p className="text-xs text-muted-foreground">{t('bonusesPage.recurringDesc')}</p>
               </div>
               <Switch
                 checked={form.is_recurring}
@@ -419,8 +407,8 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border p-3">
               <div>
-                <Label className="text-sm font-medium">Tributável (INSS / IRT)</Label>
-                <p className="text-xs text-muted-foreground">Incluir na base de incidência fiscal</p>
+                <Label className="text-sm font-medium">{t('bonusesPage.taxableLabel')}</Label>
+                <p className="text-xs text-muted-foreground">{t('bonusesPage.taxableDesc')}</p>
               </div>
               <Switch
                 checked={form.is_taxable}
@@ -428,7 +416,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Observações</Label>
+              <Label>{t('bonusesPage.notesLabel')}</Label>
               <Textarea
                 rows={2}
                 value={form.notes}
@@ -437,13 +425,13 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>{t('bonusesPage.cancel')}</Button>
             <Button
               disabled={!form.employee_id || !form.name || !form.amount || saveMutation.isPending}
               onClick={() => saveMutation.mutate()}
             >
               {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Guardar
+              {t('bonusesPage.save')}
             </Button>
           </DialogFooter>
         </DialogContent>

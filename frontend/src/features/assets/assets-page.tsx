@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { FileText, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -81,34 +82,35 @@ const createEmptyItem = (): DraftAssetItem => ({
   notes: '',
 })
 
-const categoryLabels: Record<string, string> = {
-  computer: 'Computador / Portátil',
-  phone: 'Telemóvel / Tablet',
-  vehicle: 'Viatura / Motorizada',
-  uniform: 'Fardamento / EPI',
-  tool: 'Ferramenta / Equipamento Técnico',
-  furniture: 'Mobiliário',
-  access_card: 'Cartão de Acesso / Chaves',
-  other: 'Outro Activo',
+const CATEGORY_KEYS: Record<string, string> = {
+  computer: 'assetsPage.categories.computer',
+  phone: 'assetsPage.categories.phone',
+  vehicle: 'assetsPage.categories.vehicle',
+  uniform: 'assetsPage.categories.uniform',
+  tool: 'assetsPage.categories.tool',
+  furniture: 'assetsPage.categories.furniture',
+  access_card: 'assetsPage.categories.access_card',
+  other: 'assetsPage.categories.other',
 }
 
-const conditionLabels: Record<string, string> = {
-  new: 'Novo',
-  good: 'Bom estado',
-  fair: 'Uso normal / Razoável',
-  damaged: 'Danificado / Avariado',
-  lost: 'Extraviado / Perdido',
+const CONDITION_KEYS: Record<string, string> = {
+  new: 'assetsPage.conditions.new',
+  good: 'assetsPage.conditions.good',
+  fair: 'assetsPage.conditions.fair',
+  damaged: 'assetsPage.conditions.damaged',
+  lost: 'assetsPage.conditions.lost',
 }
 
-const statusLabels: Record<string, string> = {
-  assigned: 'Atribuído / Em posse',
-  returned: 'Devolvido',
-  damaged_pending: 'Danificado (Pendente)',
-  lost_unreturned: 'Extraviado / Não devolvido',
-  maintenance: 'Em manutenção',
+const STATUS_KEYS: Record<string, string> = {
+  assigned: 'assetsPage.statuses.assigned',
+  returned: 'assetsPage.statuses.returned',
+  damaged_pending: 'assetsPage.statuses.damaged_pending',
+  lost_unreturned: 'assetsPage.statuses.lost_unreturned',
+  maintenance: 'assetsPage.statuses.maintenance',
 }
 
 export function AssetsPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -184,11 +186,11 @@ export function AssetsPage() {
     setForm({
       employee_id: String(item.employee_id),
       name: item.name,
-      category: categoryLabels[item.category] ? item.category : 'other',
+      category: CATEGORY_KEYS[item.category] ? item.category : 'other',
       brand_model: item.brand_model ?? '',
       asset_code: item.asset_code ?? '',
       serial_number: item.serial_number ?? '',
-      condition: conditionLabels[item.condition] ? item.condition : 'good',
+      condition: CONDITION_KEYS[item.condition] ? item.condition : 'good',
       status: item.status,
       estimated_value: String(item.estimated_value ?? ''),
       assigned_at: item.assigned_at ?? new Date().toISOString().slice(0, 10),
@@ -252,26 +254,26 @@ export function AssetsPage() {
     onSuccess: () => {
       toast.success(
         editing
-          ? 'Activo atualizado.'
+          ? t('assetsPage.updatedToast')
           : items.length > 1
-            ? `${items.length} activos atribuídos com sucesso.`
-            : 'Activo atribuído com sucesso.',
+            ? t('assetsPage.createdMultipleToast', { count: items.length })
+            : t('assetsPage.createdToast'),
       )
       setDialogOpen(false)
       qc.invalidateQueries({ queryKey: ['assets-global'] })
       qc.invalidateQueries({ queryKey: ['employee-assets'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao guardar activo.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('assetsPage.saveError'))),
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => api.delete(`assets/${id}`),
     onSuccess: () => {
-      toast.success('Activo removido.')
+      toast.success(t('assetsPage.deletedToast'))
       qc.invalidateQueries({ queryKey: ['assets-global'] })
       qc.invalidateQueries({ queryKey: ['employee-assets'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao remover activo.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('assetsPage.deleteError'))),
   })
 
   const rows = query.data?.data ?? []
@@ -288,7 +290,7 @@ export function AssetsPage() {
     const selectedRows = rows.filter((r) => selectedIds.includes(r.id))
     const uniqueEmployees = new Set(selectedRows.map((r) => r.employee_id))
     if (uniqueEmployees.size > 1) {
-      toast.error('Selecione apenas activos pertencentes ao mesmo funcionário para gerar o Termo de Recebimento.')
+      toast.error(t('assetsPage.sameEmployeeError'))
       return
     }
 
@@ -301,7 +303,7 @@ export function AssetsPage() {
           'termo-recebimento-activos.pdf',
         )
       } catch (e) {
-        toast.error(getApiErrorMessage(e, 'Erro ao gerar Termo de Recebimento PDF.'))
+        toast.error(getApiErrorMessage(e, t('assetsPage.receiptPdfError')))
       } finally {
         setDownloadingBatchReceipt(false)
       }
@@ -318,9 +320,9 @@ export function AssetsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Pessoas"
-        title="Activos & Bens"
-        description="Inventário de equipamentos, fardamento e bens atribuídos aos funcionários"
+        eyebrow={t('assetsPage.eyebrow')}
+        title={t('assetsPage.title')}
+        description={t('assetsPage.description')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {selectedIds.length > 0 && (
@@ -336,7 +338,7 @@ export function AssetsPage() {
                 ) : (
                   <FileText className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                Termo de Recebimento ({selectedIds.length})
+                {t('assetsPage.receiptCount', { count: selectedIds.length })}
               </Button>
             )}
             <ReportExportBar
@@ -354,7 +356,7 @@ export function AssetsPage() {
             {canManage && (
               <Button onClick={openCreate}>
                 <Plus className="mr-2 h-4 w-4" />
-                Atribuir Activo
+                {t('assetsPage.assignAsset')}
               </Button>
             )}
           </div>
@@ -364,15 +366,15 @@ export function AssetsPage() {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="flex-1 min-w-[200px] space-y-1.5">
-            <Label className="text-xs">Pesquisar</Label>
+            <Label className="text-xs">{t('assetsPage.searchLabel')}</Label>
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome, código de activo ou funcionário..."
+              placeholder={t('assetsPage.searchPlaceholder')}
             />
           </div>
           <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">Funcionário</Label>
+            <Label className="text-xs">{t('assetsPage.employee')}</Label>
             <EmployeeCombobox
               allowAll
               value={employeeId}
@@ -386,25 +388,25 @@ export function AssetsPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Categoria</Label>
+            <Label className="text-xs">{t('assetsPage.category')}</Label>
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
               <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todas</SelectItem>
-                {Object.entries(categoryLabels).map(([k, label]) => (
-                  <SelectItem key={k} value={k}>{label}</SelectItem>
+                <SelectItem value="all">{t('assetsPage.allFem')}</SelectItem>
+                {Object.entries(CATEGORY_KEYS).map(([k, key]) => (
+                  <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Estado</Label>
+            <Label className="text-xs">{t('assetsPage.status')}</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                {Object.entries(statusLabels).map(([k, label]) => (
-                  <SelectItem key={k} value={k}>{label}</SelectItem>
+                <SelectItem value="all">{t('assetsPage.all')}</SelectItem>
+                {Object.entries(STATUS_KEYS).map(([k, key]) => (
+                  <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -413,9 +415,9 @@ export function AssetsPage() {
       </Card>
 
       {query.isLoading && <LoadingState />}
-      {query.isError && <ErrorState message="Não foi possível carregar os activos." onRetry={query.refetch} />}
+      {query.isError && <ErrorState message={t('assetsPage.loadError')} onRetry={query.refetch} />}
       {!query.isLoading && rows.length === 0 && (
-        <EmptyState title="Sem activos" description="Nenhum activo encontrado para os critérios selecionados." />
+        <EmptyState title={t('assetsPage.emptyTitle')} description={t('assetsPage.emptyDescription')} />
       )}
 
       {rows.length > 0 && (
@@ -426,16 +428,16 @@ export function AssetsPage() {
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="w-10 px-4 py-3">
-                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={t('assetsPage.selectAll')} />
                     </th>
-                    <th className="px-4 py-3 font-medium">Funcionário</th>
-                    <th className="px-4 py-3 font-medium">Activo</th>
-                    <th className="px-4 py-3 font-medium">Categoria</th>
-                    <th className="px-4 py-3 font-medium">Ref. / Série</th>
-                    <th className="px-4 py-3 font-medium text-right">Valor Estimado</th>
-                    <th className="px-4 py-3 font-medium">Estado</th>
-                    <th className="px-4 py-3 font-medium">Termo / Assinatura</th>
-                    {canManage && <th className="px-4 py-3 font-medium text-right">Ações</th>}
+                    <th className="px-4 py-3 font-medium">{t('assetsPage.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('assetsPage.colAsset')}</th>
+                    <th className="px-4 py-3 font-medium">{t('assetsPage.colCategory')}</th>
+                    <th className="px-4 py-3 font-medium">{t('assetsPage.colRefSerial')}</th>
+                    <th className="px-4 py-3 font-medium text-right">{t('assetsPage.colEstimatedValue')}</th>
+                    <th className="px-4 py-3 font-medium">{t('assetsPage.colStatus')}</th>
+                    <th className="px-4 py-3 font-medium">{t('assetsPage.colReceiptSignature')}</th>
+                    {canManage && <th className="px-4 py-3 font-medium text-right">{t('assetsPage.colActions')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -445,7 +447,7 @@ export function AssetsPage() {
                         <Checkbox
                           checked={selectedIds.includes(r.id)}
                           onCheckedChange={() => toggleOne(r.id)}
-                          aria-label={`Selecionar ${r.name}`}
+                          aria-label={t('assetsPage.selectOne', { name: r.name })}
                         />
                       </td>
                       <td className="px-4 py-3">
@@ -458,7 +460,7 @@ export function AssetsPage() {
                           <p className="text-xs text-muted-foreground">{r.brand_model}</p>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground">{r.category_label}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{CATEGORY_KEYS[r.category] ? t(CATEGORY_KEYS[r.category]) : r.category_label}</td>
                       <td className="px-4 py-3 text-muted-foreground font-mono text-xs">
                         <div>{r.asset_code ?? '—'}</div>
                         {r.serial_number && <div className="text-[11px]">S/N: {r.serial_number}</div>}
@@ -467,7 +469,7 @@ export function AssetsPage() {
                         {Number(r.estimated_value).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
                       </td>
                       <td className="px-4 py-3">
-                        <Badge variant="outline">{r.status_label}</Badge>
+                        <Badge variant="outline">{STATUS_KEYS[r.status] ? t(STATUS_KEYS[r.status]) : r.status_label}</Badge>
                       </td>
                       <td className="px-4 py-3">
                         <AssetDocumentActions
@@ -488,7 +490,7 @@ export function AssetsPage() {
                               size="icon-sm"
                               className="text-destructive"
                               onClick={() => {
-                                if (window.confirm(`Remover o activo "${r.name}"?`)) {
+                                if (window.confirm(t('assetsPage.confirmDelete', { name: r.name }))) {
                                   deleteMutation.mutate(r.id)
                                 }
                               }}
@@ -510,18 +512,16 @@ export function AssetsPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="flex max-h-[92vh] w-[95vw] max-w-[95vw] sm:max-w-3xl flex-col overflow-hidden p-0">
           <DialogHeader className="shrink-0 border-b border-border bg-muted/20 px-6 py-4 pr-12">
-            <DialogTitle>{editing ? 'Editar Activo' : 'Atribuir Activos ao Funcionário'}</DialogTitle>
+            <DialogTitle>{editing ? t('assetsPage.editTitle') : t('assetsPage.createTitle')}</DialogTitle>
             <DialogDescription>
-              {editing
-                ? 'Atualize os dados e estado do activo atribuído.'
-                : 'Selecione o funcionário e adicione um ou mais artigos. O Termo de Recebimento pode ser gerado automaticamente.'}
+              {editing ? t('assetsPage.editDesc') : t('assetsPage.createDesc')}
             </DialogDescription>
           </DialogHeader>
 
           <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>Funcionário *</Label>
+                <Label>{t('assetsPage.employeeRequired')}</Label>
                 <EmployeeCombobox
                   value={form.employee_id}
                   onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
@@ -529,7 +529,7 @@ export function AssetsPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Data de Atribuição</Label>
+                <Label>{t('assetsPage.assignedAtLabel')}</Label>
                 <Input
                   type="date"
                   value={form.assigned_at}
@@ -542,16 +542,16 @@ export function AssetsPage() {
               <div className="grid gap-4 py-1 min-w-0 [&>*]:min-w-0">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label>Nome do Activo *</Label>
+                    <Label>{t('assetsPage.assetNameRequired')}</Label>
                     <Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Categoria</Label>
+                    <Label>{t('assetsPage.category')}</Label>
                     <Select value={form.category} onValueChange={(v) => setForm((p) => ({ ...p, category: v }))}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {Object.entries(categoryLabels).map(([k, label]) => (
-                          <SelectItem key={k} value={k}>{label}</SelectItem>
+                        {Object.entries(CATEGORY_KEYS).map(([k, key]) => (
+                          <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
@@ -560,50 +560,50 @@ export function AssetsPage() {
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
-                    <Label>Marca / Modelo</Label>
+                    <Label>{t('assetsPage.brandModelLabel')}</Label>
                     <Input value={form.brand_model} onChange={(e) => setForm((p) => ({ ...p, brand_model: e.target.value }))} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Código / Património</Label>
+                    <Label>{t('assetsPage.assetCodeLabel')}</Label>
                     <Input value={form.asset_code} onChange={(e) => setForm((p) => ({ ...p, asset_code: e.target.value }))} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Nº de Série (S/N)</Label>
+                    <Label>{t('assetsPage.serialNumberLabel')}</Label>
                     <Input value={form.serial_number} onChange={(e) => setForm((p) => ({ ...p, serial_number: e.target.value }))} />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
-                    <Label>Condição</Label>
+                    <Label>{t('assetsPage.conditionLabel')}</Label>
                     <Select value={form.condition} onValueChange={(v) => setForm((p) => ({ ...p, condition: v }))}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {Object.entries(conditionLabels).map(([k, label]) => (
-                          <SelectItem key={k} value={k}>{label}</SelectItem>
+                        {Object.entries(CONDITION_KEYS).map(([k, key]) => (
+                          <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Estado</Label>
+                    <Label>{t('assetsPage.status')}</Label>
                     <Select value={form.status} onValueChange={(v) => setForm((p) => ({ ...p, status: v }))}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {Object.entries(statusLabels).map(([k, label]) => (
-                          <SelectItem key={k} value={k}>{label}</SelectItem>
+                        {Object.entries(STATUS_KEYS).map(([k, key]) => (
+                          <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Valor Estimado (AOA)</Label>
+                    <Label>{t('assetsPage.estimatedValueLabel')}</Label>
                     <Input type="number" min="0" value={form.estimated_value} onChange={(e) => setForm((p) => ({ ...p, estimated_value: e.target.value }))} />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label>Observações</Label>
+                  <Label>{t('assetsPage.notesLabel')}</Label>
                   <Textarea rows={2} value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} />
                 </div>
               </div>
@@ -611,11 +611,11 @@ export function AssetsPage() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                    Artigos a Atribuir ({items.length})
+                    {t('assetsPage.itemsToAssign', { count: items.length })}
                   </Label>
                   <Button type="button" variant="outline" size="sm" onClick={addItem}>
                     <Plus className="mr-1.5 h-3.5 w-3.5" />
-                    Adicionar outro artigo
+                    {t('assetsPage.addAnotherItem')}
                   </Button>
                 </div>
 
@@ -624,7 +624,7 @@ export function AssetsPage() {
                     <div key={idx} className="rounded-xl border border-border bg-muted/15 p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold text-muted-foreground">
-                          Artigo #{idx + 1}
+                          {t('assetsPage.itemNumber', { num: idx + 1 })}
                         </span>
                         {items.length > 1 && (
                           <Button
@@ -633,7 +633,7 @@ export function AssetsPage() {
                             size="icon-sm"
                             className="text-destructive"
                             onClick={() => removeItem(idx)}
-                            title="Remover artigo"
+                            title={t('assetsPage.removeItemTitle')}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -642,21 +642,21 @@ export function AssetsPage() {
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                          <Label className="text-xs">Nome do Activo *</Label>
+                          <Label className="text-xs">{t('assetsPage.assetNameRequired')}</Label>
                           <Input
                             value={item.name}
                             onChange={(e) => updateItem(idx, { name: e.target.value })}
-                            placeholder="Ex: Portátil Dell Latitude / Farda"
+                            placeholder={t('assetsPage.assetNamePlaceholder')}
                             className="bg-background"
                           />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs">Categoria</Label>
+                          <Label className="text-xs">{t('assetsPage.category')}</Label>
                           <Select value={item.category} onValueChange={(v) => updateItem(idx, { category: v })}>
                             <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
                             <SelectContent>
-                              {Object.entries(categoryLabels).map(([k, label]) => (
-                                <SelectItem key={k} value={k}>{label}</SelectItem>
+                              {Object.entries(CATEGORY_KEYS).map(([k, key]) => (
+                                <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
@@ -665,7 +665,7 @@ export function AssetsPage() {
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="space-y-1.5">
-                          <Label className="text-xs">Marca / Modelo</Label>
+                          <Label className="text-xs">{t('assetsPage.brandModelLabel')}</Label>
                           <Input
                             value={item.brand_model}
                             onChange={(e) => updateItem(idx, { brand_model: e.target.value })}
@@ -673,7 +673,7 @@ export function AssetsPage() {
                           />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs">Código / Património</Label>
+                          <Label className="text-xs">{t('assetsPage.assetCodeLabel')}</Label>
                           <Input
                             value={item.asset_code}
                             onChange={(e) => updateItem(idx, { asset_code: e.target.value })}
@@ -681,7 +681,7 @@ export function AssetsPage() {
                           />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs">Nº de Série (S/N)</Label>
+                          <Label className="text-xs">{t('assetsPage.serialNumberLabel')}</Label>
                           <Input
                             value={item.serial_number}
                             onChange={(e) => updateItem(idx, { serial_number: e.target.value })}
@@ -692,18 +692,18 @@ export function AssetsPage() {
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="space-y-1.5">
-                          <Label className="text-xs">Condição Física</Label>
+                          <Label className="text-xs">{t('assetsPage.physicalConditionLabel')}</Label>
                           <Select value={item.condition} onValueChange={(v) => updateItem(idx, { condition: v })}>
                             <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
                             <SelectContent>
-                              {Object.entries(conditionLabels).map(([k, label]) => (
-                                <SelectItem key={k} value={k}>{label}</SelectItem>
+                              {Object.entries(CONDITION_KEYS).map(([k, key]) => (
+                                <SelectItem key={k} value={k}>{t(key)}</SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs">Valor Estimado (AOA)</Label>
+                          <Label className="text-xs">{t('assetsPage.estimatedValueLabel')}</Label>
                           <Input
                             type="number"
                             min="0"
@@ -715,11 +715,11 @@ export function AssetsPage() {
                           />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs">Observação do artigo</Label>
+                          <Label className="text-xs">{t('assetsPage.itemNotesLabel')}</Label>
                           <Input
                             value={item.notes}
                             onChange={(e) => updateItem(idx, { notes: e.target.value })}
-                            placeholder="Ex: Inclui carregador..."
+                            placeholder={t('assetsPage.itemNotesPlaceholder')}
                             className="bg-background"
                           />
                         </div>
@@ -729,12 +729,12 @@ export function AssetsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Observações Gerais da Entrega</Label>
+                  <Label className="text-xs">{t('assetsPage.generalNotesLabel')}</Label>
                   <Textarea
                     rows={2}
                     value={form.notes}
                     onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-                    placeholder="Notas gerais aplicáveis a todos os artigos desta entrega..."
+                    placeholder={t('assetsPage.generalNotesPlaceholder')}
                   />
                 </div>
               </div>
@@ -742,13 +742,17 @@ export function AssetsPage() {
           </div>
 
           <DialogFooter className="shrink-0 border-t border-border bg-muted/20 px-6 py-3.5 gap-2">
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>{t('assetsPage.cancel')}</Button>
             <Button
               disabled={(editing ? !canSubmitEdit : !canSubmitCreate) || saveMutation.isPending}
               onClick={() => saveMutation.mutate()}
             >
               {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {editing ? 'Guardar Alterações' : items.length > 1 ? `Atribuir ${items.length} Activos` : 'Atribuir Activo'}
+              {editing
+                ? t('assetsPage.saveChanges')
+                : items.length > 1
+                  ? t('assetsPage.assignMultipleAssets', { count: items.length })
+                  : t('assetsPage.assignAsset')}
             </Button>
           </DialogFooter>
         </DialogContent>

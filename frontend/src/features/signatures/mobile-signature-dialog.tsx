@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { QRCodeSVG } from 'qrcode.react'
 import { CheckCircle2, Copy, ExternalLink, Loader2, PenTool, QrCode, RefreshCw, Smartphone, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -67,16 +68,16 @@ interface MobileSignatureDialogProps {
   onSigned?: (signature: SignatureRequestItem) => void
 }
 
-function getSlotOptions(signableType: SignableType): Array<{ value: SignatureSlot; label: string }> {
+function getSlotOptions(signableType: SignableType): Array<{ value: SignatureSlot; labelKey: string }> {
   switch (signableType) {
     case 'tenant_report':
     case 'payroll_period':
     case 'payroll_period_report':
     case 'company_monthly_report':
       return [
-        { value: 'hr', label: 'RH' },
-        { value: 'manager', label: 'Gerente' },
-        { value: 'employer', label: 'Responsável da empresa' },
+        { value: 'hr', labelKey: 'signatures.slots.hr' },
+        { value: 'manager', labelKey: 'signatures.slots.manager' },
+        { value: 'employer', labelKey: 'signatures.slots.employer' },
       ]
     case 'leave_request':
     case 'deduction':
@@ -84,43 +85,41 @@ function getSlotOptions(signableType: SignableType): Array<{ value: SignatureSlo
     case 'attendance_record':
     case 'employee_education':
       return [
-        { value: 'hr', label: 'RH' },
-        { value: 'manager', label: 'Gerente' },
-        { value: 'employer', label: 'Responsável da empresa' },
-        { value: 'employee', label: 'O Trabalhador' },
+        { value: 'hr', labelKey: 'signatures.slots.hr' },
+        { value: 'manager', labelKey: 'signatures.slots.manager' },
+        { value: 'employer', labelKey: 'signatures.slots.employer' },
+        { value: 'employee', labelKey: 'signatures.slots.employee' },
       ]
     case 'contract':
       return [
-        { value: 'employer', label: 'Responsável da empresa' },
-        { value: 'employee', label: 'O Trabalhador' },
-        { value: 'manager', label: 'Gerente' },
-        { value: 'hr', label: 'RH' },
+        { value: 'employer', labelKey: 'signatures.slots.employer' },
+        { value: 'employee', labelKey: 'signatures.slots.employee' },
+        { value: 'manager', labelKey: 'signatures.slots.manager' },
+        { value: 'hr', labelKey: 'signatures.slots.hr' },
       ]
     default:
       return [
-        { value: 'hr', label: 'RH' },
-        { value: 'manager', label: 'Gerente' },
-        { value: 'employer', label: 'Responsável da empresa' },
-        { value: 'employee', label: 'O Trabalhador' },
+        { value: 'hr', labelKey: 'signatures.slots.hr' },
+        { value: 'manager', labelKey: 'signatures.slots.manager' },
+        { value: 'employer', labelKey: 'signatures.slots.employer' },
+        { value: 'employee', labelKey: 'signatures.slots.employee' },
       ]
   }
 }
 
-function formatSlotLabel(slot: SignatureSlot | null | undefined, signableType: SignableType): string | null {
+function getSlotLabelKey(slot: SignatureSlot | null | undefined): string | null {
   if (!slot) return null
-  const found = getSlotOptions(signableType).find((opt) => opt.value === slot)
-  if (found) return found.label
   switch (slot) {
     case 'hr':
-      return 'RH'
+      return 'signatures.slots.hr'
     case 'manager':
-      return 'Gerente'
+      return 'signatures.slots.manager'
     case 'employer':
-      return 'Responsável da empresa'
+      return 'signatures.slots.employer'
     case 'employee':
-      return 'O Trabalhador'
+      return 'signatures.slots.employee'
     case 'other':
-      return 'Outro Responsável'
+      return 'signatures.slots.other'
     default:
       return null
   }
@@ -136,6 +135,8 @@ export function MobileSignatureDialog({
   defaultSignerRole,
   onSigned,
 }: MobileSignatureDialogProps) {
+  const { t, i18n } = useTranslation()
+  const dateLocale = i18n.language === 'zh' ? 'zh-CN' : i18n.language === 'en' ? 'en-US' : 'pt-PT'
   const user = useAuthStore((s) => s.user)
   const qc = useQueryClient()
 
@@ -187,12 +188,12 @@ export function MobileSignatureDialog({
     const item = pollQuery.data
     if (item && item.status === 'signed' && notifiedUuid !== item.uuid) {
       setNotifiedUuid(item.uuid)
-      toast.success(`Assinatura de ${item.signer_name} recebida com sucesso!`)
+      toast.success(t('signatures.receivedToast', { name: item.signer_name }))
       qc.invalidateQueries({ queryKey: ['signatures', signableType, signableId] })
       qc.invalidateQueries({ queryKey: ['signatures-saved'] })
       onSigned?.(item)
     }
-  }, [pollQuery.data, notifiedUuid, qc, signableType, signableId, onSigned])
+  }, [pollQuery.data, notifiedUuid, qc, signableType, signableId, onSigned, t])
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -212,7 +213,7 @@ export function MobileSignatureDialog({
       qc.invalidateQueries({ queryKey: ['signatures', signableType, signableId] })
     },
     onError: (err) => {
-      toast.error(getApiErrorMessage(err, 'Erro ao gerar QR Code de assinatura.'))
+      toast.error(getApiErrorMessage(err, t('signatures.qrErrorToast')))
     },
   })
 
@@ -221,7 +222,7 @@ export function MobileSignatureDialog({
     onSuccess: () => {
       setActiveRequest(null)
       qc.invalidateQueries({ queryKey: ['signatures', signableType, signableId] })
-      toast.success('Pedido de assinatura cancelado.')
+      toast.success(t('signatures.cancelledToast'))
     },
   })
 
@@ -230,10 +231,10 @@ export function MobileSignatureDialog({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['signatures', signableType, signableId] })
       qc.invalidateQueries({ queryKey: ['signatures-saved'] })
-      toast.success('Assinatura eliminada com sucesso.')
+      toast.success(t('signatures.deletedToast'))
     },
     onError: (err) => {
-      toast.error(getApiErrorMessage(err, 'Erro ao eliminar assinatura.'))
+      toast.error(getApiErrorMessage(err, t('signatures.deleteErrorToast')))
     },
   })
 
@@ -248,11 +249,11 @@ export function MobileSignatureDialog({
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['signatures', signableType, signableId] })
       qc.invalidateQueries({ queryKey: ['signatures-saved'] })
-      toast.success(`Assinatura de ${res.signer_name} aplicada ao documento!`)
+      toast.success(t('signatures.reusedToast', { name: res.signer_name }))
       onSigned?.(res)
     },
     onError: (err) => {
-      toast.error(getApiErrorMessage(err, 'Erro ao reutilizar assinatura.'))
+      toast.error(getApiErrorMessage(err, t('signatures.reuseErrorToast')))
     },
   })
 
@@ -264,9 +265,9 @@ export function MobileSignatureDialog({
     if (!activeRequest?.signUrl) return
     try {
       await navigator.clipboard.writeText(activeRequest.signUrl)
-      toast.success('Link copiado para a área de transferência.')
+      toast.success(t('signatures.linkCopiedToast'))
     } catch {
-      toast.error('Não foi possível copiar o link.')
+      toast.error(t('signatures.copyLinkErrorToast'))
     }
   }
 
@@ -276,19 +277,19 @@ export function MobileSignatureDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <QrCode className="h-5 w-5 text-primary" />
-            Assinatura Digital via Telemóvel
+            {t('signatures.modalTitle')}
           </DialogTitle>
           <DialogDescription>
             {documentTitle
-              ? `Documento: ${documentTitle}`
-              : 'Leia o QR Code com a câmara do telemóvel para assinar diretamente no ecrã.'}
+              ? t('signatures.modalDescDoc', { title: documentTitle })
+              : t('signatures.modalDescDefault')}
           </DialogDescription>
         </DialogHeader>
 
         {!activeRequest ? (
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="sig-slot">Assinar como / Posição no documento</Label>
+              <Label htmlFor="sig-slot">{t('signatures.signAsLabel')}</Label>
               <Select value={signatureSlot} onValueChange={(v) => setSignatureSlot(v as SignatureSlot)}>
                 <SelectTrigger id="sig-slot">
                   <SelectValue />
@@ -296,7 +297,7 @@ export function MobileSignatureDialog({
                 <SelectContent>
                   {slotOptions.map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {t(opt.labelKey)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -305,21 +306,21 @@ export function MobileSignatureDialog({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="sig-signer-name">Nome do Responsável</Label>
+                <Label htmlFor="sig-signer-name">{t('signatures.signerNameLabel')}</Label>
                 <Input
                   id="sig-signer-name"
                   value={signerName}
                   onChange={(e) => setSignerName(e.target.value)}
-                  placeholder="Ex.: João Silva"
+                  placeholder={t('signatures.signerNamePlaceholder')}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="sig-signer-role">Cargo / Função (opcional)</Label>
+                <Label htmlFor="sig-signer-role">{t('signatures.signerRoleLabel')}</Label>
                 <Input
                   id="sig-signer-role"
                   value={signerRole}
                   onChange={(e) => setSignerRole(e.target.value)}
-                  placeholder="Ex.: Diretor de RH"
+                  placeholder={t('signatures.signerRolePlaceholder')}
                 />
               </div>
             </div>
@@ -333,12 +334,12 @@ export function MobileSignatureDialog({
               {createMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  A gerar QR Code...
+                  {t('signatures.generatingQr')}
                 </>
               ) : (
                 <>
                   <QrCode className="mr-2 h-4 w-4" />
-                  Gerar QR Code para Assinar
+                  {t('signatures.generateQrBtn')}
                 </>
               )}
             </Button>
@@ -346,10 +347,12 @@ export function MobileSignatureDialog({
             {signedHistory.length > 0 && (
               <div className="space-y-2 border-t pt-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Assinaturas Registadas ({signedHistory.length})
+                  {t('signatures.signedHistoryTitle', { count: signedHistory.length })}
                 </p>
                 <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
-                  {signedHistory.map((item) => (
+                  {signedHistory.map((item) => {
+                    const slotKey = getSlotLabelKey(item.signature_slot)
+                    return (
                     <div
                       key={item.uuid}
                       className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 p-2.5"
@@ -357,21 +360,21 @@ export function MobileSignatureDialog({
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="truncate text-sm font-medium">{item.signer_name}</p>
-                          {formatSlotLabel(item.signature_slot, signableType) && (
+                          {slotKey && (
                             <Badge variant="outline" className="text-[10px] font-normal">
-                              {formatSlotLabel(item.signature_slot, signableType)}
+                              {t(slotKey)}
                             </Badge>
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground">
                           {item.signer_role ? `${item.signer_role} · ` : ''}
-                          {item.signed_at ? new Date(item.signed_at).toLocaleString('pt-PT') : ''}
+                          {item.signed_at ? new Date(item.signed_at).toLocaleString(dateLocale) : ''}
                         </p>
                       </div>
                       {item.signature_data_url && (
                         <img
                           src={item.signature_data_url}
-                          alt={`Assinatura de ${item.signer_name}`}
+                          alt={t('signatures.signatureAlt', { name: item.signer_name })}
                           className="h-10 w-24 shrink-0 rounded border bg-white object-contain p-0.5"
                         />
                       )}
@@ -380,7 +383,7 @@ export function MobileSignatureDialog({
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        title="Eliminar assinatura"
+                        title={t('signatures.deleteSignatureTitle')}
                         disabled={deleteSignedMutation.isPending}
                         onClick={() => deleteSignedMutation.mutate(item.uuid)}
                       >
@@ -391,7 +394,7 @@ export function MobileSignatureDialog({
                         )}
                       </Button>
                     </div>
-                  ))}
+                  )})}
                 </div>
               </div>
             )}
@@ -399,7 +402,7 @@ export function MobileSignatureDialog({
             {savedSignatures.length > 0 && (
               <div className="space-y-2 border-t pt-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Reutilizar Assinatura Guardada
+                  {t('signatures.reuseTitle')}
                 </p>
                 <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
                   {savedSignatures.map((item) => (
@@ -416,7 +419,7 @@ export function MobileSignatureDialog({
                       {item.signature_data_url && (
                         <img
                           src={item.signature_data_url}
-                          alt={`Assinatura guardada de ${item.signer_name}`}
+                          alt={t('signatures.savedSignatureAlt', { name: item.signer_name })}
                           className="h-9 w-20 shrink-0 rounded border bg-white object-contain p-0.5"
                         />
                       )}
@@ -433,14 +436,14 @@ export function MobileSignatureDialog({
                           ) : (
                             <PenTool className="mr-1.5 h-3.5 w-3.5" />
                           )}
-                          Reutilizar
+                          {t('signatures.reuseBtn')}
                         </Button>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          title="Eliminar assinatura guardada"
+                          title={t('signatures.deleteSavedTitle')}
                           disabled={deleteSignedMutation.isPending}
                           onClick={() => deleteSignedMutation.mutate(item.uuid)}
                         >
@@ -463,21 +466,21 @@ export function MobileSignatureDialog({
               <div className="flex flex-col items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-5 text-center">
                 <CheckCircle2 className="h-10 w-10 text-emerald-600" />
                 <div>
-                  <p className="font-semibold text-emerald-900">Assinatura Recebida!</p>
+                  <p className="font-semibold text-emerald-900">{t('signatures.receivedTitle')}</p>
                   <p className="text-xs text-emerald-700">
-                    Assinado por {pollQuery.data.signer_name}
-                    {pollQuery.data.signed_at ? ` em ${new Date(pollQuery.data.signed_at).toLocaleString('pt-PT')}` : ''}
+                    {t('signatures.signedByAt', { name: pollQuery.data.signer_name })}
+                    {pollQuery.data.signed_at ? ` ${t('signatures.signedAtConnector', { date: new Date(pollQuery.data.signed_at).toLocaleString(dateLocale) })}` : ''}
                   </p>
                 </div>
                 {pollQuery.data.signature_data_url && (
                   <img
                     src={pollQuery.data.signature_data_url}
-                    alt="Assinatura capturada"
+                    alt={t('signatures.capturedAlt')}
                     className="h-24 w-56 rounded-md border bg-white object-contain p-2"
                   />
                 )}
                 <Button type="button" variant="outline" size="sm" onClick={() => setActiveRequest(null)}>
-                  Nova Assinatura
+                  {t('signatures.newSignatureBtn')}
                 </Button>
               </div>
             ) : (
@@ -489,34 +492,34 @@ export function MobileSignatureDialog({
                 <div className="space-y-1">
                   <Badge variant="secondary" className="gap-1.5">
                     {currentStatus === 'expired' ? (
-                      'QR Code Expirado'
+                      t('signatures.qrExpired')
                     ) : (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        A aguardar assinatura no telemóvel...
+                        {t('signatures.waitingMobile')}
                       </>
                     )}
                   </Badge>
                   <p className="text-xs text-muted-foreground">
-                    Aponte a câmara do telemóvel para o QR Code acima. O sistema atualiza automaticamente.
+                    {t('signatures.qrHint')}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <Button type="button" variant="outline" size="sm" onClick={copyLink}>
                     <Copy className="mr-1.5 h-3.5 w-3.5" />
-                    Copiar Link
+                    {t('signatures.copyLinkBtn')}
                   </Button>
                   <Button type="button" variant="outline" size="sm" asChild>
                     <a href={activeRequest.signUrl} target="_blank" rel="noreferrer">
                       <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                      Abrir aqui
+                      {t('signatures.openHereBtn')}
                     </a>
                   </Button>
                   {currentStatus === 'expired' ? (
                     <Button type="button" size="sm" onClick={() => createMutation.mutate()}>
                       <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                      Gerar Novo
+                      {t('signatures.generateNewBtn')}
                     </Button>
                   ) : (
                     <Button
@@ -528,7 +531,7 @@ export function MobileSignatureDialog({
                       onClick={() => cancelMutation.mutate(activeRequest.uuid)}
                     >
                       <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                      Cancelar
+                      {t('signatures.cancelBtn')}
                     </Button>
                   )}
                 </div>
@@ -539,7 +542,7 @@ export function MobileSignatureDialog({
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Fechar
+            {t('signatures.closeBtn')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -566,6 +569,7 @@ export function DocumentSignaturesButton({
   compact = false,
   onSigned,
 }: DocumentSignaturesButtonProps) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
 
   return (
@@ -575,10 +579,10 @@ export function DocumentSignaturesButton({
         variant="outline"
         size={compact ? 'sm' : 'default'}
         onClick={() => setOpen(true)}
-        title="Assinar via QR Code no telemóvel"
+        title={t('signatures.buttonTitle')}
       >
         {compact ? <Smartphone className="h-4 w-4" /> : <PenTool className="mr-2 h-4 w-4" />}
-        {!compact && <span>Assinar (QR)</span>}
+        {!compact && <span>{t('signatures.buttonLabel')}</span>}
       </Button>
 
       <MobileSignatureDialog

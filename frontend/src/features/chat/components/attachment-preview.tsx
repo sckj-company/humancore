@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
   Download,
@@ -62,6 +63,7 @@ interface AttachmentPreviewProps {
 }
 
 export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps) {
+  const { t } = useTranslation()
   const directUrl = attachment.url || null
   const [blobUrl, setBlobUrl] = useState<string | null>(null)
   const [loadingBlob, setLoadingBlob] = useState(attachment.is_image && !directUrl)
@@ -134,7 +136,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
       setDownloading(true)
       await chatApi.downloadAttachment(attachment.download_url, attachment.original_name)
     } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Não foi possível descarregar o ficheiro.'))
+      toast.error(getApiErrorMessage(error, t('chat.attachment.downloadError')))
     } finally {
       setDownloading(false)
     }
@@ -166,7 +168,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
                     variant="ghost"
                     className="h-6 w-6"
                     onClick={() => setPreviewZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-                    title="Reduzir zoom"
+                    title={t('chat.attachment.zoomOutTitle')}
                   >
                     <ZoomOut className="h-3.5 w-3.5" />
                   </Button>
@@ -179,7 +181,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
                     variant="ghost"
                     className="h-6 w-6"
                     onClick={() => setPreviewZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-                    title="Aumentar zoom"
+                    title={t('chat.attachment.zoomInTitle')}
                   >
                     <ZoomIn className="h-3.5 w-3.5" />
                   </Button>
@@ -189,7 +191,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
                 <Button type="button" size="sm" variant="outline" asChild className="h-8 text-xs">
                   <a href={directUrl} target="_blank" rel="noreferrer">
                     <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                    Abrir
+                    {t('chat.attachment.openBtn')}
                   </a>
                 </Button>
               )}
@@ -206,7 +208,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
                 ) : (
                   <Download className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                Descarregar
+                {t('chat.attachment.downloadBtn')}
               </Button>
             </div>
           </DialogTitle>
@@ -237,7 +239,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
           {isPdf && !resolvedViewUrl && (
             <div className="m-auto flex flex-col items-center gap-2 text-muted-foreground">
               <Loader2 className="h-7 w-7 animate-spin text-primary" />
-              <p className="text-xs">A carregar PDF...</p>
+              <p className="text-xs">{t('chat.attachment.loadingPdf')}</p>
             </div>
           )}
 
@@ -246,13 +248,13 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
               {isLoadingDocx ? (
                 <div className="m-auto flex flex-col items-center gap-2 p-8 text-muted-foreground">
                   <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                  <p className="text-sm font-medium">A renderizar documento .docx…</p>
+                  <p className="text-sm font-medium">{t('chat.attachment.renderingDocx')}</p>
                 </div>
               ) : isDocxError || !docxPreview ? (
                 <div className="m-auto p-8 text-center">
                   <AlertCircle className="mx-auto mb-2 h-10 w-10 text-destructive" />
-                  <p className="text-sm font-semibold">Não foi possível pré-visualizar este documento .docx</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Utilize o botão Descarregar acima.</p>
+                  <p className="text-sm font-semibold">{t('chat.attachment.docxErrorTitle')}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t('chat.attachment.docxErrorHint')}</p>
                 </div>
               ) : (
                 <div
@@ -278,20 +280,20 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
               <FileCheck className="mx-auto mb-2 h-12 w-12 text-primary" />
               <p className="text-sm font-semibold">{attachment.original_name}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Pré-visualização direta indisponível para este formato ({formatBytes(attachment.size)}).
+                {t('chat.attachment.previewUnavailable', { size: formatBytes(attachment.size) })}
               </p>
               <div className="mt-4 flex justify-center gap-2">
                 {directUrl && (
                   <Button type="button" size="sm" variant="outline" asChild>
                     <a href={directUrl} target="_blank" rel="noreferrer">
                       <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                      Abrir no navegador
+                      {t('chat.attachment.openInBrowser')}
                     </a>
                   </Button>
                 )}
                 <Button type="button" size="sm" onClick={handleDownload} disabled={downloading}>
                   <Download className="mr-1.5 h-3.5 w-3.5" />
-                  Descarregar
+                  {t('chat.attachment.downloadBtn')}
                 </Button>
               </div>
             </div>
@@ -324,7 +326,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
                   variant="secondary"
                   className="h-7 w-7 bg-background/85 shadow-sm"
                   onClick={openPreview}
-                  title="Visualizar"
+                  title={t('chat.attachment.previewTitle')}
                 >
                   <Maximize2 className="h-3.5 w-3.5" />
                 </Button>
@@ -335,7 +337,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
                   className="h-7 w-7 bg-background/85 shadow-sm"
                   onClick={handleDownload}
                   disabled={downloading}
-                  title="Descarregar"
+                  title={t('chat.attachment.downloadBtn')}
                 >
                   {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                 </Button>
@@ -375,7 +377,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
           <div
             onClick={openPreview}
             className="relative h-64 w-full cursor-pointer border-b border-border/40 bg-white"
-            title="Clique para ampliar"
+            title={t('chat.attachment.clickToExpand')}
           >
             {resolvedViewUrl ? (
               <iframe
@@ -386,7 +388,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-slate-500">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                <span className="text-[11px]">A carregar pré-visualização PDF...</span>
+                <span className="text-[11px]">{t('chat.attachment.loadingPdfPreview')}</span>
               </div>
             )}
           </div>
@@ -396,17 +398,17 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
           <div
             onClick={openPreview}
             className="relative max-h-60 min-h-32 w-full cursor-pointer overflow-y-auto border-b border-border/40 bg-white p-3.5 text-slate-900"
-            title="Clique para ampliar"
+            title={t('chat.attachment.clickToExpand')}
           >
             {isLoadingDocx ? (
               <div className="flex h-32 flex-col items-center justify-center gap-1.5 text-slate-500">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
-                <span className="text-[11px]">A carregar documento...</span>
+                <span className="text-[11px]">{t('chat.attachment.loadingDocument')}</span>
               </div>
             ) : isDocxError || !docxPreview ? (
               <div className="flex h-28 flex-col items-center justify-center text-center text-slate-500">
                 <FileText className="mb-1 h-6 w-6 text-slate-400" />
-                <span className="text-[11px]">Clique para abrir o documento</span>
+                <span className="text-[11px]">{t('chat.attachment.clickToOpenDoc')}</span>
               </div>
             ) : (
               <div
@@ -421,10 +423,10 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
           <div
             onClick={openPreview}
             className="max-h-48 min-h-24 w-full cursor-pointer overflow-auto border-b border-border/40 bg-white p-3 font-mono text-[11px] text-slate-800 whitespace-pre-wrap"
-            title="Clique para ampliar"
+            title={t('chat.attachment.clickToExpand')}
           >
             {textPreview !== null ? (
-              textPreview || '(ficheiro vazio)'
+              textPreview || t('chat.attachment.emptyFile')
             ) : (
               <div className="flex h-20 items-center justify-center text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
@@ -446,7 +448,7 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
             type="button"
             onClick={openPreview}
             className="min-w-0 flex-1 text-left hover:underline"
-            title="Abrir pré-visualização em ecrã completo"
+            title={t('chat.attachment.openFullscreenTitle')}
           >
             <p className="truncate text-xs font-medium">{attachment.original_name}</p>
             <p className={`text-[10px] ${isOwn ? 'text-primary-foreground/75' : 'text-muted-foreground'}`}>
@@ -460,8 +462,8 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
               size="icon-sm"
               className={`h-7 w-7 ${isOwn ? 'text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground' : ''}`}
               onClick={openPreview}
-              title="Ampliar"
-              aria-label="Visualizar anexo"
+              title={t('chat.attachment.expandTitle')}
+              aria-label={t('chat.attachment.viewAttachmentAria')}
             >
               {hasInlineDocumentPreview ? <Maximize2 className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </Button>
@@ -472,8 +474,8 @@ export function AttachmentPreview({ attachment, isOwn }: AttachmentPreviewProps)
               className={`h-7 w-7 ${isOwn ? 'text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground' : ''}`}
               onClick={handleDownload}
               disabled={downloading}
-              title="Descarregar"
-              aria-label="Descarregar anexo"
+              title={t('chat.attachment.downloadBtn')}
+              aria-label={t('chat.attachment.downloadAttachmentAria')}
             >
               {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
             </Button>

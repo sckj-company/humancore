@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -46,6 +47,7 @@ interface ShiftOption {
 }
 
 export function EmployeeSchedulesPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -123,30 +125,30 @@ export function EmployeeSchedulesPage() {
         notes: form.notes || null,
       }),
     onSuccess: () => {
-      toast.success('Escala atribuída com sucesso.')
+      toast.success(t('employeeSchedulesPage.createdToast'))
       setDialogOpen(false)
       qc.invalidateQueries({ queryKey: ['employee-schedules-global'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao atribuir escala.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('employeeSchedulesPage.createError'))),
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => api.delete(`employee-schedules/${id}`),
     onSuccess: () => {
-      toast.success('Escala removida.')
+      toast.success(t('employeeSchedulesPage.deletedToast'))
       qc.invalidateQueries({ queryKey: ['employee-schedules-global'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao remover escala.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('employeeSchedulesPage.deleteError'))),
   })
 
   const toggleActiveMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: number; isActive: boolean }) =>
       api.put(`employee-schedules/${id}`, { is_active: isActive }),
     onSuccess: (_res, vars) => {
-      toast.success(vars.isActive ? 'Escala ativada.' : 'Escala desativada.')
+      toast.success(vars.isActive ? t('employeeSchedulesPage.activatedToast') : t('employeeSchedulesPage.deactivatedToast'))
       qc.invalidateQueries({ queryKey: ['employee-schedules-global'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao atualizar estado da escala.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('employeeSchedulesPage.toggleError'))),
   })
 
   const rows = query.data?.data ?? []
@@ -162,9 +164,9 @@ export function EmployeeSchedulesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Presença"
-        title="Escalas dos Funcionários"
-        description="Atribuição e histórico de turnos por funcionário"
+        eyebrow={t('employeeSchedulesPage.eyebrow')}
+        title={t('employeeSchedulesPage.title')}
+        description={t('employeeSchedulesPage.description')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ReportExportBar
@@ -181,7 +183,7 @@ export function EmployeeSchedulesPage() {
             {canManage && (
               <Button onClick={() => setDialogOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
-                Atribuir Escala
+                {t('employeeSchedulesPage.assignSchedule')}
               </Button>
             )}
           </div>
@@ -191,15 +193,15 @@ export function EmployeeSchedulesPage() {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="flex-1 min-w-[200px] space-y-1.5">
-            <Label className="text-xs">Pesquisar</Label>
+            <Label className="text-xs">{t('employeeSchedulesPage.searchLabel')}</Label>
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nome ou código do funcionário..."
+              placeholder={t('employeeSchedulesPage.searchPlaceholder')}
             />
           </div>
           <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">Funcionário</Label>
+            <Label className="text-xs">{t('employeeSchedulesPage.employee')}</Label>
             <EmployeeCombobox
               allowAll
               value={employeeId}
@@ -213,11 +215,11 @@ export function EmployeeSchedulesPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Turno</Label>
+            <Label className="text-xs">{t('employeeSchedulesPage.shift')}</Label>
             <Select value={shiftFilter} onValueChange={setShiftFilter}>
               <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos os turnos</SelectItem>
+                <SelectItem value="all">{t('employeeSchedulesPage.allShifts')}</SelectItem>
                 {(shiftsQuery.data?.data ?? []).map((s) => (
                   <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
                 ))}
@@ -228,9 +230,9 @@ export function EmployeeSchedulesPage() {
       </Card>
 
       {query.isLoading && <LoadingState />}
-      {query.isError && <ErrorState message="Não foi possível carregar as escalas." onRetry={query.refetch} />}
+      {query.isError && <ErrorState message={t('employeeSchedulesPage.loadError')} onRetry={query.refetch} />}
       {!query.isLoading && rows.length === 0 && (
-        <EmptyState title="Sem escalas" description="Nenhuma escala atribuída para os filtros selecionados." />
+        <EmptyState title={t('employeeSchedulesPage.emptyTitle')} description={t('employeeSchedulesPage.emptyDescription')} />
       )}
 
       {rows.length > 0 && (
@@ -241,14 +243,14 @@ export function EmployeeSchedulesPage() {
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="w-10 px-4 py-3">
-                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={t('employeeSchedulesPage.selectAll')} />
                     </th>
-                    <th className="px-4 py-3 font-medium">Funcionário</th>
-                    <th className="px-4 py-3 font-medium">Turno</th>
-                    <th className="px-4 py-3 font-medium">Horário</th>
-                    <th className="px-4 py-3 font-medium">Vigência</th>
-                    <th className="px-4 py-3 font-medium">Estado</th>
-                    {canManage && <th className="px-4 py-3 font-medium text-right">Ações</th>}
+                    <th className="px-4 py-3 font-medium">{t('employeeSchedulesPage.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('employeeSchedulesPage.colShift')}</th>
+                    <th className="px-4 py-3 font-medium">{t('employeeSchedulesPage.colSchedule')}</th>
+                    <th className="px-4 py-3 font-medium">{t('employeeSchedulesPage.colValidity')}</th>
+                    <th className="px-4 py-3 font-medium">{t('employeeSchedulesPage.colStatus')}</th>
+                    {canManage && <th className="px-4 py-3 font-medium text-right">{t('employeeSchedulesPage.colActions')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -258,7 +260,7 @@ export function EmployeeSchedulesPage() {
                         <Checkbox
                           checked={selectedIds.includes(r.id)}
                           onCheckedChange={() => toggleOne(r.id)}
-                          aria-label={`Selecionar escala ${r.id}`}
+                          aria-label={t('employeeSchedulesPage.selectOne', { id: r.id })}
                         />
                       </td>
                       <td className="px-4 py-3">
@@ -270,11 +272,11 @@ export function EmployeeSchedulesPage() {
                         {r.shift ? `${r.shift.start_time} – ${r.shift.end_time}` : '—'}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {r.effective_from} – {r.effective_to ?? 'Sem termo'}
+                        {r.effective_from} – {r.effective_to ?? t('employeeSchedulesPage.noEndDate')}
                       </td>
                       <td className="px-4 py-3">
                         <Badge className={r.is_active ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}>
-                          {r.is_active ? 'Ativa' : 'Inativa'}
+                          {r.is_active ? t('employeeSchedulesPage.active') : t('employeeSchedulesPage.inactive')}
                         </Badge>
                       </td>
                       {canManage && (
@@ -286,7 +288,7 @@ export function EmployeeSchedulesPage() {
                               disabled={toggleActiveMutation.isPending}
                               onClick={() => toggleActiveMutation.mutate({ id: r.id, isActive: !r.is_active })}
                             >
-                              {r.is_active ? 'Desativar' : 'Ativar'}
+                              {r.is_active ? t('employeeSchedulesPage.deactivate') : t('employeeSchedulesPage.activate')}
                             </Button>
                             <Button variant="ghost" size="icon-sm" className="text-destructive" onClick={() => deleteMutation.mutate(r.id)}>
                               <Trash2 className="h-3.5 w-3.5" />
@@ -306,21 +308,21 @@ export function EmployeeSchedulesPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Atribuir Escala</DialogTitle>
-            <DialogDescription>Pesquise o funcionário e selecione o turno e data de início.</DialogDescription>
+            <DialogTitle>{t('employeeSchedulesPage.modalTitle')}</DialogTitle>
+            <DialogDescription>{t('employeeSchedulesPage.modalDesc')}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2 min-w-0 [&>*]:min-w-0">
             <div className="space-y-1.5">
-              <Label>Funcionário *</Label>
+              <Label>{t('employeeSchedulesPage.employeeRequired')}</Label>
               <EmployeeCombobox
                 value={form.employee_id}
                 onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Turno *</Label>
+              <Label>{t('employeeSchedulesPage.shiftRequired')}</Label>
               <Select value={form.shift_id} onValueChange={(v) => setForm((p) => ({ ...p, shift_id: v }))}>
-                <SelectTrigger><SelectValue placeholder="Selecionar turno..." /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t('employeeSchedulesPage.selectShiftPlaceholder')} /></SelectTrigger>
                 <SelectContent>
                   {(shiftsQuery.data?.data ?? []).map((s) => (
                     <SelectItem key={s.id} value={String(s.id)}>
@@ -332,7 +334,7 @@ export function EmployeeSchedulesPage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Data de Início *</Label>
+                <Label>{t('employeeSchedulesPage.startDateRequired')}</Label>
                 <Input
                   type="date"
                   value={form.effective_from}
@@ -340,7 +342,7 @@ export function EmployeeSchedulesPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Data de Fim (opcional)</Label>
+                <Label>{t('employeeSchedulesPage.endDateOptional')}</Label>
                 <Input
                   type="date"
                   min={form.effective_from}
@@ -350,18 +352,18 @@ export function EmployeeSchedulesPage() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label>Observações</Label>
+              <Label>{t('employeeSchedulesPage.notesLabel')}</Label>
               <Textarea rows={2} value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>{t('employeeSchedulesPage.cancel')}</Button>
             <Button
               disabled={!form.employee_id || !form.shift_id || !form.effective_from || createMutation.isPending}
               onClick={() => createMutation.mutate()}
             >
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Guardar
+              {t('employeeSchedulesPage.save')}
             </Button>
           </DialogFooter>
         </DialogContent>

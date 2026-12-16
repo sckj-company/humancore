@@ -1,4 +1,5 @@
 import { Check, CheckCheck } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { AttachmentPreview } from './attachment-preview'
@@ -14,10 +15,10 @@ function getInitials(name?: string | null): string {
     .join('')
 }
 
-function formatMessageTime(iso?: string): string {
+function formatMessageTime(iso: string | undefined, locale: string): string {
   if (!iso) return ''
   try {
-    return new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
+    return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
   } catch {
     return ''
   }
@@ -47,6 +48,9 @@ export function MessageBubble({
   participants,
   showSenderName,
 }: MessageBubbleProps) {
+  const { t, i18n } = useTranslation()
+  const dateLocale = i18n.language === 'zh' ? 'zh-CN' : i18n.language === 'en' ? 'en-US' : 'pt-PT'
+
   if (message.type === 'system') {
     return (
       <div className="my-2 flex justify-center">
@@ -71,10 +75,10 @@ export function MessageBubble({
 
   const isSeen = seenBy.length > 0
   const seenTooltip = isSeen
-    ? `Visualizada por ${seenBy.map((p) => p.name).join(', ')}`
+    ? t('chat.bubble.seenBy', { names: seenBy.map((p) => p.name).join(', ') })
     : message.optimistic
-      ? 'A enviar...'
-      : 'Enviada'
+      ? t('chat.bubble.sending')
+      : t('chat.bubble.sent')
 
   return (
     <div className={`flex items-end gap-2 ${isOwn ? 'justify-end' : 'justify-start'}`}>
@@ -88,7 +92,7 @@ export function MessageBubble({
       <div className={`flex max-w-[78%] flex-col ${isOwn ? 'items-end' : 'items-start'}`}>
         {!isOwn && showSenderName && conversationType !== 'direct' && (
           <span className="mb-0.5 px-1 text-[11px] font-medium text-muted-foreground">
-            {message.sender?.name ?? 'Colega'}
+            {message.sender?.name ?? t('chat.bubble.colleagueFallback')}
           </span>
         )}
 
@@ -122,7 +126,7 @@ export function MessageBubble({
               isOwn ? 'text-primary-foreground/75' : 'text-muted-foreground'
             }`}
           >
-            <span>{formatMessageTime(message.created_at)}</span>
+            <span>{formatMessageTime(message.created_at, dateLocale)}</span>
             {isOwn && (
               <TooltipProvider delayDuration={150}>
                 <Tooltip>
