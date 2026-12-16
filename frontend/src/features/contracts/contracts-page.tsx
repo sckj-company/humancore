@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ExternalLink, FileCheck, FileText, Loader2, Pencil, Plus, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ExternalLink, FileCheck, FileDown, FileText, FileUp, Loader2, MoreHorizontal, Pencil, Plus, Scale, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -22,11 +22,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
-import type { ContractListSummary, Department, Paginated } from '@/types'
+import { ContractTerminationDialog } from '@/features/employees/components/contract-termination-dialog'
+import type { ContractListSummary, Department, EmployeeContract, Paginated } from '@/types'
 
 interface ContractRow {
   id: number
@@ -45,6 +53,8 @@ interface ContractRow {
   homologation_document_path?: string | null
   homologation_document_url?: string | null
   terminated_at?: string | null
+  termination_document_url?: string | null
+  termination_document_name?: string | null
   employee?: { id: number; full_name: string; employee_code: string; nationality?: string | null; is_foreign?: boolean; status?: string | null } | null
   position?: { id: number; title: string } | null
   department?: { id: number; name: string } | null
@@ -89,6 +99,9 @@ export function ContractsPage() {
     homologated_at: new Date().toISOString().slice(0, 10),
   })
   const [homologateFile, setHomologateFile] = useState<File | null>(null)
+  const [terminateTarget, setTerminateTarget] = useState<ContractRow | null>(null)
+  const [closureUploadTarget, setClosureUploadTarget] = useState<ContractRow | null>(null)
+  const [closureFile, setClosureFile] = useState<File | null>(null)
 
   const [form, setForm] = useState({
     employee_id: '',
@@ -256,6 +269,23 @@ export function ContractsPage() {
       }
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('contractsPage.homologationError'))),
+  })
+
+  const uploadClosureMutation = useMutation({
+    mutationFn: () => {
+      if (!closureUploadTarget || !closureFile) throw new Error('Selecione o ficheiro assinado.')
+      const fd = new FormData()
+      fd.append('file', closureFile)
+      return api.upload(`contracts/${closureUploadTarget.id}/termination-document`, fd)
+    },
+    onSuccess: () => {
+      toast.success(t('contractsPage.closureUploadedToast', { defaultValue: 'Documento de fecho assinado carregado com sucesso.' }))
+      setClosureUploadTarget(null)
+      setClosureFile(null)
+      qc.invalidateQueries({ queryKey: ['contracts-global'] })
+      qc.invalidateQueries({ queryKey: ['employees'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('contractsPage.closureUploadError', { defaultValue: 'Erro ao carregar documento de fecho.' }))),
   })
 
   const rows = query.data?.data ?? []
@@ -651,9 +681,22 @@ export function ContractsPage() {
                           const isExpired = !r.terminated_at && Boolean(r.end_date) && r.end_date! < new Date().toISOString().slice(0, 10)
                           if (r.terminated_at) {
                             return (
-                              <Badge className="bg-destructive/10 text-destructive">
-                                {t('contractsPage.terminatedBadge', { defaultValue: 'Rescindido' })}
-                              </Badge>
+                              <div className="space-y-1">
+                                <Badge className="bg-destructive/10 text-destructive">
+                                  {t('contractsPage.terminatedBadge', { defaultValue: 'Rescindido' })}
+                                </Badge>
+                                {r.termination_document_url && (
+                                  <a
+                                    href={r.termination_document_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    {t('contractsPage.signedClosureLink', { defaultValue: 'Fecho assinado' })}
+                                  </a>
+                                )}
+                              </div>
                             )
                           }
                           if (isExpired) {
@@ -703,31 +746,84 @@ export function ContractsPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                           <DocumentSignaturesButton
                             signableType="contract"
                             signableId={r.id}
                             documentTitle={t('contractsPage.contractNumberTitle', { id: r.id })}
                             compact
                           />
-                          {canManage && (
-                            <Button variant="ghost" size="sm" onClick={() => openHomologate(r)}>
-                              <FileCheck className="h-3.5 w-3.5 mr-1" />
-                              {t('contractsPage.homologateBtn')}
-                            </Button>
-                          )}
-                          {canManage && (
-                            <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>
-                              <Pencil className="h-3.5 w-3.5 mr-1" />
-                              {t('contractsPage.editBtn')}
-                            </Button>
-                          )}
-                          <Button asChild variant="ghost" size="sm">
-                            <Link to={`/employees/${r.employee_id}`}>
-                              <ExternalLink className="h-3.5 w-3.5 mr-1" />
-                              {t('contractsPage.profileBtn')}
-                            </Link>
-                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon-sm" aria-label={t('contractsPage.colActions')}>
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                              <DropdownMenuItem asChild>
+                                <Link to={`/employees/${r.employee_id}`}>
+                                  <ExternalLink className="mr-2 h-3.5 w-3.5" />
+                                  {t('contractsPage.profileBtn')}
+                                </Link>
+                              </DropdownMenuItem>
+                              {canManage && (
+                                <DropdownMenuItem onClick={() => openEdit(r)}>
+                                  <Pencil className="mr-2 h-3.5 w-3.5" />
+                                  {t('contractsPage.editBtn')}
+                                </DropdownMenuItem>
+                              )}
+                              {canManage && (
+                                <DropdownMenuItem onClick={() => openHomologate(r)}>
+                                  <FileCheck className="mr-2 h-3.5 w-3.5" />
+                                  {t('contractsPage.homologateBtn')}
+                                </DropdownMenuItem>
+                              )}
+                              {(canManage || r.terminated_at) && <DropdownMenuSeparator />}
+                              {canManage && !r.terminated_at && (
+                                <DropdownMenuItem
+                                  className="text-destructive focus:text-destructive"
+                                  onClick={() => setTerminateTarget(r)}
+                                >
+                                  <Scale className="mr-2 h-3.5 w-3.5" />
+                                  {t('contractsPage.terminateBtn', { defaultValue: 'Rescindir Contrato' })}
+                                </DropdownMenuItem>
+                              )}
+                              {r.terminated_at && (
+                                <>
+                                  <DropdownMenuItem
+                                    onClick={() => {
+                                      void api.downloadFile(
+                                        `contracts/${r.id}/termination.pdf`,
+                                        `termo-rescisao-${r.employee?.employee_code ?? r.id}.pdf`,
+                                      )
+                                    }}
+                                  >
+                                    <FileDown className="mr-2 h-3.5 w-3.5 text-primary" />
+                                    {t('contractsPage.downloadClosurePdf', { defaultValue: 'Baixar Termo de Fecho (PDF)' })}
+                                  </DropdownMenuItem>
+                                  {canManage && (
+                                    <DropdownMenuItem
+                                      onClick={() => {
+                                        setClosureFile(null)
+                                        setClosureUploadTarget(r)
+                                      }}
+                                    >
+                                      <FileUp className="mr-2 h-3.5 w-3.5" />
+                                      {t('contractsPage.uploadClosureSigned', { defaultValue: 'Subir Fecho Assinado' })}
+                                    </DropdownMenuItem>
+                                  )}
+                                  {r.termination_document_url && (
+                                    <DropdownMenuItem asChild>
+                                      <a href={r.termination_document_url} target="_blank" rel="noreferrer">
+                                        <ExternalLink className="mr-2 h-3.5 w-3.5 text-emerald-600" />
+                                        {t('contractsPage.viewClosureShort', { defaultValue: 'Ver Fecho Assinado' })}
+                                      </a>
+                                    </DropdownMenuItem>
+                                  )}
+                                </>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       </td>
                     </tr>
@@ -953,6 +1049,60 @@ export function ContractsPage() {
                 <FileCheck className="mr-1.5 h-4 w-4" />
               )}
               {t('contractsPage.saveHomologation')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ContractTerminationDialog
+        contract={terminateTarget as unknown as EmployeeContract | null}
+        employeeId={terminateTarget?.employee_id ?? 0}
+        employeeName={terminateTarget?.employee?.full_name ?? ''}
+        currency="AOA"
+        locale="pt-AO"
+        open={Boolean(terminateTarget)}
+        onOpenChange={(open) => {
+          if (!open) setTerminateTarget(null)
+        }}
+      />
+
+      <Dialog open={Boolean(closureUploadTarget)} onOpenChange={(open) => { if (!open) setClosureUploadTarget(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('contractsPage.uploadClosureTitle', { defaultValue: 'Documento de Fecho de Contrato Assinado' })}</DialogTitle>
+            <DialogDescription>
+              {t('contractsPage.uploadClosureDesc', {
+                name: closureUploadTarget?.employee?.full_name ?? '',
+                defaultValue: `Carregue o termo de fecho/rescisão assinado para ${closureUploadTarget?.employee?.full_name ?? ''}. Será guardado no Cloudinary.`,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label>{t('documents.file', { defaultValue: 'Ficheiro Assinado (PDF ou Imagem)' })}</Label>
+              <Input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                onChange={(e) => setClosureFile(e.target.files?.[0] ?? null)}
+              />
+            </div>
+            {closureUploadTarget?.termination_document_url && (
+              <a
+                href={closureUploadTarget.termination_document_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {closureUploadTarget.termination_document_name || 'Ver documento atual'}
+              </a>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setClosureUploadTarget(null)}>{t('contractsPage.cancel')}</Button>
+            <Button disabled={!closureFile || uploadClosureMutation.isPending} onClick={() => uploadClosureMutation.mutate()}>
+              {uploadClosureMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t('common.save', { defaultValue: 'Guardar' })}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Contract;
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Http\Requests\V1\Employee\StoreContractRequest;
 use App\Http\Resources\V1\ContractResource;
+use App\Models\EmployeeAsset;
 use App\Models\EmployeeContract;
 use App\Models\EmployeeDocument;
 use App\Services\CloudinaryService;
@@ -389,6 +390,12 @@ class ContractController extends BaseController
             'extra_deductions' => ['nullable', 'array'],
             'extra_deductions.*.name' => ['required_with:extra_deductions', 'string', 'max:190'],
             'extra_deductions.*.amount' => ['required_with:extra_deductions', 'numeric', 'min:0'],
+            'asset_updates' => ['nullable', 'array'],
+            'asset_updates.*.id' => ['required_with:asset_updates', 'integer'],
+            'asset_updates.*.status' => ['nullable', 'string', Rule::in(array_keys(EmployeeAsset::STATUSES))],
+            'asset_updates.*.condition' => ['nullable', 'string', Rule::in(array_keys(EmployeeAsset::CONDITIONS))],
+            'asset_updates.*.chargeable_amount' => ['nullable', 'numeric', 'min:0'],
+            'asset_updates.*.return_notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         return $this->success($service->calculatePreview($contract, $validated));
@@ -422,6 +429,12 @@ class ContractController extends BaseController
             'extra_deductions' => ['nullable', 'array'],
             'extra_deductions.*.name' => ['required_with:extra_deductions', 'string', 'max:190'],
             'extra_deductions.*.amount' => ['required_with:extra_deductions', 'numeric', 'min:0'],
+            'asset_updates' => ['nullable', 'array'],
+            'asset_updates.*.id' => ['required_with:asset_updates', 'integer'],
+            'asset_updates.*.status' => ['nullable', 'string', Rule::in(array_keys(EmployeeAsset::STATUSES))],
+            'asset_updates.*.condition' => ['nullable', 'string', Rule::in(array_keys(EmployeeAsset::CONDITIONS))],
+            'asset_updates.*.chargeable_amount' => ['nullable', 'numeric', 'min:0'],
+            'asset_updates.*.return_notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $settlement = $service->executeTermination($contract, $validated, $request->user());
@@ -430,6 +443,79 @@ class ContractController extends BaseController
             'contract' => new ContractResource($contract->fresh(['employee', 'position', 'department', 'manager'])),
             'settlement' => $settlement,
         ], 'Contrato rescindido e acerto final calculado com sucesso.');
+    }
+
+    public function uploadTerminationDocument(Request $request, EmployeeContract $contract, CloudinaryService $cloudinary): JsonResponse
+    {
+        $this->authorize('update', $contract);
+
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'],
+        ]);
+
+        $file = $request->file('file');
+        $folder = 'humancore/tenants/'.$contract->tenant_id.'/contracts/terminations';
+        $upload = $cloudinary->upload($file, $folder, 'auto');
+        $url = (string) ($upload['url'] ?? '');
+
+        if (! str_starts_with($url, 'http://') && ! str_starts_with($url, 'https://')) {
+            return $this->error('Falha ao obter URL do Cloudinary para o documento de fecho.', 502);
+        }
+
+        $originalName = $file->getClientOriginalName();
+
+        DB::transaction(function () use ($contract, $url, $originalName, $file, $upload, $request): void {
+            $contract->update([
+                'termination_document_path' => $url,
+                'termination_document_name' => $originalName,
+                'termination_document_uploaded_at' => now(),
+            ]);
+
+            EmployeeDocument::query()->create([
+                'employee_id' => $contract->employee_id,
+                'tenant_id' => $contract->tenant_id,
+                'uploader_id' => $request->user()?->id,
+                'name' => 'Termo de Fecho de Contrato Assinado - '.($contract->termination_date?->format('Y-m-d') ?? now()->toDateString()),
+                'document_type' => 'termination',
+                'file_path' => $url,
+                'original_name' => $originalName,
+                'mime_type' => $file->getMimeType(),
+                'file_size' => $upload['bytes'] ?? $file->getSize(),
+                'is_confidential' => false,
+                'is_verified' => true,
+            ]);
+        });
+
+        return $this->success(
+            new ContractResource($contract->fresh(['employee', 'position', 'department', 'manager'])),
+            'Documento de fecho de contrato carregado com sucesso.'
+        );
+    }
+
+    public function downloadTerminationDocument(Request $request, EmployeeContract $contract)
+    {
+        $this->authorize('view', $contract);
+
+        $path = $contract->termination_document_path;
+        if (empty($path)) {
+            return $this->error('Nenhum documento de fecho carregado para este contrato.', 404);
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            if (! $request->boolean('inline') && str_contains($path, 'cloudinary.com') && str_contains($path, '/upload/')) {
+                $fileName = $contract->termination_document_name ?: "fecho-contrato-{$contract->id}";
+                $cleanName = pathinfo($fileName, PATHINFO_FILENAME);
+                $cleanName = preg_replace('/[^A-Za-z0-9_-]/', '_', $cleanName) ?: 'fecho-contrato';
+                $attachmentUrl = preg_replace('#/upload/(v\d+/)?#', '/upload/fl_attachment:'.$cleanName.'/$1', $path, 1);
+                if ($attachmentUrl) {
+                    return redirect()->away($attachmentUrl);
+                }
+            }
+
+            return redirect()->away($path);
+        }
+
+        return $this->error('Ficheiro não encontrado.', 404);
     }
 
     public function terminationPdf(Request $request, EmployeeContract $contract, ContractTerminationService $service): Response

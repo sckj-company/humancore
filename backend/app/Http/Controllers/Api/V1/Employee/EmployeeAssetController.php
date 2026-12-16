@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Employee;
 
 use App\Http\Controllers\Api\V1\BaseController;
+use App\Models\AssetCatalogItem;
 use App\Models\Employee;
 use App\Models\EmployeeAsset;
 use App\Services\DocumentStorageService;
@@ -24,7 +25,7 @@ class EmployeeAssetController extends BaseController
 
         $assets = EmployeeAsset::query()
             ->where('employee_id', $employee->id)
-            ->with('assignedByUser:id,name')
+            ->with(['assignedByUser:id,name', 'catalogItem:id,name,image_url,images'])
             ->orderByRaw("CASE status WHEN 'assigned' THEN 1 WHEN 'damaged_pending' THEN 2 WHEN 'lost_unreturned' THEN 3 WHEN 'maintenance' THEN 4 ELSE 5 END")
             ->orderByDesc('assigned_at')
             ->orderByDesc('id')
@@ -58,11 +59,13 @@ class EmployeeAssetController extends BaseController
                 'deduct_on_termination' => ['nullable', 'boolean'],
                 'notes' => ['nullable', 'string', 'max:1000'],
                 'items' => ['required', 'array', 'min:1', 'max:50'],
-                'items.*.name' => ['required', 'string', 'max:190'],
-                'items.*.category' => ['required', 'string', Rule::in(array_keys(EmployeeAsset::CATEGORIES))],
+                'items.*.asset_catalog_item_id' => ['nullable', 'integer', Rule::exists('asset_catalog_items', 'id')->where('tenant_id', $employee->tenant_id)],
+                'items.*.name' => ['required_without:items.*.asset_catalog_item_id', 'nullable', 'string', 'max:190'],
+                'items.*.category' => ['required_without:items.*.asset_catalog_item_id', 'nullable', 'string', Rule::in(array_keys(EmployeeAsset::CATEGORIES))],
                 'items.*.asset_code' => ['nullable', 'string', 'max:100'],
                 'items.*.serial_number' => ['nullable', 'string', 'max:150'],
                 'items.*.brand_model' => ['nullable', 'string', 'max:150'],
+                'items.*.image_url' => ['nullable', 'string', 'max:1000'],
                 'items.*.condition' => ['nullable', 'string', Rule::in(array_keys(EmployeeAsset::CONDITIONS))],
                 'items.*.status' => ['nullable', 'string', Rule::in(array_keys(EmployeeAsset::STATUSES))],
                 'items.*.estimated_value' => ['nullable', 'numeric', 'min:0'],
@@ -85,19 +88,24 @@ class EmployeeAssetController extends BaseController
             $created = DB::transaction(function () use ($data, $employee, $batchCode, $defaultAssignedAt, $defaultDeduct, $defaultNotes, $assignedById) {
                 $collection = collect();
                 foreach ($data['items'] as $item) {
+                    $catalogItem = ! empty($item['asset_catalog_item_id'])
+                        ? AssetCatalogItem::find($item['asset_catalog_item_id'])
+                        : null;
                     $status = $item['status'] ?? 'assigned';
                     $asset = EmployeeAsset::query()->create([
                         'tenant_id' => $employee->tenant_id,
                         'employee_id' => $employee->id,
+                        'asset_catalog_item_id' => $catalogItem?->id,
                         'receipt_batch_code' => $batchCode,
-                        'name' => $item['name'],
-                        'category' => $item['category'],
-                        'asset_code' => $item['asset_code'] ?? null,
-                        'serial_number' => $item['serial_number'] ?? null,
-                        'brand_model' => $item['brand_model'] ?? null,
-                        'condition' => $item['condition'] ?? 'good',
+                        'name' => $item['name'] ?? $catalogItem?->name,
+                        'category' => $item['category'] ?? $catalogItem?->category,
+                        'asset_code' => $item['asset_code'] ?? $catalogItem?->asset_code,
+                        'serial_number' => $item['serial_number'] ?? $catalogItem?->serial_number,
+                        'brand_model' => $item['brand_model'] ?? $catalogItem?->brand_model,
+                        'image_url' => $item['image_url'] ?? $catalogItem?->image_url,
+                        'condition' => $item['condition'] ?? $catalogItem?->default_condition ?? 'good',
                         'status' => $status,
-                        'estimated_value' => (float) ($item['estimated_value'] ?? 0),
+                        'estimated_value' => (float) ($item['estimated_value'] ?? $catalogItem?->estimated_value ?? 0),
                         'chargeable_amount' => (float) ($item['chargeable_amount'] ?? 0),
                         'deduct_on_termination' => array_key_exists('deduct_on_termination', $item)
                             ? (bool) $item['deduct_on_termination']
@@ -132,11 +140,13 @@ class EmployeeAssetController extends BaseController
         }
 
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:190'],
-            'category' => ['required', 'string', Rule::in(array_keys(EmployeeAsset::CATEGORIES))],
+            'asset_catalog_item_id' => ['nullable', 'integer', Rule::exists('asset_catalog_items', 'id')->where('tenant_id', $employee->tenant_id)],
+            'name' => ['required_without:asset_catalog_item_id', 'nullable', 'string', 'max:190'],
+            'category' => ['required_without:asset_catalog_item_id', 'nullable', 'string', Rule::in(array_keys(EmployeeAsset::CATEGORIES))],
             'asset_code' => ['nullable', 'string', 'max:100'],
             'serial_number' => ['nullable', 'string', 'max:150'],
             'brand_model' => ['nullable', 'string', 'max:150'],
+            'image_url' => ['nullable', 'string', 'max:1000'],
             'condition' => ['required', 'string', Rule::in(array_keys(EmployeeAsset::CONDITIONS))],
             'status' => ['required', 'string', Rule::in(array_keys(EmployeeAsset::STATUSES))],
             'estimated_value' => ['nullable', 'numeric', 'min:0'],
@@ -150,20 +160,26 @@ class EmployeeAssetController extends BaseController
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
+        $catalogItem = ! empty($data['asset_catalog_item_id'])
+            ? AssetCatalogItem::find($data['asset_catalog_item_id'])
+            : null;
+
         $batchCode = 'TRM-'.now()->format('Ymd').'-'.strtoupper(Str::random(5));
 
         $asset = EmployeeAsset::query()->create([
             'tenant_id' => $employee->tenant_id,
             'employee_id' => $employee->id,
+            'asset_catalog_item_id' => $catalogItem?->id,
             'receipt_batch_code' => $batchCode,
-            'name' => $data['name'],
-            'category' => $data['category'],
-            'asset_code' => $data['asset_code'] ?? null,
-            'serial_number' => $data['serial_number'] ?? null,
-            'brand_model' => $data['brand_model'] ?? null,
+            'name' => $data['name'] ?? $catalogItem?->name,
+            'category' => $data['category'] ?? $catalogItem?->category,
+            'asset_code' => $data['asset_code'] ?? $catalogItem?->asset_code,
+            'serial_number' => $data['serial_number'] ?? $catalogItem?->serial_number,
+            'brand_model' => $data['brand_model'] ?? $catalogItem?->brand_model,
+            'image_url' => $data['image_url'] ?? $catalogItem?->image_url,
             'condition' => $data['condition'],
             'status' => $data['status'],
-            'estimated_value' => (float) ($data['estimated_value'] ?? 0),
+            'estimated_value' => (float) ($data['estimated_value'] ?? $catalogItem?->estimated_value ?? 0),
             'chargeable_amount' => (float) ($data['chargeable_amount'] ?? 0),
             'deduct_on_termination' => (bool) ($data['deduct_on_termination'] ?? true),
             'is_settled' => (bool) ($data['is_settled'] ?? false),
@@ -241,7 +257,7 @@ class EmployeeAssetController extends BaseController
         $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
 
         $assets = EmployeeAsset::query()
-            ->with(['employee:id,first_name,last_name,employee_code,department_id', 'assignedByUser:id,name'])
+            ->with(['employee:id,first_name,last_name,employee_code,department_id', 'assignedByUser:id,name', 'catalogItem:id,name,image_url,images'])
             ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDepartmentIds)))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')->toString()))
@@ -582,6 +598,7 @@ class EmployeeAssetController extends BaseController
         return [
             'id' => $asset->id,
             'employee_id' => $asset->employee_id,
+            'asset_catalog_item_id' => $asset->asset_catalog_item_id,
             'tenant_id' => $asset->tenant_id,
             'receipt_batch_code' => $asset->receipt_batch_code,
             'name' => $asset->name,
@@ -590,6 +607,7 @@ class EmployeeAssetController extends BaseController
             'asset_code' => $asset->asset_code,
             'serial_number' => $asset->serial_number,
             'brand_model' => $asset->brand_model,
+            'image_url' => $asset->image_url ?: ($asset->relationLoaded('catalogItem') ? $asset->catalogItem?->image_url : null),
             'condition' => $asset->condition,
             'condition_label' => EmployeeAsset::CONDITIONS[$asset->condition] ?? $asset->condition,
             'status' => $asset->status,

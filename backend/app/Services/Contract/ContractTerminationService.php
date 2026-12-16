@@ -349,7 +349,9 @@ class ContractTerminationService
         }
 
         // 2.3 Activos Não Devolvidos ou Danificados Imputáveis
-        $pendingAssets = $this->collectPendingAssets($employee?->id);
+        $assetOverrides = is_array($input['asset_updates'] ?? null) ? $input['asset_updates'] : [];
+        $assignedAssets = $this->collectAllEmployeeAssets($employee?->id, $assetOverrides);
+        $pendingAssets = $this->collectPendingAssets($employee?->id, $assetOverrides);
         $pendingAssetsTotal = round((float) collect($pendingAssets)->sum('liability_amount'), 2);
 
         if ($discountUnreturnedAssets) {
@@ -471,6 +473,7 @@ class ContractTerminationService
             'deductions_breakdown' => $deductionsBreakdown,
             'pending_advances_and_deductions' => $pendingAdvances,
             'pending_assets' => $pendingAssets,
+            'assigned_assets' => $assignedAssets,
             'attendance_pendencies' => $attendancePendency,
             'totals' => [
                 'gross_settlement' => $grossSettlement,
@@ -501,6 +504,37 @@ class ContractTerminationService
     public function executeTermination(EmployeeContract $contract, array $input, ?User $actor = null): array
     {
         return DB::transaction(function () use ($contract, $input, $actor): array {
+            if (! empty($input['asset_updates']) && is_array($input['asset_updates']) && $contract->employee_id) {
+                $terminationDateStr = Carbon::parse($input['termination_date'] ?? today())->toDateString();
+                foreach ($input['asset_updates'] as $upd) {
+                    if (empty($upd['id'])) {
+                        continue;
+                    }
+                    $asset = EmployeeAsset::query()
+                        ->where('employee_id', $contract->employee_id)
+                        ->find((int) $upd['id']);
+                    if (! $asset) {
+                        continue;
+                    }
+                    $newStatus = $upd['status'] ?? $asset->status;
+                    $updateData = [
+                        'status' => $newStatus,
+                        'condition' => $upd['condition'] ?? $asset->condition,
+                    ];
+                    if (array_key_exists('chargeable_amount', $upd) && $upd['chargeable_amount'] !== null) {
+                        $updateData['chargeable_amount'] = (float) $upd['chargeable_amount'];
+                    }
+                    if (array_key_exists('return_notes', $upd)) {
+                        $updateData['return_notes'] = $upd['return_notes'];
+                    }
+                    if ($newStatus === 'returned' && ! $asset->returned_at) {
+                        $updateData['returned_at'] = $terminationDateStr;
+                    }
+                    $asset->update($updateData);
+                }
+                unset($input['asset_updates']);
+            }
+
             $preview = $this->calculatePreview($contract, $input);
             $terminationDate = $preview['termination_date'];
             $terminationType = $preview['termination_type'];
@@ -658,19 +692,105 @@ class ContractTerminationService
     }
 
     /**
+     * @param  array<int, array<string, mixed>>  $overrides
      * @return array<int, array<string, mixed>>
      */
-    public function collectPendingAssets(?int $employeeId): array
+    public function collectAllEmployeeAssets(?int $employeeId, array $overrides = []): array
     {
         if (! $employeeId) {
             return [];
         }
+
+        $overrideMap = collect($overrides)
+            ->filter(fn ($o) => ! empty($o['id']))
+            ->keyBy(fn ($o) => (int) $o['id']);
+
+        return EmployeeAsset::query()
+            ->where('employee_id', $employeeId)
+            ->orderBy('id')
+            ->get()
+            ->map(function (EmployeeAsset $asset) use ($overrideMap) {
+                $clone = clone $asset;
+                if ($overrideMap->has($asset->id)) {
+                    $ov = $overrideMap->get($asset->id);
+                    if (! empty($ov['status'])) {
+                        $clone->status = (string) $ov['status'];
+                    }
+                    if (! empty($ov['condition'])) {
+                        $clone->condition = (string) $ov['condition'];
+                    }
+                    if (array_key_exists('chargeable_amount', $ov) && $ov['chargeable_amount'] !== null) {
+                        $clone->chargeable_amount = (float) $ov['chargeable_amount'];
+                    }
+                    if (array_key_exists('return_notes', $ov)) {
+                        $clone->return_notes = $ov['return_notes'];
+                    }
+                }
+
+                return [
+                    'id' => $clone->id,
+                    'name' => $clone->name,
+                    'category' => $clone->category,
+                    'category_label' => EmployeeAsset::CATEGORIES[$clone->category] ?? $clone->category,
+                    'asset_code' => $clone->asset_code,
+                    'serial_number' => $clone->serial_number,
+                    'brand_model' => $clone->brand_model,
+                    'condition' => $clone->condition,
+                    'condition_label' => EmployeeAsset::CONDITIONS[$clone->condition] ?? $clone->condition,
+                    'status' => $clone->status,
+                    'status_label' => EmployeeAsset::STATUSES[$clone->status] ?? $clone->status,
+                    'estimated_value' => (float) $clone->estimated_value,
+                    'chargeable_amount' => (float) $clone->chargeable_amount,
+                    'deduct_on_termination' => (bool) $clone->deduct_on_termination,
+                    'is_settled' => (bool) $clone->is_settled,
+                    'liability_amount' => $clone->pendingLiabilityAmount(),
+                    'return_notes' => $clone->return_notes,
+                    'assigned_at' => $clone->assigned_at?->format('Y-m-d'),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $overrides
+     * @return array<int, array<string, mixed>>
+     */
+    public function collectPendingAssets(?int $employeeId, array $overrides = []): array
+    {
+        if (! $employeeId) {
+            return [];
+        }
+
+        $overrideMap = collect($overrides)
+            ->filter(fn ($o) => ! empty($o['id']))
+            ->keyBy(fn ($o) => (int) $o['id']);
 
         return EmployeeAsset::query()
             ->where('employee_id', $employeeId)
             ->where('is_settled', false)
             ->orderBy('id')
             ->get()
+            ->map(function (EmployeeAsset $asset) use ($overrideMap) {
+                $clone = clone $asset;
+                if ($overrideMap->has($asset->id)) {
+                    $ov = $overrideMap->get($asset->id);
+                    if (! empty($ov['status'])) {
+                        $clone->status = (string) $ov['status'];
+                    }
+                    if (! empty($ov['condition'])) {
+                        $clone->condition = (string) $ov['condition'];
+                    }
+                    if (array_key_exists('chargeable_amount', $ov) && $ov['chargeable_amount'] !== null) {
+                        $clone->chargeable_amount = (float) $ov['chargeable_amount'];
+                    }
+                    if (array_key_exists('return_notes', $ov)) {
+                        $clone->return_notes = $ov['return_notes'];
+                    }
+                }
+
+                return $clone;
+            })
             ->filter(fn (EmployeeAsset $asset) => $asset->status !== 'returned' || $asset->pendingLiabilityAmount() > 0)
             ->map(fn (EmployeeAsset $asset) => [
                 'id' => $asset->id,

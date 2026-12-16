@@ -46,6 +46,12 @@ class ContractResource extends JsonResource
             'total_deductions_settlement' => $canBaseSalary && $this->total_deductions_settlement !== null ? (float) $this->total_deductions_settlement : null,
             'net_settlement' => $canBaseSalary && $this->net_settlement !== null ? (float) $this->net_settlement : null,
             'terminated_at' => $this->terminated_at?->toIso8601String(),
+            'termination_document_path' => $this->termination_document_path,
+            'termination_document_name' => $this->termination_document_name,
+            'termination_document_url' => $this->termination_document_path
+                ? (str_starts_with($this->termination_document_path, 'http') ? $this->termination_document_path : url($this->termination_document_path))
+                : null,
+            'termination_document_uploaded_at' => $this->termination_document_uploaded_at?->toIso8601String(),
             'position_id' => $this->position_id,
             'department_id' => $this->department_id,
             'manager_id' => $this->manager_id,

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
@@ -46,11 +47,13 @@ import {
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { AssetDocumentActions } from '@/features/assets/asset-document-actions'
 import type {
+  AssetCatalogItem,
   EmployeeAsset,
   EmployeeAssetCategory,
   EmployeeAssetCondition,
   EmployeeAssetsResponse,
   EmployeeAssetStatus,
+  Paginated,
 } from '@/types'
 
 interface EmployeeAssetsTabProps {
@@ -108,6 +111,7 @@ function CategoryIcon({ category }: { category: EmployeeAssetCategory }) {
 }
 
 interface DraftAssetItem {
+  asset_catalog_item_id: string
   name: string
   category: EmployeeAssetCategory
   asset_code: string
@@ -115,10 +119,12 @@ interface DraftAssetItem {
   brand_model: string
   condition: EmployeeAssetCondition
   estimated_value: string
+  image_url: string
   notes: string
 }
 
 const createEmptyDraftItem = (): DraftAssetItem => ({
+  asset_catalog_item_id: '',
   name: '',
   category: 'computer',
   asset_code: '',
@@ -126,6 +132,7 @@ const createEmptyDraftItem = (): DraftAssetItem => ({
   brand_model: '',
   condition: 'good',
   estimated_value: '',
+  image_url: '',
   notes: '',
 })
 
@@ -169,6 +176,12 @@ export function EmployeeAssetsTab({
     queryKey: ['employee-assets', employeeId],
     queryFn: () => api.get<EmployeeAssetsResponse>(`employees/${employeeId}/assets`),
   })
+
+  const catalogQuery = useQuery({
+    queryKey: ['asset-catalog'],
+    queryFn: () => api.get<Paginated<AssetCatalogItem>>('asset-catalog', { per_page: 100 }),
+  })
+  const catalogItems = catalogQuery.data?.data ?? []
 
   const assets = data?.items ?? []
   const summary = data?.summary ?? {
@@ -298,11 +311,13 @@ export function EmployeeAssetsTab({
         deduct_on_termination: form.deduct_on_termination,
         notes: form.notes.trim() || null,
         items: items.map((item) => ({
+          asset_catalog_item_id: item.asset_catalog_item_id ? Number(item.asset_catalog_item_id) : null,
           name: item.name.trim(),
           category: item.category,
           asset_code: item.asset_code.trim() || null,
           serial_number: item.serial_number.trim() || null,
           brand_model: item.brand_model.trim() || null,
+          image_url: item.image_url || null,
           condition: item.condition,
           status: 'assigned',
           estimated_value: Number(item.estimated_value) || 0,
@@ -881,109 +896,115 @@ export function EmployeeAssetsTab({
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div className="sm:col-span-2">
-                          <Label className="text-xs font-semibold">
-                            {t('assetsPage.tab.assetFullNameLabel')} <span className="text-destructive">*</span>
-                          </Label>
-                          <Input
-                            value={item.name}
-                            onChange={(e) => updateDraftItem(idx, { name: e.target.value })}
-                            placeholder={t('assetsPage.assetNamePlaceholder')}
-                            className="mt-1.5 bg-background"
-                          />
+                      {catalogItems.filter((c) => c.is_active).length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-border bg-background p-4 text-center space-y-2">
+                          <Package className="mx-auto h-7 w-7 text-muted-foreground/50" />
+                          <p className="text-sm font-medium">
+                            {t('assetsPage.noCatalogItemsAssign', { defaultValue: 'Nenhum artigo cadastrado no catálogo.' })}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {t('assetsPage.noCatalogItemsAssignDesc', { defaultValue: 'Cadastre primeiro os artigos/bens em Activos & Bens para poder selecioná-los na atribuição.' })}
+                          </p>
+                          <Button asChild size="sm" variant="outline">
+                            <Link to="/assets">
+                              {t('assetsPage.goToCatalog', { defaultValue: 'Ir para Catálogo de Artigos' })}
+                            </Link>
+                          </Button>
                         </div>
-                        <div>
-                          <Label className="text-xs font-semibold">{t('assetsPage.category')}</Label>
-                          <Select
-                            value={item.category}
-                            onValueChange={(v) => updateDraftItem(idx, { category: v as EmployeeAssetCategory })}
-                          >
-                            <SelectTrigger className="mt-1.5 bg-background">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {CATEGORY_OPTIONS.map((opt) => (
-                                <SelectItem key={opt.value} value={opt.value}>
-                                  {t(opt.labelKey)}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
+                      ) : (
+                        <>
+                          <div className="space-y-1">
+                            <Label className="text-xs font-semibold">
+                              {t('assetsPage.selectRegisteredAsset', { defaultValue: 'Artigo / Bem Cadastrado' })} <span className="text-destructive">*</span>
+                            </Label>
+                            <Select
+                              value={item.asset_catalog_item_id || undefined}
+                              onValueChange={(val) => {
+                                const found = catalogItems.find((c) => String(c.id) === val)
+                                if (found) {
+                                  updateDraftItem(idx, {
+                                    asset_catalog_item_id: String(found.id),
+                                    name: found.name,
+                                    category: found.category,
+                                    asset_code: found.asset_code ?? '',
+                                    serial_number: found.serial_number ?? '',
+                                    brand_model: found.brand_model ?? '',
+                                    condition: found.default_condition ?? 'good',
+                                    estimated_value: String(found.estimated_value ?? ''),
+                                    image_url: found.image_url ?? '',
+                                  })
+                                }
+                              }}
+                            >
+                              <SelectTrigger className="bg-background">
+                                <SelectValue placeholder={t('assetsPage.selectCatalogPlaceholder', { defaultValue: 'Selecionar artigo cadastrado...' })} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {catalogItems.filter((c) => c.is_active).map((c) => (
+                                  <SelectItem key={c.id} value={String(c.id)}>
+                                    {c.name}
+                                    {c.asset_code ? ` (${c.asset_code})` : ''}
+                                    {` · ${fmtCurrency(Number(c.estimated_value ?? 0))}`}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div>
-                          <Label className="text-xs font-semibold">{t('assetsPage.brandModelLabel')}</Label>
-                          <Input
-                            value={item.brand_model}
-                            onChange={(e) => updateDraftItem(idx, { brand_model: e.target.value })}
-                            placeholder={t('assetsPage.tab.brandModelPlaceholder')}
-                            className="mt-1.5 bg-background"
-                          />
-                        </div>
-                        <div>
-                          <Label className="text-xs font-semibold">{t('assetsPage.tab.assetCodeFullLabel')}</Label>
-                          <Input
-                            value={item.asset_code}
-                            onChange={(e) => updateDraftItem(idx, { asset_code: e.target.value })}
-                            placeholder={t('assetsPage.tab.assetCodePlaceholder')}
-                            className="mt-1.5 bg-background font-mono"
-                          />
-                        </div>
-                        <div>
-                          <Label className="text-xs font-semibold">{t('assetsPage.tab.serialNumberFullLabel')}</Label>
-                          <Input
-                            value={item.serial_number}
-                            onChange={(e) => updateDraftItem(idx, { serial_number: e.target.value })}
-                            placeholder={t('assetsPage.tab.serialNumberPlaceholder')}
-                            className="mt-1.5 bg-background font-mono"
-                          />
-                        </div>
-                      </div>
+                          {item.asset_catalog_item_id && (
+                            <div className="flex items-center gap-3 rounded-lg border border-border bg-background p-3">
+                              {item.image_url ? (
+                                <img src={item.image_url} alt={item.name} className="h-11 w-11 rounded-md border object-cover shrink-0" />
+                              ) : (
+                                <div className="flex h-11 w-11 items-center justify-center rounded-md border bg-muted/40 text-muted-foreground shrink-0">
+                                  <Package className="h-5 w-5" />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold truncate">{item.name}</p>
+                                <p className="text-xs text-muted-foreground truncate">
+                                  {[item.brand_model, item.asset_code, item.serial_number ? `S/N: ${item.serial_number}` : '']
+                                    .filter(Boolean)
+                                    .join(' · ') || '—'}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <p className="text-xs font-mono font-semibold">{fmtCurrency(Number(item.estimated_value || 0))}</p>
+                              </div>
+                            </div>
+                          )}
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div>
-                          <Label className="text-xs font-semibold">{t('assetsPage.physicalConditionLabel')}</Label>
-                          <Select
-                            value={item.condition}
-                            onValueChange={(v) => updateDraftItem(idx, { condition: v as EmployeeAssetCondition })}
-                          >
-                            <SelectTrigger className="mt-1.5 bg-background">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {CONDITION_OPTIONS.map((opt) => (
-                                <SelectItem key={opt.value} value={opt.value}>
-                                  {t(opt.labelKey)}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div>
-                          <Label className="text-xs font-semibold">{t('assetsPage.tab.estimatedValueCurrency', { currency })}</Label>
-                          <Input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={item.estimated_value}
-                            onChange={(e) => updateDraftItem(idx, { estimated_value: e.target.value })}
-                            placeholder="0.00"
-                            className="mt-1.5 bg-background font-mono"
-                          />
-                        </div>
-                        <div>
-                          <Label className="text-xs font-semibold">{t('assetsPage.itemNotesLabel')}</Label>
-                          <Input
-                            value={item.notes}
-                            onChange={(e) => updateDraftItem(idx, { notes: e.target.value })}
-                            placeholder={t('assetsPage.itemNotesPlaceholder')}
-                            className="mt-1.5 bg-background"
-                          />
-                        </div>
-                      </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <Label className="text-xs font-semibold">{t('assetsPage.physicalConditionLabel')}</Label>
+                              <Select
+                                value={item.condition}
+                                onValueChange={(v) => updateDraftItem(idx, { condition: v as EmployeeAssetCondition })}
+                              >
+                                <SelectTrigger className="mt-1.5 bg-background">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {CONDITION_OPTIONS.map((opt) => (
+                                    <SelectItem key={opt.value} value={opt.value}>
+                                      {t(opt.labelKey)}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div>
+                              <Label className="text-xs font-semibold">{t('assetsPage.itemNotesLabel')}</Label>
+                              <Input
+                                value={item.notes}
+                                onChange={(e) => updateDraftItem(idx, { notes: e.target.value })}
+                                placeholder={t('assetsPage.itemNotesPlaceholder')}
+                                className="mt-1.5 bg-background"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1041,7 +1062,7 @@ export function EmployeeAssetsTab({
               onClick={() => saveMutation.mutate()}
               disabled={
                 saveMutation.isPending ||
-                (editingAsset ? !form.name.trim() : items.length === 0 || items.some((i) => !i.name.trim()))
+                (editingAsset ? !form.name.trim() : items.length === 0 || items.some((i) => !i.asset_catalog_item_id))
               }
             >
               {saveMutation.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}

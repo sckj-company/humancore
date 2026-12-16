@@ -119,6 +119,11 @@ export interface EmployeeSummary {
   }
   contract_days_remaining?: number | null
   is_contract_expired?: boolean
+  main_documents?: {
+    id_card: { id: number; name: string; document_type: string; url: string } | null
+    criminal_record: { id: number; name: string; document_type: string; url: string } | null
+    residence_proof: { id: number; name: string; document_type: string; url: string } | null
+  }
 }
 
 export type EmployeeStatus = 'active' | 'inactive' | 'suspended' | 'terminated'
@@ -279,6 +284,10 @@ export interface EmployeeContract {
   total_deductions_settlement?: number | null
   net_settlement?: number | null
   terminated_at?: string | null
+  termination_document_path?: string | null
+  termination_document_name?: string | null
+  termination_document_url?: string | null
+  termination_document_uploaded_at?: string | null
   position?: Position
   department?: Department
 }
@@ -302,9 +311,29 @@ export type EmployeeAssetStatus =
   | 'lost_unreturned'
   | 'maintenance'
 
+export interface AssetCatalogItem {
+  id: number
+  tenant_id: number
+  name: string
+  category: EmployeeAssetCategory
+  category_label?: string
+  asset_code?: string | null
+  serial_number?: string | null
+  brand_model?: string | null
+  default_condition: EmployeeAssetCondition
+  default_condition_label?: string
+  estimated_value: number
+  image_url?: string | null
+  images?: string[]
+  notes?: string | null
+  is_active: boolean
+  created_at?: string | null
+}
+
 export interface EmployeeAsset {
   id: number
   employee_id: number
+  asset_catalog_item_id?: number | null
   tenant_id: number
   receipt_batch_code?: string | null
   name: string
@@ -313,6 +342,7 @@ export interface EmployeeAsset {
   asset_code?: string | null
   serial_number?: string | null
   brand_model?: string | null
+  image_url?: string | null
   condition: EmployeeAssetCondition
   condition_label?: string
   status: EmployeeAssetStatus
@@ -435,6 +465,26 @@ export interface ContractTerminationPreview {
     chargeable_amount: number
     deduct_on_termination: boolean
     liability_amount: number
+  }>
+  assigned_assets?: Array<{
+    id: number
+    name: string
+    category: string
+    category_label: string
+    asset_code?: string | null
+    serial_number?: string | null
+    brand_model?: string | null
+    condition: EmployeeAssetCondition
+    condition_label: string
+    status: EmployeeAssetStatus
+    status_label: string
+    estimated_value: number
+    chargeable_amount: number
+    deduct_on_termination: boolean
+    is_settled: boolean
+    liability_amount: number
+    return_notes?: string | null
+    assigned_at?: string | null
   }>
   attendance_pendencies: {
     unjustified_absence_days: number

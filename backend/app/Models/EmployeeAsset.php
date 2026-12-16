@@ -43,12 +43,14 @@ class EmployeeAsset extends Model
     protected $fillable = [
         'tenant_id',
         'employee_id',
+        'asset_catalog_item_id',
         'receipt_batch_code',
         'name',
         'category',
         'asset_code',
         'serial_number',
         'brand_model',
+        'image_url',
         'condition',
         'status',
         'estimated_value',
@@ -89,6 +91,11 @@ class EmployeeAsset extends Model
     public function employee()
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    public function catalogItem()
+    {
+        return $this->belongsTo(AssetCatalogItem::class, 'asset_catalog_item_id');
     }
 
     public function assignedByUser()

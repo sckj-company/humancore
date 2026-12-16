@@ -90,7 +90,14 @@ class EmployeeController extends BaseController
         ];
 
         $employees = (clone $baseQuery)
-            ->with(['department', 'departments:id,name', 'position', 'activeContract', 'latestContract'])
+            ->with([
+                'department',
+                'departments:id,name',
+                'position',
+                'activeContract',
+                'latestContract',
+                'documents' => fn ($dq) => $dq->select('id', 'employee_id', 'name', 'document_type', 'file_path', 'original_name', 'mime_type', 'created_at')->orderByDesc('id'),
+            ])
             ->when($request->filled('nationality_scope'), function ($q) use ($request): void {
                 $scope = $request->string('nationality_scope')->toString();
                 if ($scope === 'national') {

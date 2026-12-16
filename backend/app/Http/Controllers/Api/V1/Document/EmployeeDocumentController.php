@@ -57,7 +57,10 @@ class EmployeeDocumentController extends BaseController
         $file = $request->file('file');
         $folder = 'humancore/tenants/'.$tenantId.'/documents';
         $uploadResult = $cloudinary->upload($file, $folder, 'auto');
-        $url = $uploadResult['url'];
+        $url = (string) ($uploadResult['url'] ?? '');
+        if (! str_starts_with($url, 'http://') && ! str_starts_with($url, 'https://')) {
+            return $this->error('Falha ao obter URL do Cloudinary. O documento não foi guardado localmente.', 502);
+        }
 
         $document = EmployeeDocument::create([
             'employee_id' => $validated['employee_id'],
@@ -131,26 +134,18 @@ class EmployeeDocumentController extends BaseController
         $disposition = $inline ? 'inline' : 'attachment';
 
         if (str_starts_with($document->file_path ?? '', 'http://') || str_starts_with($document->file_path ?? '', 'https://')) {
+            if ($inline) {
+                return redirect()->away($document->file_path);
+            }
+
             // Use Cloudinary fl_attachment flag only for forced downloads
-            if (! $inline && str_contains($document->file_path, 'cloudinary.com') && str_contains($document->file_path, '/upload/')) {
+            if (str_contains($document->file_path, 'cloudinary.com') && str_contains($document->file_path, '/upload/')) {
                 $cleanName = pathinfo($fileName, PATHINFO_FILENAME);
                 $cleanName = preg_replace('/[^A-Za-z0-9_-]/', '_', $cleanName) ?: 'download';
                 $attachmentUrl = preg_replace('#/upload/(v\d+/)?#', '/upload/fl_attachment:'.$cleanName.'/$1', $document->file_path, 1);
                 if ($attachmentUrl) {
                     return redirect()->away($attachmentUrl);
                 }
-            }
-
-            try {
-                $contents = @file_get_contents($document->file_path);
-                if ($contents !== false) {
-                    return response($contents, 200, [
-                        'Content-Type' => $document->mime_type ?: 'application/octet-stream',
-                        'Content-Disposition' => $disposition.'; filename="'.addslashes($fileName).'"',
-                    ]);
-                }
-            } catch (\Throwable) {
-                // fallback to redirect
             }
 
             return redirect()->away($document->file_path);

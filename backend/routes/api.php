@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\V1\Compensation\DeductionController;
 use App\Http\Controllers\Api\V1\Contract\ContractController;
 use App\Http\Controllers\Api\V1\Dashboard\DashboardController;
 use App\Http\Controllers\Api\V1\Document\EmployeeDocumentController;
+use App\Http\Controllers\Api\V1\Employee\AssetCatalogController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeAssetController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeEducationController;
@@ -269,7 +270,13 @@ Route::prefix('v1')->group(function () {
                 Route::get('employees/{employee}/timeline', [EmployeeController::class, 'timeline']);
                 Route::post('employees/{employee}/contracts', [EmployeeController::class, 'storeContract']);
 
-                // Activos atribuídos aos funcionários
+                // Catálogo de Artigos / Bens & Activos atribuídos aos funcionários
+                Route::get('asset-catalog', [AssetCatalogController::class, 'index']);
+                Route::post('asset-catalog', [AssetCatalogController::class, 'store']);
+                Route::post('asset-catalog/{catalogItem}', [AssetCatalogController::class, 'update']);
+                Route::put('asset-catalog/{catalogItem}', [AssetCatalogController::class, 'update']);
+                Route::delete('asset-catalog/{catalogItem}', [AssetCatalogController::class, 'destroy']);
+
                 Route::get('assets', [EmployeeAssetController::class, 'indexGeneral']);
                 Route::post('assets', [EmployeeAssetController::class, 'storeGeneral']);
                 Route::post('assets/report.pdf', [EmployeeAssetController::class, 'reportPdf']);
@@ -296,6 +303,8 @@ Route::prefix('v1')->group(function () {
                 Route::post('contracts/{contract}/termination-preview', [ContractController::class, 'terminationPreview']);
                 Route::post('contracts/{contract}/terminate', [ContractController::class, 'terminate']);
                 Route::get('contracts/{contract}/termination.pdf', [ContractController::class, 'terminationPdf']);
+                Route::post('contracts/{contract}/termination-document', [ContractController::class, 'uploadTerminationDocument']);
+                Route::get('contracts/{contract}/termination-document', [ContractController::class, 'downloadTerminationDocument']);
             });
 
             // Educação / Advertências

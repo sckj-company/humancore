@@ -12,6 +12,8 @@ import {
   Wallet,
   Package,
   CreditCard,
+  FileUp,
+  ExternalLink,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -35,7 +37,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import type { ContractTerminationPreview, EmployeeContract } from '@/types'
+import type {
+  ContractTerminationPreview,
+  EmployeeAssetCondition,
+  EmployeeAssetStatus,
+  EmployeeContract,
+} from '@/types'
 
 interface ContractTerminationDialogProps {
   contract: EmployeeContract | null
@@ -125,8 +132,12 @@ export function ContractTerminationDialog({
 
   const [extraEarnings, setExtraEarnings] = useState<Array<{ name: string; amount: string }>>([])
   const [extraDeductions, setExtraDeductions] = useState<Array<{ name: string; amount: string }>>([])
+  const [assetUpdates, setAssetUpdates] = useState<Record<number, { status: EmployeeAssetStatus; condition: EmployeeAssetCondition; return_notes: string }>>({})
   const [preview, setPreview] = useState<ContractTerminationPreview | null>(null)
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
+  const [closureFile, setClosureFile] = useState<File | null>(null)
+  const [uploadedDocUrl, setUploadedDocUrl] = useState<string | null>(null)
+  const [terminatedContractId, setTerminatedContractId] = useState<number | null>(null)
 
   const fmtCurrency = (val?: number | null) =>
     new Intl.NumberFormat(locale, { style: 'currency', currency }).format(val ?? 0)
@@ -155,6 +166,12 @@ export function ContractTerminationDialog({
     extra_deductions: extraDeductions
       .filter((i) => i.name.trim() !== '' && Number(i.amount) > 0)
       .map((i) => ({ name: i.name.trim(), amount: Number(i.amount) })),
+    asset_updates: Object.entries(assetUpdates).map(([id, u]) => ({
+      id: Number(id),
+      status: u.status,
+      condition: u.condition,
+      return_notes: u.return_notes || null,
+    })),
   })
 
   const previewMutation = useMutation({
@@ -171,6 +188,13 @@ export function ContractTerminationDialog({
       if (monthsWorkedInYear === '') setMonthsWorkedInYear(String(res.parameters.months_worked_in_year))
       if (unusedVacationDays === '') setUnusedVacationDays(String(res.parameters.unused_vacation_days))
       if (unjustifiedAbsenceDays === '') setUnjustifiedAbsenceDays(String(res.parameters.unjustified_absence_days))
+      if (res.assigned_assets && Object.keys(assetUpdates).length === 0) {
+        const init: Record<number, { status: EmployeeAssetStatus; condition: EmployeeAssetCondition; return_notes: string }> = {}
+        res.assigned_assets.forEach((a) => {
+          init[a.id] = { status: a.status, condition: a.condition, return_notes: a.return_notes ?? '' }
+        })
+        setAssetUpdates(init)
+      }
     },
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao calcular simulação de rescisão.')),
   })
@@ -213,15 +237,36 @@ export function ContractTerminationDialog({
     },
     onSuccess: () => {
       toast.success('Contrato rescindido com sucesso e pendências liquidadas.')
+      setTerminatedContractId(contract?.id ?? null)
       qc.invalidateQueries({ queryKey: ['employees', String(employeeId)] })
       qc.invalidateQueries({ queryKey: ['employee-contracts', String(employeeId)] })
+      qc.invalidateQueries({ queryKey: ['contracts-global'] })
       qc.invalidateQueries({ queryKey: ['employee-assets', employeeId] })
+      qc.invalidateQueries({ queryKey: ['assets-global'] })
       qc.invalidateQueries({ queryKey: ['employees', String(employeeId), 'timeline'] })
       qc.invalidateQueries({ queryKey: ['deductions'] })
       qc.invalidateQueries({ queryKey: ['payroll-period'] })
       onOpenChange(false)
     },
     onError: (e) => toast.error(getApiErrorMessage(e, 'Não foi possível concluir a rescisão contratual.')),
+  })
+
+  const uploadClosureMutation = useMutation({
+    mutationFn: () => {
+      const targetId = terminatedContractId ?? contract?.id
+      if (!targetId || !closureFile) throw new Error('Selecione o ficheiro assinado.')
+      const fd = new FormData()
+      fd.append('file', closureFile)
+      return api.upload<EmployeeContract>(`contracts/${targetId}/termination-document`, fd)
+    },
+    onSuccess: (res) => {
+      toast.success('Documento de fecho assinado carregado com sucesso.')
+      setUploadedDocUrl(res.termination_document_url ?? null)
+      setClosureFile(null)
+      qc.invalidateQueries({ queryKey: ['contracts-global'] })
+      qc.invalidateQueries({ queryKey: ['employee-contracts', String(employeeId)] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao carregar documento de fecho.')),
   })
 
   const handleDownloadPdf = async () => {
@@ -629,6 +674,105 @@ export function ContractTerminationDialog({
             </div>
           </div>
 
+          {/* 2.5 Bens / Artigos Atribuídos — Estado no Momento da Rescisão */}
+          {preview?.assigned_assets && preview.assigned_assets.length > 0 && (
+            <div className="rounded-xl border border-border overflow-hidden">
+              <div className="bg-muted/40 border-b border-border px-4 py-2.5 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+                  <Package className="h-4 w-4 text-primary" />
+                  Bens / Artigos Atribuídos (Estado na Rescisão: {preview.assigned_assets.length})
+                </span>
+                <Button type="button" size="sm" variant="outline" onClick={() => previewMutation.mutate()} disabled={previewMutation.isPending}>
+                  Recalcular com estados
+                </Button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/20 border-b border-border text-left uppercase text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2">Artigo / Bem</th>
+                      <th className="px-3 py-2">Estado na Rescisão</th>
+                      <th className="px-3 py-2">Condição</th>
+                      <th className="px-3 py-2">Observações de Devolução</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {preview.assigned_assets.map((asset) => {
+                      const current = assetUpdates[asset.id] ?? {
+                        status: asset.status,
+                        condition: asset.condition,
+                        return_notes: asset.return_notes ?? '',
+                      }
+                      return (
+                        <tr key={asset.id}>
+                          <td className="px-3 py-2">
+                            <p className="font-medium">{asset.name}</p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {asset.category_label} {asset.asset_code ? `· ${asset.asset_code}` : ''}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2">
+                            <Select
+                              value={current.status}
+                              onValueChange={(v) =>
+                                setAssetUpdates((prev) => ({
+                                  ...prev,
+                                  [asset.id]: { ...current, status: v as EmployeeAssetStatus },
+                                }))
+                              }
+                            >
+                              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="returned">Devolvido</SelectItem>
+                                <SelectItem value="assigned">Em posse</SelectItem>
+                                <SelectItem value="damaged_pending">Danificado (Imputável)</SelectItem>
+                                <SelectItem value="lost_unreturned">Extraviado / Não devolvido</SelectItem>
+                                <SelectItem value="maintenance">Em manutenção</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </td>
+                          <td className="px-3 py-2">
+                            <Select
+                              value={current.condition}
+                              onValueChange={(v) =>
+                                setAssetUpdates((prev) => ({
+                                  ...prev,
+                                  [asset.id]: { ...current, condition: v as EmployeeAssetCondition },
+                                }))
+                              }
+                            >
+                              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="new">Novo</SelectItem>
+                                <SelectItem value="good">Bom estado</SelectItem>
+                                <SelectItem value="fair">Uso normal</SelectItem>
+                                <SelectItem value="damaged">Danificado</SelectItem>
+                                <SelectItem value="lost">Extraviado</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </td>
+                          <td className="px-3 py-2">
+                            <Input
+                              className="h-8 text-xs"
+                              placeholder="Observação..."
+                              value={current.return_notes}
+                              onChange={(e) =>
+                                setAssetUpdates((prev) => ({
+                                  ...prev,
+                                  [asset.id]: { ...current, return_notes: e.target.value },
+                                }))
+                              }
+                            />
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* 3. Alerta Informativo de Adiantamentos e Activos Pendentes Detetados */}
           {preview && (preview.pending_advances_and_deductions.length > 0 || preview.pending_assets.length > 0) && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -800,6 +944,53 @@ export function ContractTerminationDialog({
                   </ul>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* 6. Documento de Fecho de Contrato Assinado */}
+          {contract && (
+            <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wide">Documento de Fecho de Contrato (Baixar, Assinar e Subir)</p>
+                  <p className="text-xs text-muted-foreground">
+                    Baixe o Termo de Rescisão PDF, assine e carregue o documento assinado para arquivo no Cloudinary.
+                  </p>
+                </div>
+                {(uploadedDocUrl || contract.termination_document_url) && (
+                  <a
+                    href={uploadedDocUrl || contract.termination_document_url || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Ver Documento Assinado
+                  </a>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                  className="max-w-xs h-8 text-xs"
+                  onChange={(e) => setClosureFile(e.target.files?.[0] ?? null)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!closureFile || uploadClosureMutation.isPending}
+                  onClick={() => uploadClosureMutation.mutate()}
+                >
+                  {uploadClosureMutation.isPending ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileUp className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Subir Documento Assinado
+                </Button>
+              </div>
             </div>
           )}
         </div>

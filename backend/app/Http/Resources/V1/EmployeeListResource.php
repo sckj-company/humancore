@@ -56,6 +56,41 @@ class EmployeeListResource extends JsonResource
                 $this->relationLoaded('activeContract') || $this->relationLoaded('latestContract'),
                 fn () => $this->isContractExpired(),
             ),
+            'main_documents' => $this->whenLoaded('documents', fn () => $this->resolveMainDocuments()),
+        ];
+    }
+
+    protected function resolveMainDocuments(): array
+    {
+        $docs = $this->documents;
+        $findDoc = function (array $types, string $namePattern) use ($docs): ?array {
+            $match = $docs->first(function ($doc) use ($types, $namePattern): bool {
+                $type = strtolower((string) $doc->document_type);
+                $name = (string) ($doc->name ?? '');
+
+                return in_array($type, $types, true) || preg_match($namePattern, $name) === 1;
+            });
+
+            if (! $match || empty($match->file_path)) {
+                return null;
+            }
+
+            $url = str_starts_with($match->file_path, 'http://') || str_starts_with($match->file_path, 'https://')
+                ? $match->file_path
+                : url($match->file_path);
+
+            return [
+                'id' => $match->id,
+                'name' => $match->name,
+                'document_type' => $match->document_type,
+                'url' => $url,
+            ];
+        };
+
+        return [
+            'id_card' => $findDoc(['id_card', 'id_card_front', 'id_card_back', 'id', 'bi'], '/bilhete|identidade|\bbi\b/i'),
+            'criminal_record' => $findDoc(['criminal_record', 'registo_criminal'], '/criminal/i'),
+            'residence_proof' => $findDoc(['residence_proof', 'residence_certificate', 'atestado_residencia'], '/resid[eê]ncia|atestado/i'),
         ];
     }
 

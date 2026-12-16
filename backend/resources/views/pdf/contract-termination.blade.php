@@ -248,9 +248,46 @@
         </table>
     </div>
 
+    @php
+        $assignedAssets = $settlement['assigned_assets'] ?? [];
+    @endphp
+    <div class="section" style="margin-top: 12px;">
+        <div class="section-title">4. Bens / Artigos Atribuídos e Estado no Momento da Rescisão</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Artigo / Bem</th>
+                    <th>Categoria</th>
+                    <th>Código / Série</th>
+                    <th>Estado na Rescisão</th>
+                    <th>Condição</th>
+                    <th class="text-right">Imputação</th>
+                    <th>Observações</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($assignedAssets as $asset)
+                <tr>
+                    <td><strong>{{ $asset['name'] ?? '—' }}</strong></td>
+                    <td>{{ $asset['category_label'] ?? ($asset['category'] ?? '—') }}</td>
+                    <td class="font-mono">{{ trim(($asset['asset_code'] ?? '').' '.($asset['serial_number'] ? '/ '.$asset['serial_number'] : '')) ?: '—' }}</td>
+                    <td>{{ $asset['status_label'] ?? ($asset['status'] ?? '—') }}</td>
+                    <td>{{ $asset['condition_label'] ?? ($asset['condition'] ?? '—') }}</td>
+                    <td class="text-right font-mono">{{ ($asset['liability_amount'] ?? 0) > 0 ? $fmt($asset['liability_amount']) : '—' }}</td>
+                    <td>{{ $asset['return_notes'] ?? '—' }}</td>
+                </tr>
+                @empty
+                <tr>
+                    <td colspan="7" style="text-align: center; color: #64748b;">Sem bens ou artigos atribuídos ao trabalhador.</td>
+                </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+
     @if(!empty($settlement['legal_notes']))
     <div class="section" style="margin-top: 12px;">
-        <div class="section-title">4. Enquadramento e Observações Legais</div>
+        <div class="section-title">5. Enquadramento e Observações Legais</div>
         <ul class="notes-list">
             @foreach($settlement['legal_notes'] as $note)
                 <li>{{ $note }}</li>

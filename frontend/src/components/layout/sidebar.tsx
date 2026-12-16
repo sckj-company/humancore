@@ -116,7 +116,6 @@ const tenantGroups: NavGroup[] = [
       { titleKey: 'nav.employees', defaultTitle: 'Funcionários', href: '/employees', icon: Users, permission: 'view_any_employee', planFeature: 'employees' },
       { titleKey: 'nav.contracts', defaultTitle: 'Contratos e Homologação', href: '/contracts', icon: FileSignature, permission: 'view_any_employee', planFeature: 'employees' },
       { titleKey: 'nav.assets', defaultTitle: 'Activos & Bens', href: '/assets', icon: Package, permission: 'view_any_employee', planFeature: 'employees' },
-      { titleKey: 'nav.documents', defaultTitle: 'Documentos', href: '/documents', icon: FileText, permission: 'view_any_document', planFeature: 'documents_storage' },
       { titleKey: 'nav.educations', defaultTitle: 'Educação & Advertências', href: '/educations', icon: FileWarning, permission: 'view_any_employee', planFeature: 'employee_educations' },
       { titleKey: 'nav.recruitment', defaultTitle: 'Recrutamento', href: '/recruitment', icon: UserPlus, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_recruitment', planFeature: 'recruitment' },
     ],

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, Search, Eye, EyeOff, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical, AlertTriangle } from 'lucide-react'
+import { Plus, Search, Eye, EyeOff, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical, AlertTriangle, FileUp, ExternalLink, UploadCloud, FileText, Cloud } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { hasFieldPermission, hasPermission, useAuthStore } from '@/stores/auth-store'
@@ -14,6 +14,8 @@ import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { Label } from '@/components/ui/label'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { EmployeeImportModal } from '@/features/employees/components/employee-import-modal'
 import { AttendanceReportDialog } from '@/features/employees/attendance-report-dialog'
@@ -100,6 +102,15 @@ export function EmployeesPage() {
   const [reportEmployeeId, setReportEmployeeId] = useState<number | null>(null)
   const [visibility, setVisibility] = useState<'visible' | 'hidden' | 'all'>('visible')
   const [reactivateTarget, setReactivateTarget] = useState<EmployeeSummary | null>(null)
+  const [docDialogOpen, setDocDialogOpen] = useState(false)
+  const [docDragging, setDocDragging] = useState(false)
+  const [docForm, setDocForm] = useState<{ employee_id: string; document_type: string; name: string; expiry_date: string; file: File | null }>({
+    employee_id: '',
+    document_type: 'id_card',
+    name: 'Bilhete de Identidade',
+    expiry_date: '',
+    file: null,
+  })
   const [draggedId, setDraggedId] = useState<number | null>(null)
   const [dragOverId, setDragOverId] = useState<number | null>(null)
   const [dropPosition, setDropPosition] = useState<'before' | 'after'>('before')
@@ -148,6 +159,40 @@ export function EmployeesPage() {
     },
     onError: (err) => toast.error(getApiErrorMessage(err, t('employeeDetail.messages.reactivateError', { defaultValue: 'Não foi possível reativar o funcionário.' }))),
   })
+
+  const uploadDocMutation = useMutation({
+    mutationFn: () => {
+      if (!docForm.employee_id || !docForm.file) {
+        throw new Error('Selecione o funcionário e o ficheiro.')
+      }
+      const fd = new FormData()
+      fd.append('employee_id', docForm.employee_id)
+      fd.append('document_type', docForm.document_type)
+      fd.append('name', docForm.name.trim() || docForm.file.name)
+      if (docForm.expiry_date) fd.append('expiry_date', docForm.expiry_date)
+      fd.append('file', docForm.file)
+      return api.upload('documents', fd)
+    },
+    onSuccess: () => {
+      toast.success(t('documents.uploadedToast', { defaultValue: 'Documento carregado para o Cloudinary com sucesso.' }))
+      setDocDialogOpen(false)
+      setDocForm({ employee_id: '', document_type: 'id_card', name: 'Bilhete de Identidade', expiry_date: '', file: null })
+      qc.invalidateQueries({ queryKey: ['employees'] })
+      qc.invalidateQueries({ queryKey: ['documents'] })
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, t('documents.uploadError', { defaultValue: 'Não foi possível carregar o documento.' }))),
+  })
+
+  const openDocUpload = (employeeId?: number, docType = 'id_card', defaultName = 'Bilhete de Identidade') => {
+    setDocForm({
+      employee_id: employeeId ? String(employeeId) : '',
+      document_type: docType,
+      name: defaultName,
+      expiry_date: '',
+      file: null,
+    })
+    setDocDialogOpen(true)
+  }
 
   useEffect(() => {
     if (tenantKey) {
@@ -298,6 +343,14 @@ export function EmployeesPage() {
             >
               <CalendarCheck2 className="mr-2 h-4 w-4 shrink-0" />
               {t('attendanceReport.button', { defaultValue: 'Relatório de Presenças' })}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => openDocUpload()}
+            >
+              <FileUp className="mr-2 h-4 w-4 shrink-0" />
+              {t('employeesPage.addDocument', { defaultValue: 'Adicionar Documento' })}
             </Button>
             <EmployeeImportModal onSuccess={() => refetch()} />
             <Button asChild className="h-auto min-h-9 max-w-full whitespace-normal text-center">
@@ -652,7 +705,7 @@ export function EmployeesPage() {
                     {canViewSalary && (
                       <th className="px-6 py-3 font-medium text-right">{t('employeesPage.salary')}</th>
                     )}
-                    <th className="px-4 py-3 font-medium text-center">{t('employeesPage.homologationCol', { defaultValue: 'Homologação' })}</th>
+                    <th className="px-4 py-3 font-medium">{t('employeesPage.mainDocsCol', { defaultValue: 'Documentos Principais' })}</th>
                     <th className="px-4 py-3 font-medium text-center">{t('employeesPage.contractCol', { defaultValue: 'Contrato' })}</th>
                     <th className="px-4 py-3 font-medium text-center">{t('employeesPage.rentCol', { defaultValue: 'RENT' })}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.actions')}</th>
@@ -752,23 +805,69 @@ export function EmployeesPage() {
                             : '—'}
                         </td>
                       )}
-                      <td className="px-4 py-3 text-center">
-                        {e.active_contract?.is_homologated ? (
-                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" variant="secondary">
-                            {t('common.yes', { defaultValue: 'Sim' })}
-                          </Badge>
-                        ) : (
-                          <Badge
-                            className={
-                              e.active_contract
-                                ? 'bg-rose-500/10 text-rose-700 dark:text-rose-400'
-                                : 'bg-muted text-muted-foreground'
-                            }
-                            variant="secondary"
-                          >
-                            {t('common.no', { defaultValue: 'Não' })}
-                          </Badge>
-                        )}
+                      <td className="px-4 py-3" onClick={(ev) => ev.stopPropagation()}>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {e.main_documents?.id_card ? (
+                            <a
+                              href={e.main_documents.id_card.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                              title={e.main_documents.id_card.name}
+                            >
+                              BI <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openDocUpload(e.id, 'id_card', 'Bilhete de Identidade')}
+                              className="rounded border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+                              title={t('employeesPage.uploadDocHint', { defaultValue: 'Carregar Bilhete de Identidade' })}
+                            >
+                              + BI
+                            </button>
+                          )}
+                          {e.main_documents?.criminal_record ? (
+                            <a
+                              href={e.main_documents.criminal_record.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                              title={e.main_documents.criminal_record.name}
+                            >
+                              Reg. Criminal <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openDocUpload(e.id, 'criminal_record', 'Registo Criminal')}
+                              className="rounded border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+                              title={t('employeesPage.uploadCriminalHint', { defaultValue: 'Carregar Registo Criminal' })}
+                            >
+                              + Reg. Criminal
+                            </button>
+                          )}
+                          {e.main_documents?.residence_proof ? (
+                            <a
+                              href={e.main_documents.residence_proof.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                              title={e.main_documents.residence_proof.name}
+                            >
+                              Residência <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openDocUpload(e.id, 'residence_proof', 'Atestado de Residência')}
+                              className="rounded border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+                              title={t('employeesPage.uploadResidenceHint', { defaultValue: 'Carregar Atestado de Residência' })}
+                            >
+                              + Residência
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-center">
                         {(() => {
@@ -947,6 +1046,189 @@ export function EmployeesPage() {
         initialSearch={search}
         initialEmployeeStatus={status}
       />
+
+      <Dialog open={docDialogOpen} onOpenChange={setDocDialogOpen}>
+        <DialogContent className="flex max-h-[90vh] w-[95vw] sm:max-w-lg flex-col overflow-hidden p-0">
+          <DialogHeader className="shrink-0 border-b border-border bg-muted/25 px-6 py-4 pr-12">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary shrink-0">
+                <FileUp className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-base">{t('employeesPage.addDocument', { defaultValue: 'Adicionar Documento' })}</DialogTitle>
+                <DialogDescription className="text-xs mt-0.5">
+                  {t('employeesPage.addDocumentDesc', { defaultValue: 'Envio direto para o Cloudinary; apenas o link seguro é guardado.' })}
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('employeesPage.employee')} *</Label>
+              <EmployeeCombobox
+                value={docForm.employee_id}
+                onChange={(v) => setDocForm((p) => ({ ...p, employee_id: v }))}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs">{t('documents.quickSelectMain', { defaultValue: 'Documentos Principais (atalho)' })}</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { type: 'id_card', label: 'Bilhete de Identidade' },
+                  { type: 'criminal_record', label: 'Registo Criminal' },
+                  { type: 'residence_proof', label: 'Atestado de Residência' },
+                ].map((preset) => {
+                  const active = docForm.document_type === preset.type
+                  return (
+                    <button
+                      key={preset.type}
+                      type="button"
+                      onClick={() => setDocForm((p) => ({ ...p, document_type: preset.type, name: preset.label }))}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                        active
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('documents.type', { defaultValue: 'Tipo de Documento' })}</Label>
+                <Select
+                  value={docForm.document_type}
+                  onValueChange={(v) => {
+                    const defaultNames: Record<string, string> = {
+                      id_card: 'Bilhete de Identidade',
+                      criminal_record: 'Registo Criminal',
+                      residence_proof: 'Atestado de Residência',
+                      contract: 'Contrato de Trabalho',
+                      certification: 'Certificado',
+                      medical: 'Atestado Médico',
+                      other: 'Outro Documento',
+                    }
+                    setDocForm((p) => ({
+                      ...p,
+                      document_type: v,
+                      name: defaultNames[v] ?? p.name,
+                    }))
+                  }}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="id_card">{t('documents.types.id_card', { defaultValue: 'Bilhete de Identidade' })}</SelectItem>
+                    <SelectItem value="criminal_record">{t('documents.types.criminal_record', { defaultValue: 'Registo Criminal' })}</SelectItem>
+                    <SelectItem value="residence_proof">{t('documents.types.residence_proof', { defaultValue: 'Atestado de Residência' })}</SelectItem>
+                    <SelectItem value="contract">{t('documents.types.contract', { defaultValue: 'Contrato' })}</SelectItem>
+                    <SelectItem value="certification">{t('documents.types.certification', { defaultValue: 'Certificado' })}</SelectItem>
+                    <SelectItem value="medical">{t('documents.types.medical', { defaultValue: 'Atestado Médico' })}</SelectItem>
+                    <SelectItem value="other">{t('documents.types.other', { defaultValue: 'Outro' })}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('documents.expiryDate', { defaultValue: 'Data de Validade (opcional)' })}</Label>
+                <Input
+                  type="date"
+                  value={docForm.expiry_date}
+                  onChange={(e) => setDocForm((p) => ({ ...p, expiry_date: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('documents.name', { defaultValue: 'Nome do Documento' })}</Label>
+              <Input value={docForm.name} onChange={(e) => setDocForm((p) => ({ ...p, name: e.target.value }))} />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('documents.file', { defaultValue: 'Ficheiro' })} *</Label>
+              {!docForm.file ? (
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setDocDragging(true)
+                  }}
+                  onDragLeave={() => setDocDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setDocDragging(false)
+                    const f = e.dataTransfer.files?.[0]
+                    if (f) setDocForm((p) => ({ ...p, file: f }))
+                  }}
+                  className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${
+                    docDragging ? 'border-primary bg-primary/5' : 'border-border bg-muted/15 hover:bg-muted/30'
+                  }`}
+                >
+                  <UploadCloud className="h-8 w-8 text-muted-foreground mb-2" />
+                  <p className="text-xs font-medium text-foreground">
+                    {t('documents.dropzoneTitle', { defaultValue: 'Clique ou arraste o ficheiro aqui' })}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    PDF, JPG, PNG, WEBP, DOC, DOCX — máx. 10 MB
+                  </p>
+                  <input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                    className="hidden"
+                    onChange={(e) => setDocForm((p) => ({ ...p, file: e.target.files?.[0] ?? null }))}
+                  />
+                </label>
+              ) : (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/5 p-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/15 text-primary shrink-0">
+                      <FileText className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium truncate">{docForm.file.name}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {docForm.file.size >= 1048576
+                          ? `${(docForm.file.size / 1048576).toFixed(2)} MB`
+                          : `${Math.max(1, Math.round(docForm.file.size / 1024))} KB`}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setDocForm((p) => ({ ...p, file: null }))}
+                    title={t('common.remove', { defaultValue: 'Remover' })}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="shrink-0 border-t border-border bg-muted/20 px-6 py-3.5 flex items-center justify-between gap-2 sm:justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <Cloud className="h-3.5 w-3.5 text-primary" />
+              {t('documents.cloudinaryDirect', { defaultValue: 'Armazenamento direto no Cloudinary' })}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setDocDialogOpen(false)}>{t('common.cancel')}</Button>
+              <Button
+                size="sm"
+                disabled={!docForm.employee_id || !docForm.file || uploadDocMutation.isPending}
+                onClick={() => uploadDocMutation.mutate()}
+              >
+                {uploadDocMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {t('common.save')}
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!reactivateTarget} onOpenChange={(open) => { if (!open) setReactivateTarget(null) }}>
         <DialogContent className="sm:max-w-md">

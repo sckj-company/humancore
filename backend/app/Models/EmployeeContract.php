@@ -61,6 +61,9 @@ class EmployeeContract extends Model
         'net_settlement',
         'terminated_by',
         'terminated_at',
+        'termination_document_path',
+        'termination_document_name',
+        'termination_document_uploaded_at',
     ];
 
     protected function casts(): array
@@ -75,6 +78,7 @@ class EmployeeContract extends Model
             'homologated_at' => 'date',
             'termination_date' => 'date',
             'terminated_at' => 'datetime',
+            'termination_document_uploaded_at' => 'datetime',
             'is_active' => 'boolean',
             'is_homologated' => 'boolean',
             'unused_vacation_days' => 'decimal:2',

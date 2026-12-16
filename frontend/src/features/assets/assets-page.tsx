@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FileText, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { FileText, ImageIcon, Loader2, Package, PackagePlus, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -27,11 +27,13 @@ import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { AssetDocumentActions } from '@/features/assets/asset-document-actions'
-import type { Paginated } from '@/types'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import type { AssetCatalogItem, Paginated } from '@/types'
 
 interface AssetRow {
   id: number
   employee_id: number
+  asset_catalog_item_id?: number | null
   receipt_batch_code?: string | null
   name: string
   category: string
@@ -39,6 +41,7 @@ interface AssetRow {
   asset_code?: string | null
   serial_number?: string | null
   brand_model?: string | null
+  image_url?: string | null
   condition: string
   condition_label: string
   status: string
@@ -61,6 +64,7 @@ interface BatchAssignResponse {
 }
 
 interface DraftAssetItem {
+  asset_catalog_item_id: string
   name: string
   category: string
   brand_model: string
@@ -68,10 +72,12 @@ interface DraftAssetItem {
   serial_number: string
   condition: string
   estimated_value: string
+  image_url: string
   notes: string
 }
 
 const createEmptyItem = (): DraftAssetItem => ({
+  asset_catalog_item_id: '',
   name: '',
   category: 'computer',
   brand_model: '',
@@ -79,6 +85,7 @@ const createEmptyItem = (): DraftAssetItem => ({
   serial_number: '',
   condition: 'good',
   estimated_value: '',
+  image_url: '',
   notes: '',
 })
 
@@ -116,6 +123,7 @@ export function AssetsPage() {
   const user = useAuthStore((s) => s.user)
   const canManage = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager', 'manager'])
 
+  const [activeTab, setActiveTab] = useState<'assignments' | 'catalog'>('assignments')
   const [search, setSearch] = useState('')
   const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -124,7 +132,15 @@ export function AssetsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<AssetRow | null>(null)
   const [downloadingBatchReceipt, setDownloadingBatchReceipt] = useState(false)
+  const [catalogDialogOpen, setCatalogDialogOpen] = useState(false)
+  const [editingCatalog, setEditingCatalog] = useState<AssetCatalogItem | null>(null)
   const pdfPrompt = usePdfLanguagePrompt()
+
+  const catalogQuery = useQuery({
+    queryKey: ['asset-catalog'],
+    queryFn: () => api.get<Paginated<AssetCatalogItem>>('asset-catalog', { per_page: 100 }),
+  })
+  const catalogItems = catalogQuery.data?.data ?? []
 
   const [form, setForm] = useState({
     employee_id: '',
@@ -238,11 +254,13 @@ export function AssetsPage() {
         deduct_on_termination: form.deduct_on_termination,
         notes: form.notes.trim() || null,
         items: items.map((item) => ({
+          asset_catalog_item_id: item.asset_catalog_item_id ? Number(item.asset_catalog_item_id) : null,
           name: item.name.trim(),
           category: item.category,
           brand_model: item.brand_model.trim() || null,
           asset_code: item.asset_code.trim() || null,
           serial_number: item.serial_number.trim() || null,
+          image_url: item.image_url || null,
           condition: item.condition,
           status: 'assigned',
           estimated_value: item.estimated_value ? Number(item.estimated_value) : 0,
@@ -313,7 +331,7 @@ export function AssetsPage() {
   const canSubmitCreate =
     Boolean(form.employee_id) &&
     items.length > 0 &&
-    items.every((item) => item.name.trim().length > 0)
+    items.every((item) => Boolean(item.asset_catalog_item_id))
 
   const canSubmitEdit = Boolean(form.employee_id) && Boolean(form.name.trim())
 
@@ -354,14 +372,115 @@ export function AssetsPage() {
               }}
             />
             {canManage && (
-              <Button onClick={openCreate}>
-                <Plus className="mr-2 h-4 w-4" />
-                {t('assetsPage.assignAsset')}
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setEditingCatalog(null)
+                    setCatalogDialogOpen(true)
+                  }}
+                >
+                  <PackagePlus className="mr-2 h-4 w-4" />
+                  {t('assetsPage.newCatalogItem', { defaultValue: 'Cadastrar Artigo / Bem' })}
+                </Button>
+                <Button onClick={openCreate}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  {t('assetsPage.assignAsset')}
+                </Button>
+              </>
             )}
           </div>
         }
       />
+
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'assignments' | 'catalog')}>
+        <TabsList>
+          <TabsTrigger value="assignments">{t('assetsPage.tabs.assignments', { defaultValue: 'Atribuições a Funcionários' })}</TabsTrigger>
+          <TabsTrigger value="catalog">
+            {t('assetsPage.tabs.catalog', { defaultValue: 'Catálogo de Artigos / Bens' })} ({catalogItems.length})
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="catalog" className="mt-4 space-y-4">
+          {catalogQuery.isLoading ? (
+            <LoadingState />
+          ) : catalogItems.length === 0 ? (
+            <EmptyState
+              title={t('assetsPage.catalogEmptyTitle', { defaultValue: 'Sem artigos no catálogo' })}
+              description={t('assetsPage.catalogEmptyDesc', { defaultValue: 'Cadastre os artigos/bens com imagens para poder selecioná-los rapidamente na atribuição.' })}
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {catalogItems.map((c) => (
+                <Card key={c.id} className="overflow-hidden">
+                  {c.image_url ? (
+                    <img src={c.image_url} alt={c.name} className="h-40 w-full object-cover bg-muted" />
+                  ) : (
+                    <div className="flex h-40 w-full items-center justify-center bg-muted/40 text-muted-foreground">
+                      <ImageIcon className="h-8 w-8 opacity-40" />
+                    </div>
+                  )}
+                  <CardContent className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold">{c.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {c.category_label ?? c.category}
+                          {c.brand_model ? ` · ${c.brand_model}` : ''}
+                        </p>
+                      </div>
+                      <Badge variant={c.is_active ? 'default' : 'secondary'}>
+                        {c.is_active ? t('common.active', { defaultValue: 'Ativo' }) : t('common.inactive', { defaultValue: 'Inativo' })}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>{c.asset_code || c.serial_number || '—'}</span>
+                      <span className="font-mono font-medium text-foreground">
+                        {Number(c.estimated_value ?? 0).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
+                      </span>
+                    </div>
+                    {c.images && c.images.length > 1 && (
+                      <div className="flex gap-1.5 pt-1 overflow-x-auto">
+                        {c.images.map((img, i) => (
+                          <img key={i} src={img} alt={`${c.name} ${i + 1}`} className="h-10 w-10 rounded border object-cover" />
+                        ))}
+                      </div>
+                    )}
+                    {canManage && (
+                      <div className="flex justify-end gap-1 pt-2 border-t">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setEditingCatalog(c)
+                            setCatalogDialogOpen(true)
+                          }}
+                        >
+                          <Pencil className="mr-1 h-3.5 w-3.5" />
+                          {t('common.edit', { defaultValue: 'Editar' })}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive"
+                          onClick={async () => {
+                            await api.delete(`asset-catalog/${c.id}`)
+                            toast.success(t('assetsPage.catalogDeleted', { defaultValue: 'Artigo removido do catálogo.' }))
+                            qc.invalidateQueries({ queryKey: ['asset-catalog'] })
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="assignments" className="mt-4 space-y-6">
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -508,6 +627,8 @@ export function AssetsPage() {
           </CardContent>
         </Card>
       )}
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="flex max-h-[92vh] w-[95vw] max-w-[95vw] sm:max-w-3xl flex-col overflow-hidden p-0">
@@ -640,90 +761,123 @@ export function AssetsPage() {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t('assetsPage.assetNameRequired')}</Label>
-                          <Input
-                            value={item.name}
-                            onChange={(e) => updateItem(idx, { name: e.target.value })}
-                            placeholder={t('assetsPage.assetNamePlaceholder')}
-                            className="bg-background"
-                          />
+                      {catalogItems.filter((c) => c.is_active).length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-border bg-background p-4 text-center space-y-2">
+                          <Package className="mx-auto h-7 w-7 text-muted-foreground/50" />
+                          <p className="text-sm font-medium">
+                            {t('assetsPage.noCatalogItemsAssign', { defaultValue: 'Nenhum artigo cadastrado no catálogo.' })}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {t('assetsPage.noCatalogItemsAssignDesc', { defaultValue: 'Cadastre primeiro os artigos/bens para poder selecioná-los na atribuição.' })}
+                          </p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setDialogOpen(false)
+                              setEditingCatalog(null)
+                              setCatalogDialogOpen(true)
+                            }}
+                          >
+                            <PackagePlus className="mr-1.5 h-3.5 w-3.5" />
+                            {t('assetsPage.newCatalogItem', { defaultValue: 'Cadastrar Artigo / Bem' })}
+                          </Button>
                         </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t('assetsPage.category')}</Label>
-                          <Select value={item.category} onValueChange={(v) => updateItem(idx, { category: v })}>
-                            <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              {Object.entries(CATEGORY_KEYS).map(([k, key]) => (
-                                <SelectItem key={k} value={k}>{t(key)}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
+                      ) : (
+                        <>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">
+                              {t('assetsPage.selectRegisteredAsset', { defaultValue: 'Artigo / Bem Cadastrado' })} <span className="text-destructive">*</span>
+                            </Label>
+                            <Select
+                              value={item.asset_catalog_item_id || undefined}
+                              onValueChange={(val) => {
+                                const found = catalogItems.find((c) => String(c.id) === val)
+                                if (found) {
+                                  updateItem(idx, {
+                                    asset_catalog_item_id: String(found.id),
+                                    name: found.name,
+                                    category: found.category,
+                                    brand_model: found.brand_model ?? '',
+                                    asset_code: found.asset_code ?? '',
+                                    serial_number: found.serial_number ?? '',
+                                    condition: found.default_condition ?? 'good',
+                                    estimated_value: String(found.estimated_value ?? ''),
+                                    image_url: found.image_url ?? '',
+                                  })
+                                }
+                              }}
+                            >
+                              <SelectTrigger className="bg-background">
+                                <SelectValue placeholder={t('assetsPage.selectCatalogPlaceholder', { defaultValue: 'Selecionar artigo cadastrado...' })} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {catalogItems.filter((c) => c.is_active).map((c) => (
+                                  <SelectItem key={c.id} value={String(c.id)}>
+                                    {c.name}
+                                    {c.asset_code ? ` (${c.asset_code})` : ''}
+                                    {` · ${Number(c.estimated_value ?? 0).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA`}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t('assetsPage.brandModelLabel')}</Label>
-                          <Input
-                            value={item.brand_model}
-                            onChange={(e) => updateItem(idx, { brand_model: e.target.value })}
-                            className="bg-background"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t('assetsPage.assetCodeLabel')}</Label>
-                          <Input
-                            value={item.asset_code}
-                            onChange={(e) => updateItem(idx, { asset_code: e.target.value })}
-                            className="bg-background font-mono"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t('assetsPage.serialNumberLabel')}</Label>
-                          <Input
-                            value={item.serial_number}
-                            onChange={(e) => updateItem(idx, { serial_number: e.target.value })}
-                            className="bg-background font-mono"
-                          />
-                        </div>
-                      </div>
+                          {item.asset_catalog_item_id && (
+                            <div className="flex items-center gap-3 rounded-lg border border-border bg-background p-3">
+                              {item.image_url ? (
+                                <img src={item.image_url} alt={item.name} className="h-12 w-12 rounded-md border object-cover shrink-0" />
+                              ) : (
+                                <div className="flex h-12 w-12 items-center justify-center rounded-md border bg-muted/40 text-muted-foreground shrink-0">
+                                  <Package className="h-5 w-5" />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="text-sm font-semibold truncate">{item.name}</p>
+                                  <Badge variant="secondary" className="text-[10px]">
+                                    {CATEGORY_KEYS[item.category] ? t(CATEGORY_KEYS[item.category]) : item.category}
+                                  </Badge>
+                                </div>
+                                <p className="text-xs text-muted-foreground truncate">
+                                  {[item.brand_model, item.asset_code, item.serial_number ? `S/N: ${item.serial_number}` : '']
+                                    .filter(Boolean)
+                                    .join(' · ') || '—'}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <p className="text-xs font-mono font-semibold">
+                                  {Number(item.estimated_value || 0).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
+                                </p>
+                              </div>
+                            </div>
+                          )}
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t('assetsPage.physicalConditionLabel')}</Label>
-                          <Select value={item.condition} onValueChange={(v) => updateItem(idx, { condition: v })}>
-                            <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              {Object.entries(CONDITION_KEYS).map(([k, key]) => (
-                                <SelectItem key={k} value={k}>{t(key)}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t('assetsPage.estimatedValueLabel')}</Label>
-                          <Input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={item.estimated_value}
-                            onChange={(e) => updateItem(idx, { estimated_value: e.target.value })}
-                            placeholder="0.00"
-                            className="bg-background font-mono"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">{t('assetsPage.itemNotesLabel')}</Label>
-                          <Input
-                            value={item.notes}
-                            onChange={(e) => updateItem(idx, { notes: e.target.value })}
-                            placeholder={t('assetsPage.itemNotesPlaceholder')}
-                            className="bg-background"
-                          />
-                        </div>
-                      </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">{t('assetsPage.physicalConditionLabel')}</Label>
+                              <Select value={item.condition} onValueChange={(v) => updateItem(idx, { condition: v })}>
+                                <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  {Object.entries(CONDITION_KEYS).map(([k, key]) => (
+                                    <SelectItem key={k} value={k}>{t(key)}</SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs">{t('assetsPage.itemNotesLabel')}</Label>
+                              <Input
+                                value={item.notes}
+                                onChange={(e) => updateItem(idx, { notes: e.target.value })}
+                                placeholder={t('assetsPage.itemNotesPlaceholder')}
+                                className="bg-background"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -763,6 +917,301 @@ export function AssetsPage() {
         onOpenChange={pdfPrompt.onOpenChange}
         onSelect={pdfPrompt.handleSelect}
       />
+
+      <CatalogItemDialog
+        open={catalogDialogOpen}
+        onOpenChange={setCatalogDialogOpen}
+        editing={editingCatalog}
+        onSaved={() => qc.invalidateQueries({ queryKey: ['asset-catalog'] })}
+      />
     </div>
+  )
+}
+
+function CatalogItemDialog({
+  open,
+  onOpenChange,
+  editing,
+  onSaved,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  editing: AssetCatalogItem | null
+  onSaved: () => void
+}) {
+  const { t } = useTranslation()
+  const [name, setName] = useState('')
+  const [category, setCategory] = useState('computer')
+  const [brandModel, setBrandModel] = useState('')
+  const [assetCode, setAssetCode] = useState('')
+  const [serialNumber, setSerialNumber] = useState('')
+  const [defaultCondition, setDefaultCondition] = useState('new')
+  const [estimatedValue, setEstimatedValue] = useState('')
+  const [notes, setNotes] = useState('')
+  const [files, setFiles] = useState<File[]>([])
+  const [previews, setPreviews] = useState<string[]>([])
+  const [existingImages, setExistingImages] = useState<string[]>([])
+  const [removeImages, setRemoveImages] = useState<string[]>([])
+  const [isDragging, setIsDragging] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setName(editing?.name ?? '')
+      setCategory(editing?.category ?? 'computer')
+      setBrandModel(editing?.brand_model ?? '')
+      setAssetCode(editing?.asset_code ?? '')
+      setSerialNumber(editing?.serial_number ?? '')
+      setDefaultCondition(editing?.default_condition ?? 'new')
+      setEstimatedValue(editing?.estimated_value != null ? String(editing.estimated_value) : '')
+      setNotes(editing?.notes ?? '')
+      setFiles([])
+      setExistingImages(
+        editing?.images && editing.images.length > 0
+          ? editing.images
+          : editing?.image_url
+            ? [editing.image_url]
+            : [],
+      )
+      setRemoveImages([])
+    }
+  }, [open, editing])
+
+  useEffect(() => {
+    const urls = files.map((f) => URL.createObjectURL(f))
+    setPreviews(urls)
+    return () => {
+      urls.forEach((u) => URL.revokeObjectURL(u))
+    }
+  }, [files])
+
+  const appendImageFiles = (incoming: FileList | File[] | null) => {
+    if (!incoming) return
+    const imageFiles = Array.from(incoming).filter((f) => f.type.startsWith('image/'))
+    if (imageFiles.length > 0) {
+      setFiles((prev) => [...prev, ...imageFiles].slice(0, 10))
+    }
+  }
+
+  const save = useMutation({
+    mutationFn: () => {
+      const fd = new FormData()
+      fd.append('name', name.trim())
+      fd.append('category', category)
+      if (brandModel.trim()) fd.append('brand_model', brandModel.trim())
+      if (assetCode.trim()) fd.append('asset_code', assetCode.trim())
+      if (serialNumber.trim()) fd.append('serial_number', serialNumber.trim())
+      fd.append('default_condition', defaultCondition)
+      if (estimatedValue !== '') fd.append('estimated_value', estimatedValue)
+      if (notes.trim()) fd.append('notes', notes.trim())
+      removeImages.forEach((url) => fd.append('remove_images[]', url))
+      files.forEach((f) => fd.append('images[]', f))
+
+      return editing
+        ? api.upload(`asset-catalog/${editing.id}`, fd)
+        : api.upload('asset-catalog', fd)
+    },
+    onSuccess: () => {
+      toast.success(
+        editing
+          ? t('assetsPage.catalogUpdated', { defaultValue: 'Artigo atualizado no catálogo.' })
+          : t('assetsPage.catalogCreated', { defaultValue: 'Artigo cadastrado no catálogo com sucesso.' }),
+      )
+      onOpenChange(false)
+      onSaved()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('assetsPage.saveError'))),
+  })
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] w-[95vw] sm:max-w-2xl flex-col overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b border-border bg-muted/25 px-6 py-4 pr-12">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary shrink-0">
+              <PackagePlus className="h-5 w-5" />
+            </div>
+            <div>
+              <DialogTitle className="text-base">
+                {editing
+                  ? t('assetsPage.editCatalogTitle', { defaultValue: 'Editar Artigo / Bem' })
+                  : t('assetsPage.newCatalogItem', { defaultValue: 'Cadastrar Artigo / Bem' })}
+              </DialogTitle>
+              <DialogDescription className="text-xs mt-0.5">
+                {t('assetsPage.catalogModalDesc', { defaultValue: 'Registe o artigo com imagens para selecioná-lo rapidamente na atribuição aos funcionários.' })}
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5">
+          <div className="rounded-xl border border-border bg-muted/10 p-4 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              {t('assetsPage.catalogSectionId', { defaultValue: 'Identificação do Artigo' })}
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label className="text-xs">{t('assetsPage.assetNameRequired')}</Label>
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t('assetsPage.assetNamePlaceholder')}
+                  className="bg-background"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('assetsPage.category')}</Label>
+                <Select value={category} onValueChange={setCategory}>
+                  <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(CATEGORY_KEYS).map(([k, key]) => (
+                      <SelectItem key={k} value={k}>{t(key)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('assetsPage.brandModelLabel')}</Label>
+                <Input value={brandModel} onChange={(e) => setBrandModel(e.target.value)} className="bg-background" placeholder="Ex: Dell Latitude 5540" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('assetsPage.assetCodeLabel')}</Label>
+                <Input value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className="bg-background font-mono" placeholder="Ex: PAT-001" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('assetsPage.serialNumberLabel')}</Label>
+                <Input value={serialNumber} onChange={(e) => setSerialNumber(e.target.value)} className="bg-background font-mono" placeholder="Ex: SN123456" />
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border bg-muted/10 p-4 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              {t('assetsPage.catalogSectionValuation', { defaultValue: 'Condição & Avaliação' })}
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('assetsPage.conditionLabel')}</Label>
+                <Select value={defaultCondition} onValueChange={setDefaultCondition}>
+                  <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(CONDITION_KEYS).map(([k, key]) => (
+                      <SelectItem key={k} value={k}>{t(key)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('assetsPage.estimatedValueLabel')}</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={estimatedValue}
+                  onChange={(e) => setEstimatedValue(e.target.value)}
+                  className="bg-background font-mono"
+                  placeholder="0.00"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border bg-muted/10 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                {t('assetsPage.imagesUploadLabel', { defaultValue: 'Galeria de Imagens (Cloudinary)' })}
+              </p>
+              <span className="text-[11px] text-muted-foreground">
+                {existingImages.length + files.length} / 10
+              </span>
+            </div>
+
+            <label
+              onDragOver={(e) => {
+                e.preventDefault()
+                setIsDragging(true)
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setIsDragging(false)
+                appendImageFiles(e.dataTransfer.files)
+              }}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-5 text-center transition-colors ${
+                isDragging ? 'border-primary bg-primary/5' : 'border-border bg-background hover:bg-muted/30'
+              }`}
+            >
+              <UploadCloud className="h-7 w-7 text-muted-foreground mb-1.5" />
+              <p className="text-xs font-medium text-foreground">
+                {t('assetsPage.dropzoneTitle', { defaultValue: 'Clique ou arraste imagens aqui' })}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                JPG, PNG, WEBP, GIF — até 10 MB por imagem
+              </p>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => appendImageFiles(e.target.files)}
+              />
+            </label>
+
+            {(existingImages.length > 0 || previews.length > 0) && (
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 pt-1">
+                {existingImages.map((url) => (
+                  <div key={url} className="group relative aspect-square overflow-hidden rounded-lg border border-border bg-background">
+                    <img src={url} alt="" className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExistingImages((prev) => prev.filter((u) => u !== url))
+                        setRemoveImages((prev) => [...prev, url])
+                      }}
+                      className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white opacity-90 hover:bg-destructive"
+                      title={t('common.remove', { defaultValue: 'Remover' })}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+                {previews.map((url, i) => (
+                  <div key={url} className="group relative aspect-square overflow-hidden rounded-lg border border-primary/40 bg-background">
+                    <img src={url} alt="" className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                      className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white opacity-90 hover:bg-destructive"
+                      title={t('common.remove', { defaultValue: 'Remover' })}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs">{t('assetsPage.notesLabel')}</Label>
+            <Textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={t('assetsPage.catalogNotesPlaceholder', { defaultValue: 'Especificações, garantia ou observações gerais do artigo...' })}
+            />
+          </div>
+        </div>
+
+        <DialogFooter className="shrink-0 border-t border-border bg-muted/20 px-6 py-3.5 gap-2">
+          <Button variant="outline" onClick={() => onOpenChange(false)}>{t('assetsPage.cancel')}</Button>
+          <Button disabled={!name.trim() || save.isPending} onClick={() => save.mutate()}>
+            {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {t('common.save', { defaultValue: 'Guardar' })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
