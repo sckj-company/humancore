@@ -26,34 +26,117 @@ class ContractController extends BaseController
 
         $allowedDeptIds = $request->user()?->allowedDepartmentIds();
 
-        $contracts = EmployeeContract::query()
-            ->with(['employee:id,first_name,last_name,employee_code,department_id,nationality', 'position:id,title', 'department:id,name'])
-            ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
-            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
-            ->when($request->filled('status'), fn ($q) => $q->where('is_active', $request->boolean('status')))
-            ->when($request->filled('type'), fn ($q) => $q->where('contract_type', $request->string('type')))
-            ->when($request->filled('homologation'), function ($q) use ($request) {
-                $val = strtolower($request->string('homologation')->toString());
-                if (in_array($val, ['1', 'true', 'homologated'], true)) {
-                    $q->where('is_homologated', true);
-                } elseif (in_array($val, ['0', 'false', 'non_homologated'], true)) {
-                    $q->where('is_homologated', false);
-                }
-            })
-            ->when($request->filled('search'), function ($q) use ($request) {
-                $term = $request->string('search')->toString();
-                $q->whereHas('employee', function ($eq) use ($term) {
-                    $eq->where('first_name', 'like', "%{$term}%")
-                        ->orWhere('last_name', 'like', "%{$term}%")
-                        ->orWhere('employee_code', 'like', "%{$term}%");
-                });
-            })
-            ->when($request->filled('expiring_soon'), fn ($q) => $q->whereNotNull('end_date')
-                ->whereBetween('end_date', [now(), now()->addDays($request->integer('expiring_days', 60))]))
+        $baseQuery = $this->buildFilteredQuery($request, $allowedDeptIds);
+
+        $summary = [
+            'total' => (clone $baseQuery)->count(),
+            'active' => (clone $baseQuery)
+                ->where('is_active', true)
+                ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', today()))
+                ->count(),
+            'homologated' => (clone $baseQuery)->where('is_homologated', true)->count(),
+            'non_homologated' => (clone $baseQuery)->where('is_homologated', false)->count(),
+            'expiring_soon' => (clone $baseQuery)
+                ->where('is_active', true)
+                ->whereNotNull('end_date')
+                ->whereBetween('end_date', [today(), today()->addDays(60)])
+                ->count(),
+            'expired' => (clone $baseQuery)
+                ->whereNull('terminated_at')
+                ->whereNotNull('end_date')
+                ->whereDate('end_date', '<', today())
+                ->count(),
+            'inactive' => (clone $baseQuery)->where('is_active', false)->count(),
+            'terminated' => (clone $baseQuery)->whereNotNull('terminated_at')->count(),
+        ];
+
+        $contracts = (clone $baseQuery)
+            ->with(['employee:id,first_name,last_name,employee_code,department_id,nationality,status', 'position:id,title', 'department:id,name']);
+
+        $this->applyStatusAndHomologationFilters($contracts, $request);
+
+        $paginated = $contracts
             ->orderByDesc('created_at')
             ->paginate($request->integer('per_page', 15));
 
-        return $this->paginated(ContractResource::collection($contracts));
+        return $this->paginated(ContractResource::collection($paginated), 'Operação realizada com sucesso', [
+            'summary' => $summary,
+        ]);
+    }
+
+    private function buildFilteredQuery(Request $request, ?array $allowedDeptIds)
+    {
+        return EmployeeContract::query()
+            ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->when($request->filled('department_id'), function ($q) use ($request): void {
+                $deptId = $request->integer('department_id');
+                $q->where(function ($sub) use ($deptId): void {
+                    $sub->where('department_id', $deptId)
+                        ->orWhereHas('employee', function ($eq) use ($deptId): void {
+                            $eq->where('department_id', $deptId)
+                                ->orWhereHas('departments', fn ($dq) => $dq->where('departments.id', $deptId));
+                        });
+                });
+            })
+            ->when($request->filled('type'), fn ($q) => $q->where('contract_type', (string) $request->input('type')))
+            ->when($request->filled('nationality_scope'), function ($q) use ($request): void {
+                $scope = strtolower((string) $request->input('nationality_scope'));
+                if ($scope === 'national') {
+                    $q->whereHas('employee', fn ($eq) => $eq->national());
+                } elseif ($scope === 'foreign') {
+                    $q->whereHas('employee', fn ($eq) => $eq->foreign());
+                }
+            })
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = (string) $request->input('search');
+                $q->where(function ($sq) use ($term) {
+                    $sq->whereHas('employee', function ($eq) use ($term) {
+                        $eq->where('first_name', 'like', "%{$term}%")
+                            ->orWhere('last_name', 'like', "%{$term}%")
+                            ->orWhere('employee_code', 'like', "%{$term}%");
+                    })
+                        ->orWhereHas('department', fn ($dq) => $dq->where('name', 'like', "%{$term}%"))
+                        ->orWhereHas('position', fn ($pq) => $pq->where('title', 'like', "%{$term}%"));
+                });
+            });
+    }
+
+    private function applyStatusAndHomologationFilters($query, Request $request): void
+    {
+        if ($request->filled('status')) {
+            $status = strtolower((string) $request->input('status'));
+            if (in_array($status, ['1', 'true', 'active'], true)) {
+                $query->where('is_active', true)
+                    ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', today()));
+            } elseif (in_array($status, ['0', 'false', 'inactive'], true)) {
+                $query->where('is_active', false);
+            } elseif ($status === 'expired') {
+                $query->whereNull('terminated_at')
+                    ->whereNotNull('end_date')
+                    ->whereDate('end_date', '<', today());
+            } elseif ($status === 'expiring_soon') {
+                $query->where('is_active', true)
+                    ->whereNotNull('end_date')
+                    ->whereBetween('end_date', [today(), today()->addDays(60)]);
+            } elseif ($status === 'terminated') {
+                $query->whereNotNull('terminated_at');
+            }
+        }
+
+        if ($request->filled('homologation')) {
+            $val = strtolower((string) $request->input('homologation'));
+            if (in_array($val, ['1', 'true', 'homologated'], true)) {
+                $query->where('is_homologated', true);
+            } elseif (in_array($val, ['0', 'false', 'non_homologated'], true)) {
+                $query->where('is_homologated', false);
+            }
+        }
+
+        if ($request->filled('expiring_soon')) {
+            $query->whereNotNull('end_date')
+                ->whereBetween('end_date', [now(), now()->addDays($request->integer('expiring_days', 60))]);
+        }
     }
 
     public function show(EmployeeContract $contract): JsonResponse
@@ -376,23 +459,13 @@ class ContractController extends BaseController
         $allowedDeptIds = $request->user()?->allowedDepartmentIds();
         $ids = array_values(array_filter((array) $request->input('ids', []), fn ($v) => is_numeric($v)));
 
-        $contracts = EmployeeContract::query()
-            ->with(['employee:id,first_name,last_name,employee_code,department_id,nationality', 'position:id,title', 'department:id,name'])
-            ->when($allowedDeptIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDeptIds)))
-            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids))
-            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
-            ->when($request->filled('status'), fn ($q) => $q->where('is_active', $request->boolean('status')))
-            ->when($request->filled('type'), fn ($q) => $q->where('contract_type', (string) $request->input('type')))
-            ->when($request->filled('search'), function ($q) use ($request) {
-                $term = (string) $request->input('search');
-                $q->whereHas('employee', function ($eq) use ($term) {
-                    $eq->where('first_name', 'like', "%{$term}%")
-                        ->orWhere('last_name', 'like', "%{$term}%")
-                        ->orWhere('employee_code', 'like', "%{$term}%");
-                });
-            })
-            ->orderByDesc('created_at')
-            ->get();
+        $query = $this->buildFilteredQuery($request, $allowedDeptIds)
+            ->with(['employee:id,first_name,last_name,employee_code,department_id,nationality,status', 'position:id,title', 'department:id,name'])
+            ->when(count($ids) > 0, fn ($q) => $q->whereIn('id', $ids));
+
+        $this->applyStatusAndHomologationFilters($query, $request);
+
+        $contracts = $query->orderByDesc('created_at')->get();
 
         $rows = $contracts->map(fn (EmployeeContract $c) => [
             $c->employee?->employee_code ?? '—',

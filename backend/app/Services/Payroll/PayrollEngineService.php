@@ -1082,6 +1082,9 @@ class PayrollEngineService
         $periodMonth = Carbon::parse($context->period->period_start)->format('Y-m');
 
         foreach ($context->deductions as $deduction) {
+            if (! $deduction->is_recurring && filled($deduction->reference_month) && $deduction->reference_month !== $periodMonth) {
+                continue;
+            }
             if (! $deduction->is_recurring && $deduction->total_amount === null && (float) $deduction->paid_amount > 0) {
                 continue;
             }
@@ -1192,8 +1195,12 @@ class PayrollEngineService
             ->get();
 
         $items = [];
+        $baseSalary = $context->effectiveBaseSalary();
         foreach ($bonuses as $bonus) {
-            $amount = round(max(0, (float) $bonus->amount), 2);
+            $isPercentage = $bonus->amount_type === 'percentage';
+            $amount = $isPercentage
+                ? round(max(0, $baseSalary * ((float) ($bonus->percentage ?? 0) / 100)), 2)
+                : round(max(0, (float) $bonus->amount), 2);
             if ($amount <= 0) {
                 continue;
             }
@@ -1211,7 +1218,8 @@ class PayrollEngineService
                 'priority' => 25,
                 'amount' => $amount,
                 'quantity' => null,
-                'base_amount' => null,
+                'base_amount' => $isPercentage ? $baseSalary : null,
+                'rate' => $isPercentage ? (float) ($bonus->percentage ?? 0) : null,
             ];
         }
 

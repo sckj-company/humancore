@@ -80,6 +80,7 @@ class PerformanceBonusService
 
         $monthlyEvaluations = PerformanceEvaluation::query()
             ->where('tenant_id', $tenantId)
+            ->whereNotNull('employee_id')
             ->whereIn('employee_id', $employeeIds)
             ->where('cycle', 'monthly')
             ->where('reference_year', $year)

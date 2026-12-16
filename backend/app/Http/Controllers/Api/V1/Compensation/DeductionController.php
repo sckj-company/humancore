@@ -33,11 +33,23 @@ class DeductionController extends BaseController
 
         $deductions = Deduction::query()
             ->with([
-                'employee:id,first_name,last_name,employee_code',
+                'employee:id,first_name,last_name,employee_code,department_id',
+                'department:id,name',
                 'approver:id,name',
                 'installments.payrollPeriod:id,name',
             ])
             ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($eq) => $eq->whereIn('department_id', $allowedDepartmentIds)))
+            ->when($request->filled('department_id'), function ($q) use ($request): void {
+                $deptId = $request->integer('department_id');
+                $q->where(function ($sub) use ($deptId): void {
+                    $sub->where('department_id', $deptId)
+                        ->orWhereHas('employee', function ($eq) use ($deptId): void {
+                            $eq->where('department_id', $deptId)
+                                ->orWhereHas('departments', fn ($dq) => $dq->where('departments.id', $deptId));
+                        });
+                });
+            })
+            ->when($request->filled('reference_month'), fn ($q) => $q->where('reference_month', $request->string('reference_month')->toString()))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = $request->string('search');
                 $q->where(function ($sq) use ($term) {
@@ -98,6 +110,7 @@ class DeductionController extends BaseController
             ],
             'installment_count' => ['nullable', 'integer', 'min:1'],
             'start_period' => ['sometimes', 'nullable', 'date_format:Y-m'],
+            'reference_month' => ['sometimes', 'nullable', 'date_format:Y-m'],
             'requested_at' => ['sometimes', 'nullable', 'date'],
             'installments' => ['sometimes', 'nullable', 'array', 'min:1', 'max:60'],
             'installments.*.reference_month' => ['required_with:installments', 'date_format:Y-m'],
@@ -130,6 +143,8 @@ class DeductionController extends BaseController
         if (array_key_exists('start_period', $data)) {
             $data['starts_at'] = filled($data['start_period']) ? $data['start_period'].'-01' : null;
             unset($data['start_period']);
+        } elseif (filled($data['reference_month'] ?? null) && empty($data['starts_at'])) {
+            $data['starts_at'] = $data['reference_month'].'-01';
         }
 
         if ($customInstallments !== null) {
@@ -170,10 +185,95 @@ class DeductionController extends BaseController
         });
 
         return $this->success(
-            new DeductionResource($deduction->load(['employee', 'approver', 'installments.payrollPeriod'])),
+            new DeductionResource($deduction->load(['employee', 'department', 'approver', 'installments.payrollPeriod'])),
             'Desconto criado com sucesso.',
             201,
         );
+    }
+
+    public function storeDepartment(Request $request): JsonResponse
+    {
+        $this->authorize('create', Deduction::class);
+
+        $data = $request->validate([
+            'department_id' => ['required', 'integer', Rule::exists('departments', 'id')->where('tenant_id', tenant_id())],
+            'name' => ['required', 'string', 'max:255'],
+            'deduction_type' => ['required', 'string', 'max:50'],
+            'amount_type' => ['required', 'in:'.implode(',', array_keys(Deduction::AMOUNT_TYPES))],
+            'amount' => ['required_if:amount_type,fixed', 'nullable', 'numeric', 'gt:0'],
+            'percentage' => ['required_if:amount_type,percentage', 'nullable', 'numeric', 'gt:0', 'lte:100'],
+            'reference_month' => ['required', 'date_format:Y-m'],
+            'is_recurring' => ['sometimes', 'boolean'],
+            'is_mandatory' => ['sometimes', 'boolean'],
+            'legal_basis' => ['nullable', 'string', 'max:1000'],
+            'status' => ['nullable', 'in:'.implode(',', array_keys(Deduction::STATUSES))],
+            'notes' => ['nullable', 'string', 'max:5000'],
+        ]);
+
+        $deptId = (int) $data['department_id'];
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+        if ($allowedDepartmentIds !== null && ! in_array($deptId, $allowedDepartmentIds, true)) {
+            return $this->error('Sem permissão para atribuir descontos neste departamento.', 403);
+        }
+
+        $employees = Employee::query()
+            ->where('status', 'active')
+            ->where(function ($q): void {
+                $q->whereNull('approval_status')->orWhere('approval_status', 'approved');
+            })
+            ->where(function ($q) use ($deptId): void {
+                $q->where('department_id', $deptId)
+                    ->orWhereHas('departments', fn ($dq) => $dq->where('departments.id', $deptId));
+            })
+            ->orderBy('id')
+            ->get();
+
+        if ($employees->isEmpty()) {
+            return $this->error('Não existem funcionários ativos e aprovados neste departamento.', 422);
+        }
+
+        $amountType = $data['amount_type'];
+        $isRecurring = (bool) ($data['is_recurring'] ?? false);
+        $refMonth = $data['reference_month'];
+
+        $created = DB::transaction(function () use ($employees, $deptId, $data, $amountType, $isRecurring, $refMonth) {
+            $list = [];
+            foreach ($employees as $employee) {
+                $list[] = Deduction::query()->create([
+                    'tenant_id' => tenant_id() ?: $employee->tenant_id,
+                    'employee_id' => $employee->id,
+                    'department_id' => $deptId,
+                    'name' => $data['name'],
+                    'deduction_type' => $data['deduction_type'],
+                    'amount_type' => $amountType,
+                    'amount' => $amountType === 'fixed' ? round((float) $data['amount'], 2) : 0,
+                    'percentage' => $amountType === 'percentage' ? round((float) $data['percentage'], 2) : null,
+                    'total_amount' => null,
+                    'paid_amount' => 0,
+                    'installment_count' => null,
+                    'installment_amount' => null,
+                    'starts_at' => $refMonth.'-01',
+                    'reference_month' => $refMonth,
+                    'requested_at' => now(),
+                    'is_recurring' => $isRecurring,
+                    'is_mandatory' => (bool) ($data['is_mandatory'] ?? false),
+                    'legal_basis' => $data['legal_basis'] ?? null,
+                    'status' => $data['status'] ?? 'active',
+                    'notes' => $data['notes'] ?? null,
+                ]);
+            }
+
+            return $list;
+        });
+
+        $items = \Illuminate\Database\Eloquent\Collection::make($created)
+            ->load(['employee:id,first_name,last_name,employee_code', 'department:id,name', 'approver:id,name']);
+
+        return $this->success([
+            'created_count' => $items->count(),
+            'department_id' => $deptId,
+            'items' => DeductionResource::collection($items),
+        ], "Desconto atribuído a {$items->count()} funcionário(s) do departamento.", 201);
     }
 
     public function show(Deduction $deduction): JsonResponse
@@ -208,6 +308,7 @@ class DeductionController extends BaseController
             ],
             'installment_count' => ['nullable', 'integer', 'min:1'],
             'start_period' => ['sometimes', 'nullable', 'date_format:Y-m'],
+            'reference_month' => ['sometimes', 'nullable', 'date_format:Y-m'],
             'requested_at' => ['sometimes', 'nullable', 'date'],
             'installments' => ['sometimes', 'nullable', 'array', 'min:1', 'max:60'],
             'installments.*.reference_month' => ['required_with:installments', 'date_format:Y-m'],
@@ -236,6 +337,8 @@ class DeductionController extends BaseController
         if (array_key_exists('start_period', $data)) {
             $data['starts_at'] = filled($data['start_period']) ? $data['start_period'].'-01' : null;
             unset($data['start_period']);
+        } elseif (filled($data['reference_month'] ?? null) && empty($data['starts_at'])) {
+            $data['starts_at'] = $data['reference_month'].'-01';
         }
         if (array_key_exists('requested_at', $data) && filled($data['requested_at'])) {
             $data['requested_at'] = Carbon::parse($data['requested_at']);

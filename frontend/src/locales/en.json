@@ -137,7 +137,7 @@
     "team": "Team & Access",
     "billing": "Plan & Billing",
     "group_people": "People",
-    "contracts": "Contracts",
+    "contracts": "Contracts & Homologation",
     "assets": "Assets & Equipment",
     "group_presence": "Attendance",
     "attendance_lates": "Late Arrivals",
@@ -4553,7 +4553,7 @@
   },
   "contractsPage": {
     "eyebrow": "People",
-    "title": "Contracts",
+    "title": "Contracts & Homologation",
     "description": "Global listing of employment contracts, validity, and base salaries",
     "newContract": "New Contract",
     "searchLabel": "Search",

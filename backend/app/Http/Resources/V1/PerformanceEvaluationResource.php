@@ -10,9 +10,15 @@ class PerformanceEvaluationResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $targetType = $this->target_type ?? 'employee';
+
         return [
             'id' => $this->id,
+            'target_type' => $targetType,
+            'target_type_label' => PerformanceEvaluation::TARGET_TYPES[$targetType] ?? $targetType,
             'employee_id' => $this->employee_id,
+            'department_id' => $this->department_id,
+            'position_id' => $this->position_id,
             'period' => $this->period,
             'reference_year' => $this->reference_year,
             'reference_month' => $this->reference_month,
@@ -37,6 +43,14 @@ class PerformanceEvaluationResource extends JsonResource
                 'id' => $this->employee->id,
                 'full_name' => $this->employee->full_name,
                 'employee_code' => $this->employee->employee_code,
+            ] : null),
+            'department' => $this->whenLoaded('department', fn () => $this->department ? [
+                'id' => $this->department->id,
+                'name' => $this->department->name,
+            ] : null),
+            'position' => $this->whenLoaded('position', fn () => $this->position ? [
+                'id' => $this->position->id,
+                'title' => $this->position->title,
             ] : null),
             'evaluator' => $this->whenLoaded('evaluator', fn () => $this->evaluator ? [
                 'id' => $this->evaluator->id,

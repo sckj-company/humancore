@@ -15,6 +15,7 @@ class DeductionResource extends JsonResource
         return [
             'id' => $this->id,
             'employee_id' => $this->employee_id,
+            'department_id' => $this->department_id,
             'name' => $this->name,
             'deduction_type' => $this->deduction_type,
             'type_label' => $this->type_label,
@@ -28,6 +29,7 @@ class DeductionResource extends JsonResource
             'installment_count' => $canAmounts ? ($this->installment_count ? (int) $this->installment_count : null) : null,
             'installment_amount' => $canAmounts ? ($this->installment_amount ? (float) $this->installment_amount : null) : null,
             'start_period' => $this->starts_at?->format('Y-m'),
+            'reference_month' => $this->reference_month ?? $this->starts_at?->format('Y-m'),
             'requested_at' => ($this->requested_at ?? $this->created_at)?->toIso8601String(),
             'is_recurring' => (bool) $this->is_recurring,
             'is_mandatory' => (bool) $this->is_mandatory,
@@ -52,6 +54,10 @@ class DeductionResource extends JsonResource
                 'id' => $this->employee->id,
                 'full_name' => $this->employee->full_name,
                 'employee_code' => $this->employee->employee_code,
+            ] : null),
+            'department' => $this->whenLoaded('department', fn () => $this->department ? [
+                'id' => $this->department->id,
+                'name' => $this->department->name,
             ] : null),
             'approver' => $this->whenLoaded('approver', fn () => $this->approver ? [
                 'id' => $this->approver->id,

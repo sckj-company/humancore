@@ -45,6 +45,7 @@ class Deduction extends Model
     protected $fillable = [
         'tenant_id',
         'employee_id',
+        'department_id',
         'name',
         'deduction_type',
         'amount_type',
@@ -55,6 +56,7 @@ class Deduction extends Model
         'installment_count',
         'installment_amount',
         'starts_at',
+        'reference_month',
         'requested_at',
         'is_recurring',
         'is_mandatory',
@@ -102,6 +104,11 @@ class Deduction extends Model
     public function employee()
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    public function department()
+    {
+        return $this->belongsTo(Department::class);
     }
 
     public function approver()

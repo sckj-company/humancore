@@ -137,7 +137,7 @@
     "billing": "套餐与账单",
     "chat": "聊天",
     "group_people": "人员",
-    "contracts": "合同",
+    "contracts": "合同与认证",
     "assets": "资产与物资",
     "group_presence": "考勤",
     "attendance_lates": "迟到",
@@ -4491,7 +4491,7 @@
   },
   "contractsPage": {
     "eyebrow": "人员",
-    "title": "合同",
+    "title": "合同与认证",
     "description": "劳动合同、有效期及基本工资全局列表",
     "newContract": "新建合同",
     "searchLabel": "搜索",

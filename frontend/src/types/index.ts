@@ -495,6 +495,19 @@ export interface EmployeeListSummary {
   foreigners?: number
   active_nationals?: number
   active_foreigners?: number
+  inactive?: number
+  expired_contracts?: number
+}
+
+export interface ContractListSummary {
+  total: number
+  active: number
+  homologated: number
+  non_homologated: number
+  expiring_soon: number
+  expired: number
+  inactive: number
+  terminated: number
 }
 
 export interface Paginated<T> {
@@ -1449,9 +1462,15 @@ export interface QrCodePayload {
 export type PerformanceStatus = 'draft' | 'submitted' | 'approved' | 'rejected'
 export type PerformanceCycle = 'monthly' | 'quarterly' | 'semi_annual' | 'annual' | 'probation'
 
+export type PerformanceTargetType = 'employee' | 'department' | 'position'
+
 export interface PerformanceEvaluation {
   id: number
-  employee_id?: number
+  target_type?: PerformanceTargetType
+  target_type_label?: string
+  employee_id?: number | null
+  department_id?: number | null
+  position_id?: number | null
   period: string
   reference_year?: number | null
   reference_month?: string | null
@@ -1473,6 +1492,8 @@ export interface PerformanceEvaluation {
   submitted_at?: string | null
   approved_at?: string | null
   employee?: { id: number; full_name: string; employee_code: string } | null
+  department?: { id: number; name: string } | null
+  position?: { id: number; title: string } | null
   evaluator?: { id: number; name: string } | null
   approver?: { id: number; name: string } | null
   created_at?: string
@@ -1614,10 +1635,13 @@ export type BonusStatus = 'active' | 'paid' | 'cancelled'
 export interface EmployeeBonus {
   id: number
   employee_id: number
+  department_id?: number | null
   bonus_type: BonusType
   bonus_type_label: string
   name: string
+  amount_type?: AmountType
   amount: number
+  percentage?: number | null
   reference_month?: string | null
   effective_date?: string | null
   is_recurring: boolean
@@ -1626,6 +1650,7 @@ export interface EmployeeBonus {
   status_label: string
   notes?: string | null
   employee?: { id: number; full_name: string; employee_code: string } | null
+  department?: { id: number; name: string } | null
   approver?: { id: number; name: string } | null
   created_at?: string | null
 }
@@ -1675,6 +1700,7 @@ export interface DeductionInstallment {
 export interface Deduction {
   id: number
   employee_id: number
+  department_id?: number | null
   name: string
   deduction_type: DeductionType
   type_label: string
@@ -1688,6 +1714,7 @@ export interface Deduction {
   installment_count?: number | null
   installment_amount?: number | null
   start_period?: string | null
+  reference_month?: string | null
   requested_at?: string | null
   is_recurring: boolean
   is_mandatory: boolean
@@ -1706,6 +1733,7 @@ export interface Deduction {
   cancelled_at?: string | null
   installments?: DeductionInstallment[]
   employee?: Pick<EmployeeSummary, 'id' | 'full_name' | 'employee_code'> | null
+  department?: { id: number; name: string } | null
   approver?: { id: number; name: string } | null
   created_at?: string
   updated_at?: string

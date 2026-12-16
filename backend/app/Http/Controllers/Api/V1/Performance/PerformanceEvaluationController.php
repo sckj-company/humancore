@@ -21,7 +21,13 @@ class PerformanceEvaluationController extends BaseController
         $this->authorize('viewAny', PerformanceEvaluation::class);
 
         $evaluations = PerformanceEvaluation::query()
-            ->with(['employee:id,first_name,last_name,employee_code', 'evaluator:id,name', 'approver:id,name'])
+            ->with([
+                'employee:id,first_name,last_name,employee_code',
+                'department:id,name',
+                'position:id,title',
+                'evaluator:id,name',
+                'approver:id,name',
+            ])
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = $request->string('search');
                 $q->where(function ($qq) use ($term) {
@@ -31,9 +37,14 @@ class PerformanceEvaluationController extends BaseController
                             $eq->where('first_name', 'like', "%{$term}%")
                                 ->orWhere('last_name', 'like', "%{$term}%")
                                 ->orWhere('employee_code', 'like', "%{$term}%");
-                        });
+                        })
+                        ->orWhereHas('department', fn ($dq) => $dq->where('name', 'like', "%{$term}%"))
+                        ->orWhereHas('position', fn ($pq) => $pq->where('title', 'like', "%{$term}%"));
                 });
             })
+            ->when($request->filled('target_type'), fn ($q) => $q->where('target_type', $request->string('target_type')))
+            ->when($request->filled('department_id'), fn ($q) => $q->where('department_id', $request->integer('department_id')))
+            ->when($request->filled('position_id'), fn ($q) => $q->where('position_id', $request->integer('position_id')))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('cycle'), fn ($q) => $q->where('cycle', $request->string('cycle')))
             ->when($request->filled('reference_year'), fn ($q) => $q->where('reference_year', $request->integer('reference_year')))
@@ -50,7 +61,12 @@ class PerformanceEvaluationController extends BaseController
         $this->authorize('create', PerformanceEvaluation::class);
 
         $data = $request->validated();
+        $targetType = $data['target_type'] ?? 'employee';
         $data['tenant_id'] = tenant_id();
+        $data['target_type'] = $targetType;
+        $data['employee_id'] = $targetType === 'employee' ? ($data['employee_id'] ?? null) : null;
+        $data['department_id'] = $targetType === 'department' ? ($data['department_id'] ?? null) : null;
+        $data['position_id'] = $targetType === 'position' ? ($data['position_id'] ?? null) : null;
         $data['evaluator_id'] = $data['evaluator_id'] ?? $request->user()->id;
         $data['status'] = $data['status'] ?? 'draft';
         $data['cycle'] = $data['cycle'] ?? 'annual';
@@ -61,16 +77,30 @@ class PerformanceEvaluationController extends BaseController
                 $data['reference_month'] = $refMonth;
                 $data['reference_year'] = $data['reference_year'] ?? (int) substr($refMonth, 0, 4);
 
+                $targetCol = match ($targetType) {
+                    'department' => 'department_id',
+                    'position' => 'position_id',
+                    default => 'employee_id',
+                };
+                $targetId = $data[$targetCol];
+
                 $exists = PerformanceEvaluation::query()
                     ->where('tenant_id', tenant_id())
-                    ->where('employee_id', $data['employee_id'])
+                    ->where('target_type', $targetType)
+                    ->where($targetCol, $targetId)
                     ->where('cycle', 'monthly')
                     ->where('reference_month', $refMonth)
                     ->where('status', '!=', 'rejected')
                     ->exists();
 
                 if ($exists) {
-                    return $this->error("Já existe uma avaliação mensal para este colaborador no mês {$refMonth}.", 422);
+                    $label = match ($targetType) {
+                        'department' => 'este departamento',
+                        'position' => 'este cargo',
+                        default => 'este colaborador',
+                    };
+
+                    return $this->error("Já existe uma avaliação mensal para {$label} no mês {$refMonth}.", 422);
                 }
             }
         } elseif (empty($data['reference_year']) && preg_match('/^(\d{4})/', $data['period'], $m)) {
@@ -93,7 +123,7 @@ class PerformanceEvaluationController extends BaseController
         $evaluation = PerformanceEvaluation::query()->create($data);
 
         return $this->success(
-            new PerformanceEvaluationResource($evaluation->load('employee', 'evaluator')),
+            new PerformanceEvaluationResource($evaluation->load('employee', 'department', 'position', 'evaluator')),
             'Avaliação criada com sucesso.',
             201,
         );
@@ -104,7 +134,7 @@ class PerformanceEvaluationController extends BaseController
         $this->authorize('view', $evaluation);
 
         return $this->success(new PerformanceEvaluationResource(
-            $evaluation->load('employee', 'evaluator', 'approver')
+            $evaluation->load('employee', 'department', 'position', 'evaluator', 'approver')
         ));
     }
 
@@ -132,7 +162,7 @@ class PerformanceEvaluationController extends BaseController
         $evaluation->update($data);
 
         return $this->success(
-            new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'evaluator', 'approver')),
+            new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'department', 'position', 'evaluator', 'approver')),
             'Avaliação atualizada com sucesso.'
         );
     }
@@ -161,7 +191,7 @@ class PerformanceEvaluationController extends BaseController
         ]);
 
         return $this->success(
-            new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'evaluator', 'approver')),
+            new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'department', 'position', 'evaluator', 'approver')),
             'Avaliação aprovada com sucesso.'
         );
     }
@@ -177,7 +207,7 @@ class PerformanceEvaluationController extends BaseController
         ]);
 
         return $this->success(
-            new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'evaluator', 'approver')),
+            new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'department', 'position', 'evaluator', 'approver')),
             'Avaliação rejeitada.'
         );
     }
@@ -186,14 +216,29 @@ class PerformanceEvaluationController extends BaseController
     {
         $this->authorize('create', PerformanceEvaluation::class);
 
-        $data = $request->validate([
+        $targetType = $request->input('target_type', 'employee');
+
+        $itemRule = match ($targetType) {
+            'department' => ['items.*.department_id' => ['required', 'integer', Rule::exists('departments', 'id')->where('tenant_id', tenant_id())]],
+            'position' => ['items.*.position_id' => ['required', 'integer', Rule::exists('positions', 'id')->where('tenant_id', tenant_id())]],
+            default => ['items.*.employee_id' => ['required', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())]],
+        };
+
+        $data = $request->validate(array_merge([
+            'target_type' => ['nullable', 'in:employee,department,position'],
             'reference_month' => ['required', 'date_format:Y-m'],
             'status' => ['nullable', 'in:draft,submitted,approved'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.employee_id' => ['required', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
             'items.*.score' => ['required', 'numeric', 'min:0', 'max:100'],
             'items.*.comments' => ['nullable', 'string', 'max:2000'],
-        ]);
+        ], $itemRule));
+
+        $targetType = $data['target_type'] ?? 'employee';
+        $targetCol = match ($targetType) {
+            'department' => 'department_id',
+            'position' => 'position_id',
+            default => 'employee_id',
+        };
 
         $refMonth = $data['reference_month'];
         $refYear = (int) substr($refMonth, 0, 4);
@@ -203,10 +248,12 @@ class PerformanceEvaluationController extends BaseController
         $saved = [];
         foreach ($data['items'] as $item) {
             $calc = $service->calculateScoreAndPercentage((float) $item['score'], 100.0);
+            $targetId = (int) $item[$targetCol];
 
             $existing = PerformanceEvaluation::query()
                 ->where('tenant_id', tenant_id())
-                ->where('employee_id', $item['employee_id'])
+                ->where('target_type', $targetType)
+                ->where($targetCol, $targetId)
                 ->where('cycle', 'monthly')
                 ->where('reference_month', $refMonth)
                 ->where('status', '!=', 'rejected')
@@ -214,7 +261,10 @@ class PerformanceEvaluationController extends BaseController
 
             $payload = [
                 'tenant_id' => tenant_id(),
-                'employee_id' => $item['employee_id'],
+                'target_type' => $targetType,
+                'employee_id' => $targetType === 'employee' ? $targetId : null,
+                'department_id' => $targetType === 'department' ? $targetId : null,
+                'position_id' => $targetType === 'position' ? $targetId : null,
                 'evaluator_id' => $userId,
                 'period' => $refMonth,
                 'reference_year' => $refYear,
@@ -239,7 +289,9 @@ class PerformanceEvaluationController extends BaseController
         }
 
         return $this->success(
-            PerformanceEvaluationResource::collection(collect($saved)->load('employee', 'evaluator')),
+            PerformanceEvaluationResource::collection(
+                \Illuminate\Database\Eloquent\Collection::make($saved)->load('employee', 'department', 'position', 'evaluator')
+            ),
             'Avaliações mensais registadas com sucesso.'
         );
     }

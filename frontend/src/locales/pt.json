@@ -165,7 +165,7 @@
     "team": "Equipa & Acessos",
     "billing": "Plano & Faturação",
     "group_people": "Pessoas",
-    "contracts": "Contratos",
+    "contracts": "Contratos e Homologação",
     "assets": "Activos & Bens",
     "group_presence": "Presença",
     "attendance_lates": "Atrasos",
@@ -4559,7 +4559,7 @@
   },
   "contractsPage": {
     "eyebrow": "Pessoas",
-    "title": "Contratos",
+    "title": "Contratos e Homologação",
     "description": "Listagem global de contratos de trabalho, vigência e salários base",
     "newContract": "Novo Contrato",
     "searchLabel": "Pesquisar",

@@ -17,7 +17,7 @@ import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/s
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { EmployeeImportModal } from '@/features/employees/components/employee-import-modal'
 import { AttendanceReportDialog } from '@/features/employees/attendance-report-dialog'
-import type { Paginated, EmployeeSummary } from '@/types'
+import type { Department, Paginated, EmployeeSummary } from '@/types'
 
 const statusColor: Record<string, string> = {
   pending: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
@@ -73,8 +73,29 @@ export function EmployeesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const tenantKey = localStorage.getItem('hrms_selected_tenant') || String(user?.tenant?.id ?? '')
-  const { search, status, page, setSearch, setStatus, setPage, syncTenant, resetFilters } = useEmployeesFilterStore()
+  const {
+    search,
+    status,
+    departmentId,
+    contractStatus,
+    homologation,
+    page,
+    setSearch,
+    setStatus,
+    setDepartmentId,
+    setContractStatus,
+    setHomologation,
+    setPage,
+    syncTenant,
+    resetFilters,
+  } = useEmployeesFilterStore()
   const qc = useQueryClient()
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments-list'],
+    queryFn: () => api.get<Paginated<Department>>('departments', { per_page: 100 }),
+  })
+  const departments = departmentsQuery.data?.data ?? []
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [reportEmployeeId, setReportEmployeeId] = useState<number | null>(null)
   const [visibility, setVisibility] = useState<'visible' | 'hidden' | 'all'>('visible')
@@ -135,7 +156,7 @@ export function EmployeesPage() {
   }, [tenantKey, syncTenant])
 
   useEffect(() => {
-    if (urlStatus && ['all', 'pending', 'active', 'inactive', 'terminated', 'suspended'].includes(urlStatus)) {
+    if (urlStatus && ['all', 'pending', 'active', 'inactive', 'terminated', 'suspended', 'expired_contract'].includes(urlStatus)) {
       setStatus(urlStatus)
     }
   }, [urlStatus, setStatus])
@@ -169,7 +190,14 @@ export function EmployeesPage() {
     }
   }
 
-  const hasActiveFilters = search.trim() !== '' || status !== 'all' || nationalityScope !== 'all' || visibility !== 'visible'
+  const hasActiveFilters =
+    search.trim() !== ''
+    || status !== 'all'
+    || departmentId !== 'all'
+    || contractStatus !== 'all'
+    || homologation !== 'all'
+    || nationalityScope !== 'all'
+    || visibility !== 'visible'
   const canViewSalary =
     hasFieldPermission(user, 'employee', 'salary', 'view')
     || hasFieldPermission(user, 'contract', 'base_salary', 'view')
@@ -178,6 +206,9 @@ export function EmployeesPage() {
   const params: Record<string, string | number> = { page, per_page: 12 }
   if (search) params.search = search
   if (status && status !== 'all') params.status = status
+  if (departmentId && departmentId !== 'all') params.department_id = Number(departmentId)
+  if (contractStatus && contractStatus !== 'all') params.contract_status = contractStatus
+  if (homologation && homologation !== 'all') params.homologation = homologation
   if (nationalityScope !== 'all') params.nationality_scope = nationalityScope
   if (visibility !== 'visible') params.visibility = visibility
 
@@ -280,7 +311,14 @@ export function EmployeesPage() {
 
       {data?.summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <Card className="p-4">
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => setContractStatus(contractStatus === 'with_contract' ? 'all' : 'with_contract')}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              contractStatus === 'with_contract' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
             <p className="text-xs font-medium text-muted-foreground">
               {t('employeesPage.summary.withContract', { defaultValue: 'Com contrato ativo' })}
             </p>
@@ -294,7 +332,14 @@ export function EmployeesPage() {
               <span className="font-semibold text-foreground">{data.summary.with_contract_foreigners ?? 0}</span>
             </p>
           </Card>
-          <Card className="p-4">
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => setContractStatus(contractStatus === 'without_contract' ? 'all' : 'without_contract')}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              contractStatus === 'without_contract' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
             <p className="text-xs font-medium text-muted-foreground">
               {t('employeesPage.summary.withoutContract', { defaultValue: 'Sem contrato ativo' })}
             </p>
@@ -308,7 +353,14 @@ export function EmployeesPage() {
               <span className="font-semibold text-foreground">{data.summary.without_contract_foreigners ?? 0}</span>
             </p>
           </Card>
-          <Card className="p-4">
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => handleStatusChange(status === 'terminated' ? 'all' : 'terminated')}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              status === 'terminated' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
             <p className="text-xs font-medium text-muted-foreground">
               {t('employeesPage.summary.terminated', { defaultValue: 'Saíram (Desligados)' })}
             </p>
@@ -326,20 +378,36 @@ export function EmployeesPage() {
             <p className="text-xs font-medium text-muted-foreground">
               {t('employeesPage.summary.homologation', { defaultValue: 'Homologação de Contratos' })}
             </p>
-            <div className="mt-1 flex items-baseline gap-2 text-sm">
-              <span className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
-                {data.summary.homologated_contracts}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {t('employeesPage.summary.homologatedLabel', { defaultValue: 'homologados' })}
-              </span>
+            <div className="mt-1 flex flex-wrap items-baseline gap-1.5 text-sm">
+              <button
+                type="button"
+                onClick={() => setHomologation(homologation === 'homologated' ? 'all' : 'homologated')}
+                className={`inline-flex items-baseline gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted ${
+                  homologation === 'homologated' ? 'bg-primary/10 ring-1 ring-primary/40' : ''
+                }`}
+              >
+                <span className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                  {data.summary.homologated_contracts}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {t('employeesPage.summary.homologatedLabel', { defaultValue: 'homologados' })}
+                </span>
+              </button>
               <span className="text-muted-foreground">·</span>
-              <span className="text-xl font-bold text-foreground">
-                {data.summary.non_homologated_contracts}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {t('employeesPage.summary.nonHomologatedLabel', { defaultValue: 'não homologados' })}
-              </span>
+              <button
+                type="button"
+                onClick={() => setHomologation(homologation === 'non_homologated' ? 'all' : 'non_homologated')}
+                className={`inline-flex items-baseline gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted ${
+                  homologation === 'non_homologated' ? 'bg-primary/10 ring-1 ring-primary/40' : ''
+                }`}
+              >
+                <span className="text-xl font-bold text-foreground">
+                  {data.summary.non_homologated_contracts}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {t('employeesPage.summary.nonHomologatedLabel', { defaultValue: 'não homologados' })}
+                </span>
+              </button>
             </div>
             <p className="mt-1 text-[11px] text-muted-foreground">
               {t('employeesPage.summary.homologatedShort', { defaultValue: 'Homol.' })}:{' '}
@@ -397,10 +465,65 @@ export function EmployeesPage() {
         </div>
       )}
 
+      {data?.summary && ((data.summary.expired_contracts ?? 0) > 0 || data.summary.terminated > 0 || (data.summary.inactive ?? 0) > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+          <div className="flex items-center gap-2.5 text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="font-medium">
+              {t('employeesPage.alertsBannerTitle', { defaultValue: 'Atenção na listagem:' })}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(data.summary.expired_contracts ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange(status === 'expired_contract' ? 'all' : 'expired_contract')}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  status === 'expired_contract'
+                    ? 'border-amber-600 bg-amber-600 text-white'
+                    : 'border-amber-500/40 bg-background text-amber-700 hover:bg-amber-500/20 dark:text-amber-300'
+                }`}
+              >
+                <span>{t('employeesPage.alerts.expiredContracts', { defaultValue: 'Contratos caducados' })}:</span>
+                <span className="font-bold">{data.summary.expired_contracts}</span>
+              </button>
+            )}
+            {data.summary.terminated > 0 && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange(status === 'terminated' ? 'all' : 'terminated')}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  status === 'terminated'
+                    ? 'border-destructive bg-destructive text-destructive-foreground'
+                    : 'border-destructive/40 bg-background text-destructive hover:bg-destructive/15'
+                }`}
+              >
+                <span>{t('employeesPage.alerts.terminated', { defaultValue: 'Desligados' })}:</span>
+                <span className="font-bold">{data.summary.terminated}</span>
+              </button>
+            )}
+            {(data.summary.inactive ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange(status === 'inactive' ? 'all' : 'inactive')}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  status === 'inactive'
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                }`}
+              >
+                <span>{t('employeesPage.alerts.inactive', { defaultValue: 'Inativos' })}:</span>
+                <span className="font-bold">{data.summary.inactive}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <Card>
         <CardContent className="pt-6">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
@@ -409,7 +532,20 @@ export function EmployeesPage() {
                 className="pl-9"
               />
             </div>
-            <div className="w-full sm:w-48">
+            <div className="w-full sm:w-44">
+              <Select value={departmentId} onValueChange={setDepartmentId}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t('employeesPage.department', { defaultValue: 'Departamento' })} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('employeesPage.allDepartments', { defaultValue: 'Todos Departamentos' })}</SelectItem>
+                  {departments.map((d) => (
+                    <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:w-44">
               <Select value={status} onValueChange={handleStatusChange}>
                 <SelectTrigger>
                   <Filter className="mr-2 h-4 w-4" />
@@ -419,9 +555,35 @@ export function EmployeesPage() {
                   <SelectItem value="all">{t('common.all')}</SelectItem>
                   <SelectItem value="pending">{t('employeesPage.status.pending', { defaultValue: 'Pendente (Aguardando Aprovação)' })}</SelectItem>
                   <SelectItem value="active">{t('employeesPage.status.active')}</SelectItem>
+                  <SelectItem value="expired_contract">{t('employeesPage.status.expired_contract', { defaultValue: 'Contrato Caducado' })}</SelectItem>
                   <SelectItem value="inactive">{t('employeesPage.status.inactive')}</SelectItem>
                   <SelectItem value="terminated">{t('employeesPage.status.terminated')}</SelectItem>
                   <SelectItem value="suspended">{t('employeesPage.status.suspended')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:w-44">
+              <Select value={contractStatus} onValueChange={setContractStatus}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t('employeesPage.contractCol', { defaultValue: 'Contrato' })} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('employeesPage.allContracts', { defaultValue: 'Todos Contratos' })}</SelectItem>
+                  <SelectItem value="with_contract">{t('employeesPage.summary.withContract', { defaultValue: 'Com contrato ativo' })}</SelectItem>
+                  <SelectItem value="without_contract">{t('employeesPage.summary.withoutContract', { defaultValue: 'Sem contrato ativo' })}</SelectItem>
+                  <SelectItem value="expired_contract">{t('employeesPage.status.expired_contract', { defaultValue: 'Contrato Caducado' })}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:w-40">
+              <Select value={homologation} onValueChange={setHomologation}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t('employeesPage.homologationCol', { defaultValue: 'Homologação' })} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('employeesPage.allHomologations', { defaultValue: 'Homol. (Todos)' })}</SelectItem>
+                  <SelectItem value="homologated">{t('contractsPage.homologated', { defaultValue: 'Homologados' })}</SelectItem>
+                  <SelectItem value="non_homologated">{t('contractsPage.nonHomologated', { defaultValue: 'Não homologados' })}</SelectItem>
                 </SelectContent>
               </Select>
             </div>

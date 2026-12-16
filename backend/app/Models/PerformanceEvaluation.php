@@ -33,9 +33,18 @@ class PerformanceEvaluation extends Model
         'probation' => 'Período experimental',
     ];
 
+    public const TARGET_TYPES = [
+        'employee' => 'Funcionário',
+        'department' => 'Departamento',
+        'position' => 'Cargo',
+    ];
+
     protected $fillable = [
         'tenant_id',
+        'target_type',
         'employee_id',
+        'department_id',
+        'position_id',
         'evaluator_id',
         'period',
         'reference_year',
@@ -75,6 +84,16 @@ class PerformanceEvaluation extends Model
     public function employee()
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    public function department()
+    {
+        return $this->belongsTo(Department::class);
+    }
+
+    public function position()
+    {
+        return $this->belongsTo(Position::class);
     }
 
     public function evaluator()

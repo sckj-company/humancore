@@ -27,7 +27,7 @@ import {
 } from '@/components/ui/select'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
-import type { Employee, PerformanceEvaluation, PerformanceStatus, Paginated } from '@/types'
+import type { Department, Employee, PerformanceEvaluation, PerformanceStatus, PerformanceTargetType, Position, Paginated } from '@/types'
 
 export function PerformancePage() {
   const { t } = useTranslation()
@@ -37,15 +37,17 @@ export function PerformancePage() {
 
   const currentMonth = new Date().toISOString().slice(0, 7)
   const [search, setSearch] = useState('')
+  const [targetTypeFilter, setTargetTypeFilter] = useState<'all' | PerformanceTargetType>('all')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [monthFilter, setMonthFilter] = useState<string>('')
 
   const evaluations = useQuery({
-    queryKey: ['performance', 'monthly', search, statusFilter, monthFilter],
+    queryKey: ['performance', 'monthly', search, targetTypeFilter, statusFilter, monthFilter],
     queryFn: () =>
       api.get<Paginated<PerformanceEvaluation>>('performance', {
         cycle: 'monthly',
         search: search || undefined,
+        target_type: targetTypeFilter !== 'all' ? targetTypeFilter : undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
         reference_month: monthFilter || undefined,
         per_page: 30,
@@ -76,6 +78,18 @@ export function PerformancePage() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('performance.searchPlaceholder')}
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">{t('performance.targetTypeLabel', { defaultValue: 'Avaliado' })}</Label>
+            <Select value={targetTypeFilter} onValueChange={(v) => setTargetTypeFilter(v as 'all' | PerformanceTargetType)}>
+              <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('common.all')}</SelectItem>
+                <SelectItem value="employee">{t('performance.targets.employee', { defaultValue: 'Funcionário' })}</SelectItem>
+                <SelectItem value="department">{t('performance.targets.department', { defaultValue: 'Departamento' })}</SelectItem>
+                <SelectItem value="position">{t('performance.targets.position', { defaultValue: 'Cargo' })}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t('performance.refMonthLabel')}</Label>
@@ -121,7 +135,7 @@ export function PerformancePage() {
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-muted-foreground">
                     <th className="px-4 py-3 font-medium">{t('performance.colMonth')}</th>
-                    <th className="px-4 py-3 font-medium">{t('performance.colEmployee')}</th>
+                    <th className="px-4 py-3 font-medium">{t('performance.colTarget', { defaultValue: 'Avaliado (Func. / Dept. / Cargo)' })}</th>
                     <th className="px-4 py-3 font-medium">{t('performance.colPerformancePct')}</th>
                     <th className="px-4 py-3 font-medium">{t('performance.colStatus')}</th>
                     <th className="px-4 py-3 text-right font-medium">{t('common.actions')}</th>
@@ -177,14 +191,26 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
   })
 
   const pct = ev.percentage ?? ev.score ?? 0
+  const targetType = ev.target_type ?? 'employee'
+  const targetName = targetType === 'department'
+    ? (ev.department?.name ?? '—')
+    : targetType === 'position'
+      ? (ev.position?.title ?? '—')
+      : (ev.employee?.full_name ?? '—')
+  const targetSub = targetType === 'employee' ? ev.employee?.employee_code : (ev.target_type_label ?? targetType)
 
   return (
     <tr className="border-b last:border-0">
       <td className="px-4 py-3 font-medium">{ev.reference_month ?? ev.period}</td>
       <td className="px-4 py-3">
-        <div>{ev.employee?.full_name ?? '—'}</div>
-        {ev.employee?.employee_code && (
-          <div className="text-xs text-muted-foreground">{ev.employee.employee_code}</div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span>{targetName}</span>
+          {targetType !== 'employee' && (
+            <Badge variant="outline" className="text-[11px]">{ev.target_type_label ?? targetType}</Badge>
+          )}
+        </div>
+        {targetSub && (
+          <div className="text-xs text-muted-foreground">{targetSub}</div>
         )}
       </td>
       <td className="px-4 py-3">
@@ -224,7 +250,10 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({
+    target_type: 'employee' as PerformanceTargetType,
     employee_id: '',
+    department_id: '',
+    position_id: '',
     reference_month: defaultMonth,
     score: '',
     strengths: '',
@@ -232,12 +261,27 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
     status: 'submitted' as PerformanceStatus,
   })
 
+  const departmentsQuery = useQuery({
+    queryKey: ['departments-list'],
+    queryFn: () => api.get<Paginated<Department>>('departments', { per_page: 100 }),
+    enabled: open && form.target_type === 'department',
+  })
+
+  const positionsQuery = useQuery({
+    queryKey: ['positions-list'],
+    queryFn: () => api.get<Paginated<Position>>('positions', { per_page: 100 }),
+    enabled: open && form.target_type === 'position',
+  })
+
   const clampedPct = Math.min(100, Math.max(0, Number(form.score || 0)))
 
   const create = useMutation({
     mutationFn: () =>
       api.post<PerformanceEvaluation>('performance', {
-        employee_id: Number(form.employee_id),
+        target_type: form.target_type,
+        employee_id: form.target_type === 'employee' ? Number(form.employee_id) : null,
+        department_id: form.target_type === 'department' ? Number(form.department_id) : null,
+        position_id: form.target_type === 'position' ? Number(form.position_id) : null,
         period: form.reference_month,
         reference_month: form.reference_month,
         reference_year: Number(form.reference_month.slice(0, 4)),
@@ -251,12 +295,17 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
     onSuccess: () => {
       toast.success(t('performance.monthlyCreatedToast'))
       setOpen(false)
-      setForm({ ...form, employee_id: '', score: '', strengths: '', improvements: '' })
+      setForm({ ...form, employee_id: '', department_id: '', position_id: '', score: '', strengths: '', improvements: '' })
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       onCreated()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
   })
+
+  const hasTarget =
+    (form.target_type === 'employee' && Boolean(form.employee_id))
+    || (form.target_type === 'department' && Boolean(form.department_id))
+    || (form.target_type === 'position' && Boolean(form.position_id))
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -272,13 +321,55 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label>{t('performance.employeeRequired')}</Label>
-            <EmployeeCombobox
-              value={form.employee_id}
-              onChange={(val) => setForm({ ...form, employee_id: val })}
-              placeholder={t('performance.selectEmployeePlaceholder')}
-            />
+            <Label>{t('performance.targetTypeLabel', { defaultValue: 'Tipo de Avaliado' })}</Label>
+            <Select
+              value={form.target_type}
+              onValueChange={(v) => setForm({ ...form, target_type: v as PerformanceTargetType })}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="employee">{t('performance.targets.employee', { defaultValue: 'Funcionário' })}</SelectItem>
+                <SelectItem value="department">{t('performance.targets.department', { defaultValue: 'Departamento' })}</SelectItem>
+                <SelectItem value="position">{t('performance.targets.position', { defaultValue: 'Cargo' })}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
+          {form.target_type === 'employee' && (
+            <div className="space-y-1.5">
+              <Label>{t('performance.employeeRequired')}</Label>
+              <EmployeeCombobox
+                value={form.employee_id}
+                onChange={(val) => setForm({ ...form, employee_id: val })}
+                placeholder={t('performance.selectEmployeePlaceholder')}
+              />
+            </div>
+          )}
+          {form.target_type === 'department' && (
+            <div className="space-y-1.5">
+              <Label>{t('employeesPage.department', { defaultValue: 'Departamento' })} *</Label>
+              <Select value={form.department_id} onValueChange={(val) => setForm({ ...form, department_id: val })}>
+                <SelectTrigger><SelectValue placeholder={t('common.select', { defaultValue: 'Selecionar departamento' })} /></SelectTrigger>
+                <SelectContent>
+                  {(departmentsQuery.data?.data ?? []).map((d) => (
+                    <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {form.target_type === 'position' && (
+            <div className="space-y-1.5">
+              <Label>{t('employeesPage.position', { defaultValue: 'Cargo' })} *</Label>
+              <Select value={form.position_id} onValueChange={(val) => setForm({ ...form, position_id: val })}>
+                <SelectTrigger><SelectValue placeholder={t('common.select', { defaultValue: 'Selecionar cargo' })} /></SelectTrigger>
+                <SelectContent>
+                  {(positionsQuery.data?.data ?? []).map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>{p.title}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>{t('performance.refMonthRequired')}</Label>
@@ -335,7 +426,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-          <Button onClick={() => create.mutate()} disabled={!form.employee_id || !form.reference_month || form.score === '' || create.isPending}>
+          <Button onClick={() => create.mutate()} disabled={!hasTarget || !form.reference_month || form.score === '' || create.isPending}>
             {create.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t('common.save')}
           </Button>
@@ -349,6 +440,7 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
+  const [targetType, setTargetType] = useState<PerformanceTargetType>('employee')
   const [referenceMonth, setReferenceMonth] = useState(defaultMonth)
   const [status, setStatus] = useState<'submitted' | 'approved'>('approved')
   const [scores, setScores] = useState<Record<number, string>>({})
@@ -356,19 +448,33 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
   const employeesQuery = useQuery({
     queryKey: ['employees-for-bulk-perf'],
     queryFn: () => api.get<Paginated<Employee>>('employees', { status: 'active', per_page: 100 }),
-    enabled: open,
+    enabled: open && targetType === 'employee',
+  })
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments-for-bulk-perf'],
+    queryFn: () => api.get<Paginated<Department>>('departments', { per_page: 100 }),
+    enabled: open && targetType === 'department',
+  })
+
+  const positionsQuery = useQuery({
+    queryKey: ['positions-for-bulk-perf'],
+    queryFn: () => api.get<Paginated<Position>>('positions', { per_page: 100 }),
+    enabled: open && targetType === 'position',
   })
 
   const bulkSave = useMutation({
     mutationFn: () => {
+      const idKey = targetType === 'department' ? 'department_id' : targetType === 'position' ? 'position_id' : 'employee_id'
       const items = Object.entries(scores)
         .filter(([, val]) => val !== '' && !Number.isNaN(Number(val)))
-        .map(([empId, val]) => ({
-          employee_id: Number(empId),
+        .map(([targetId, val]) => ({
+          [idKey]: Number(targetId),
           score: Math.min(100, Math.max(0, Number(val))),
         }))
 
       return api.post('performance/monthly-bulk', {
+        target_type: targetType,
         reference_month: referenceMonth,
         status,
         items,
@@ -386,6 +492,13 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
 
   const filledCount = Object.values(scores).filter((v) => v !== '').length
 
+  const targetRows: { id: number; title: string; subtitle?: string }[] =
+    targetType === 'department'
+      ? (departmentsQuery.data?.data ?? []).map((d) => ({ id: d.id, title: d.name, subtitle: d.code ?? undefined }))
+      : targetType === 'position'
+        ? (positionsQuery.data?.data ?? []).map((p) => ({ id: p.id, title: p.title, subtitle: p.code ?? undefined }))
+        : (employeesQuery.data?.data ?? []).map((e) => ({ id: e.id, title: e.full_name, subtitle: e.employee_code }))
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -398,7 +511,24 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
         <DialogHeader>
           <DialogTitle>{t('performance.bulkModalTitle')}</DialogTitle>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-3 gap-3">
+          <div className="space-y-1.5">
+            <Label>{t('performance.targetTypeLabel', { defaultValue: 'Tipo de Avaliado' })}</Label>
+            <Select
+              value={targetType}
+              onValueChange={(v) => {
+                setTargetType(v as PerformanceTargetType)
+                setScores({})
+              }}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="employee">{t('performance.targets.employeePlural', { defaultValue: 'Funcionários' })}</SelectItem>
+                <SelectItem value="department">{t('performance.targets.departmentPlural', { defaultValue: 'Departamentos' })}</SelectItem>
+                <SelectItem value="position">{t('performance.targets.positionPlural', { defaultValue: 'Cargos' })}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div className="space-y-1.5">
             <Label>{t('performance.refMonthLabel')}</Label>
             <Input type="month" value={referenceMonth} onChange={(e) => setReferenceMonth(e.target.value)} />
@@ -418,16 +548,16 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-                <th className="px-3 py-2">{t('performance.colEmployee')}</th>
+                <th className="px-3 py-2">{t('performance.colTarget', { defaultValue: 'Avaliado' })}</th>
                 <th className="px-3 py-2 w-[150px]">{t('performance.colPerformancePct')}</th>
               </tr>
             </thead>
             <tbody>
-              {(employeesQuery.data?.data ?? []).map((emp) => (
-                <tr key={emp.id} className="border-b last:border-0">
+              {targetRows.map((row) => (
+                <tr key={row.id} className="border-b last:border-0">
                   <td className="px-3 py-2">
-                    <div className="font-medium">{emp.full_name}</div>
-                    <div className="text-xs text-muted-foreground">{emp.employee_code}</div>
+                    <div className="font-medium">{row.title}</div>
+                    {row.subtitle && <div className="text-xs text-muted-foreground">{row.subtitle}</div>}
                   </td>
                   <td className="px-3 py-2">
                     <Input
@@ -436,8 +566,8 @@ function BulkMonthlyDialog({ defaultMonth, onCreated }: { defaultMonth: string; 
                       max={100}
                       step="0.5"
                       placeholder="0 - 100"
-                      value={scores[emp.id] ?? ''}
-                      onChange={(e) => setScores((prev) => ({ ...prev, [emp.id]: e.target.value }))}
+                      value={scores[row.id] ?? ''}
+                      onChange={(e) => setScores((prev) => ({ ...prev, [row.id]: e.target.value }))}
                     />
                   </td>
                 </tr>

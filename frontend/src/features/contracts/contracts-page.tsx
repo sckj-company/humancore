@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ExternalLink, FileCheck, FileText, Loader2, Pencil, Plus } from 'lucide-react'
+import { AlertTriangle, ExternalLink, FileCheck, FileText, Loader2, Pencil, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -26,7 +26,7 @@ import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/s
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
-import type { Paginated } from '@/types'
+import type { ContractListSummary, Department, Paginated } from '@/types'
 
 interface ContractRow {
   id: number
@@ -44,7 +44,8 @@ interface ContractRow {
   homologated_at?: string | null
   homologation_document_path?: string | null
   homologation_document_url?: string | null
-  employee?: { id: number; full_name: string; employee_code: string; nationality?: string | null; is_foreign?: boolean } | null
+  terminated_at?: string | null
+  employee?: { id: number; full_name: string; employee_code: string; nationality?: string | null; is_foreign?: boolean; status?: string | null } | null
   position?: { id: number; title: string } | null
   department?: { id: number; name: string } | null
 }
@@ -67,10 +68,19 @@ export function ContractsPage() {
 
   const [search, setSearch] = useState('')
   const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
+  const [departmentId, setDepartmentId] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
   const [homologationFilter, setHomologationFilter] = useState('all')
+  const [nationalityFilter, setNationalityFilter] = useState('all')
+  const [page, setPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments-list'],
+    queryFn: () => api.get<Paginated<Department>>('departments', { per_page: 100 }),
+  })
+  const departments = departmentsQuery.data?.data ?? []
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingContract, setEditingContract] = useState<ContractRow | null>(null)
   const [homologateTarget, setHomologateTarget] = useState<ContractRow | null>(null)
@@ -99,17 +109,45 @@ export function ContractsPage() {
   }, [searchParams])
 
   const query = useQuery({
-    queryKey: ['contracts-global', search, employeeId, statusFilter, typeFilter, homologationFilter],
+    queryKey: ['contracts-global', search, employeeId, departmentId, statusFilter, typeFilter, homologationFilter, nationalityFilter, page],
     queryFn: () =>
-      api.get<Paginated<ContractRow>>('contracts', {
+      api.get<Paginated<ContractRow> & { summary?: ContractListSummary }>('contracts', {
         search: search || undefined,
         employee_id: employeeId ? Number(employeeId) : undefined,
-        status: statusFilter !== 'all' ? (statusFilter === 'active' ? 1 : 0) : undefined,
+        department_id: departmentId !== 'all' ? Number(departmentId) : undefined,
+        status: statusFilter !== 'all' ? statusFilter : undefined,
         type: typeFilter !== 'all' ? typeFilter : undefined,
         homologation: homologationFilter !== 'all' ? homologationFilter : undefined,
-        per_page: 30,
+        nationality_scope: nationalityFilter !== 'all' ? nationalityFilter : undefined,
+        page,
+        per_page: 20,
       }),
   })
+
+  const hasActiveFilters =
+    search.trim() !== ''
+    || employeeId !== ''
+    || departmentId !== 'all'
+    || statusFilter !== 'all'
+    || typeFilter !== 'all'
+    || homologationFilter !== 'all'
+    || nationalityFilter !== 'all'
+
+  const resetAllFilters = () => {
+    setSearch('')
+    setEmployeeId('')
+    setDepartmentId('all')
+    setStatusFilter('all')
+    setTypeFilter('all')
+    setHomologationFilter('all')
+    setNationalityFilter('all')
+    setPage(1)
+    if (searchParams.has('employee_id')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('employee_id')
+      setSearchParams(next, { replace: true })
+    }
+  }
 
   const openCreate = () => {
     setEditingContract(null)
@@ -246,8 +284,11 @@ export function ContractsPage() {
               filters={{
                 search: search || undefined,
                 employee_id: employeeId ? Number(employeeId) : undefined,
-                status: statusFilter !== 'all' ? (statusFilter === 'active' ? 1 : 0) : undefined,
+                department_id: departmentId !== 'all' ? Number(departmentId) : undefined,
+                status: statusFilter !== 'all' ? statusFilter : undefined,
                 type: typeFilter !== 'all' ? typeFilter : undefined,
+                homologation: homologationFilter !== 'all' ? homologationFilter : undefined,
+                nationality_scope: nationalityFilter !== 'all' ? nationalityFilter : undefined,
               }}
             />
             {canManage && (
@@ -260,23 +301,181 @@ export function ContractsPage() {
         }
       />
 
+      {query.data?.summary && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setStatusFilter('all')
+              setHomologationFilter('all')
+              setPage(1)
+            }}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              statusFilter === 'all' && homologationFilter === 'all' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
+            <p className="text-xs font-medium text-muted-foreground">{t('contractsPage.dashboard.total', { defaultValue: 'Total Contratos' })}</p>
+            <p className="mt-1 text-2xl font-bold">{query.data.summary.total}</p>
+          </Card>
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setStatusFilter(statusFilter === 'active' ? 'all' : 'active')
+              setPage(1)
+            }}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              statusFilter === 'active' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
+            <p className="text-xs font-medium text-muted-foreground">{t('contractsPage.dashboard.active', { defaultValue: 'Ativos' })}</p>
+            <p className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">{query.data.summary.active}</p>
+          </Card>
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setHomologationFilter(homologationFilter === 'homologated' ? 'all' : 'homologated')
+              setPage(1)
+            }}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              homologationFilter === 'homologated' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
+            <p className="text-xs font-medium text-muted-foreground">{t('contractsPage.dashboard.homologated', { defaultValue: 'Homologados' })}</p>
+            <p className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">{query.data.summary.homologated}</p>
+          </Card>
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setHomologationFilter(homologationFilter === 'non_homologated' ? 'all' : 'non_homologated')
+              setPage(1)
+            }}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              homologationFilter === 'non_homologated' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
+            <p className="text-xs font-medium text-muted-foreground">{t('contractsPage.dashboard.nonHomologated', { defaultValue: 'Não Homologados' })}</p>
+            <p className="mt-1 text-2xl font-bold text-rose-600 dark:text-rose-400">{query.data.summary.non_homologated}</p>
+          </Card>
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setStatusFilter(statusFilter === 'expiring_soon' ? 'all' : 'expiring_soon')
+              setPage(1)
+            }}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              statusFilter === 'expiring_soon' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
+            <p className="text-xs font-medium text-muted-foreground">{t('contractsPage.dashboard.expiringSoon', { defaultValue: 'A Expirar (60d)' })}</p>
+            <p className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">{query.data.summary.expiring_soon}</p>
+          </Card>
+          <Card
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setStatusFilter(statusFilter === 'expired' ? 'all' : 'expired')
+              setPage(1)
+            }}
+            className={`cursor-pointer p-4 transition-all hover:bg-muted/40 ${
+              statusFilter === 'expired' ? 'ring-2 ring-primary' : ''
+            }`}
+          >
+            <p className="text-xs font-medium text-muted-foreground">{t('contractsPage.dashboard.expired', { defaultValue: 'Caducados' })}</p>
+            <p className="mt-1 text-2xl font-bold text-destructive">{query.data.summary.expired}</p>
+          </Card>
+        </div>
+      )}
+
+      {query.data?.summary && (query.data.summary.expired > 0 || query.data.summary.terminated > 0 || query.data.summary.inactive > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="font-medium">
+              {t('contractsPage.alertsBannerTitle', { defaultValue: 'Alertas de contratos:' })}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {query.data.summary.expired > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter(statusFilter === 'expired' ? 'all' : 'expired')
+                  setPage(1)
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  statusFilter === 'expired'
+                    ? 'border-amber-600 bg-amber-600 text-white'
+                    : 'border-amber-500/40 bg-background text-amber-700 hover:bg-amber-500/20 dark:text-amber-300'
+                }`}
+              >
+                <span>{t('contractsPage.dashboard.expired', { defaultValue: 'Caducados' })}:</span>
+                <span className="font-bold">{query.data.summary.expired}</span>
+              </button>
+            )}
+            {query.data.summary.terminated > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter(statusFilter === 'terminated' ? 'all' : 'terminated')
+                  setPage(1)
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  statusFilter === 'terminated'
+                    ? 'border-destructive bg-destructive text-destructive-foreground'
+                    : 'border-destructive/40 bg-background text-destructive hover:bg-destructive/15'
+                }`}
+              >
+                <span>{t('contractsPage.dashboard.terminated', { defaultValue: 'Rescindidos / Desligados' })}:</span>
+                <span className="font-bold">{query.data.summary.terminated}</span>
+              </button>
+            )}
+            {query.data.summary.inactive > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter(statusFilter === 'inactive' ? 'all' : 'inactive')
+                  setPage(1)
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  statusFilter === 'inactive'
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                }`}
+              >
+                <span>{t('contractsPage.inactive')}:</span>
+                <span className="font-bold">{query.data.summary.inactive}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="flex-1 min-w-[200px] space-y-1.5">
             <Label className="text-xs">{t('contractsPage.searchLabel')}</Label>
             <Input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
               placeholder={t('contractsPage.searchPlaceholder')}
             />
           </div>
-          <div className="w-[240px] space-y-1.5">
+          <div className="w-[220px] space-y-1.5">
             <Label className="text-xs">{t('contractsPage.employee')}</Label>
             <EmployeeCombobox
               allowAll
               value={employeeId}
               onChange={(v) => {
                 setEmployeeId(v)
+                setPage(1)
                 const next = new URLSearchParams(searchParams)
                 if (v) next.set('employee_id', v)
                 else next.delete('employee_id')
@@ -284,10 +483,34 @@ export function ContractsPage() {
               }}
             />
           </div>
+          <div className="w-[180px] space-y-1.5">
+            <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })}</Label>
+            <Select
+              value={departmentId}
+              onValueChange={(v) => {
+                setDepartmentId(v)
+                setPage(1)
+              }}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('contractsPage.all')}</SelectItem>
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t('contractsPage.type')}</Label>
-            <Select value={typeFilter} onValueChange={setTypeFilter}>
-              <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+            <Select
+              value={typeFilter}
+              onValueChange={(v) => {
+                setTypeFilter(v)
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t('contractsPage.all')}</SelectItem>
                 {Object.entries(CONTRACT_TYPE_KEYS).map(([k, key]) => (
@@ -298,19 +521,34 @@ export function ContractsPage() {
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t('contractsPage.status')}</Label>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+            <Select
+              value={statusFilter}
+              onValueChange={(v) => {
+                setStatusFilter(v)
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="w-[165px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t('contractsPage.all')}</SelectItem>
                 <SelectItem value="active">{t('contractsPage.active')}</SelectItem>
+                <SelectItem value="expiring_soon">{t('contractsPage.dashboard.expiringSoon', { defaultValue: 'A Expirar (60d)' })}</SelectItem>
+                <SelectItem value="expired">{t('contractsPage.dashboard.expired', { defaultValue: 'Caducados' })}</SelectItem>
+                <SelectItem value="terminated">{t('contractsPage.dashboard.terminated', { defaultValue: 'Rescindidos' })}</SelectItem>
                 <SelectItem value="inactive">{t('contractsPage.inactive')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t('contractsPage.homologation')}</Label>
-            <Select value={homologationFilter} onValueChange={setHomologationFilter}>
-              <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+            <Select
+              value={homologationFilter}
+              onValueChange={(v) => {
+                setHomologationFilter(v)
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t('contractsPage.allFem')}</SelectItem>
                 <SelectItem value="homologated">{t('contractsPage.homologated')}</SelectItem>
@@ -318,6 +556,29 @@ export function ContractsPage() {
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">{t('contractsPage.nationalityLabel', { defaultValue: 'Nacionalidade' })}</Label>
+            <Select
+              value={nationalityFilter}
+              onValueChange={(v) => {
+                setNationalityFilter(v)
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('contractsPage.all')}</SelectItem>
+                <SelectItem value="national">{t('employeesPage.summary.nationalsLabel', { defaultValue: 'Nacionais' })}</SelectItem>
+                <SelectItem value="foreign">{t('employeesPage.summary.foreignersLabel', { defaultValue: 'Estrangeiros' })}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {hasActiveFilters && (
+            <Button variant="outline" onClick={resetAllFilters} className="shrink-0">
+              <X className="mr-1.5 h-4 w-4" />
+              {t('employeesPage.clearFilters', { defaultValue: 'Limpar filtros' })}
+            </Button>
+          )}
         </CardContent>
       </Card>
 
@@ -359,7 +620,15 @@ export function ContractsPage() {
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-medium">{r.employee?.full_name ?? `#${r.employee_id}`}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-medium">{r.employee?.full_name ?? `#${r.employee_id}`}</p>
+                          {r.employee?.status === 'terminated' && (
+                            <Badge variant="destructive" className="text-[10px]">{t('employeesPage.status.terminated', { defaultValue: 'Desligado' })}</Badge>
+                          )}
+                          {r.employee?.status === 'inactive' && (
+                            <Badge variant="secondary" className="text-[10px]">{t('employeesPage.status.inactive', { defaultValue: 'Inativo' })}</Badge>
+                          )}
+                        </div>
                         <p className="text-xs text-muted-foreground">{r.employee?.employee_code}</p>
                       </td>
                       <td className="px-4 py-3">{CONTRACT_TYPE_KEYS[r.contract_type] ? t(CONTRACT_TYPE_KEYS[r.contract_type]) : r.contract_type}</td>
@@ -378,9 +647,28 @@ export function ContractsPage() {
                           : '—'}
                       </td>
                       <td className="px-4 py-3">
-                        <Badge className={r.is_active ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}>
-                          {r.is_active ? t('contractsPage.active') : t('contractsPage.inactive')}
-                        </Badge>
+                        {(() => {
+                          const isExpired = !r.terminated_at && Boolean(r.end_date) && r.end_date! < new Date().toISOString().slice(0, 10)
+                          if (r.terminated_at) {
+                            return (
+                              <Badge className="bg-destructive/10 text-destructive">
+                                {t('contractsPage.terminatedBadge', { defaultValue: 'Rescindido' })}
+                              </Badge>
+                            )
+                          }
+                          if (isExpired) {
+                            return (
+                              <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                                {t('contractsPage.expiredBadge', { defaultValue: 'Caducado' })}
+                              </Badge>
+                            )
+                          }
+                          return (
+                            <Badge className={r.is_active ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}>
+                              {r.is_active ? t('contractsPage.active') : t('contractsPage.inactive')}
+                            </Badge>
+                          )
+                        })()}
                       </td>
                       <td className="px-4 py-3">
                         {r.is_homologated ? (
@@ -447,6 +735,35 @@ export function ContractsPage() {
                 </tbody>
               </table>
             </div>
+            {query.data?.meta && query.data.meta.last_page > 1 && (
+              <div className="flex items-center justify-between border-t px-4 py-3 text-xs text-muted-foreground">
+                <span>
+                  {t('common.pageOf', {
+                    current: query.data.meta.current_page,
+                    total: query.data.meta.last_page,
+                    defaultValue: `Página ${query.data.meta.current_page} de ${query.data.meta.last_page}`,
+                  })}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    {t('common.previous', { defaultValue: 'Anterior' })}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={page >= query.data.meta.last_page}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    {t('common.next', { defaultValue: 'Seguinte' })}
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

@@ -575,10 +575,12 @@ Route::prefix('v1')->group(function () {
             // Benefícios, Bónus e Descontos
             Route::apiResource('benefits', BenefitController::class)->middleware('plan.feature:benefits');
             Route::post('benefits/report.pdf', [BenefitController::class, 'reportPdf'])->middleware('plan.feature:benefits');
+            Route::post('bonuses/department', [BonusController::class, 'storeDepartment']);
             Route::apiResource('bonuses', BonusController::class);
             Route::post('bonuses/report.pdf', [BonusController::class, 'reportPdf']);
             Route::get('bonuses/{bonus}/receipt.pdf', [BonusController::class, 'receiptPdf']);
             Route::middleware('plan.feature:deductions_installments')->group(function () {
+                Route::post('deductions/department', [DeductionController::class, 'storeDepartment']);
                 Route::apiResource('deductions', DeductionController::class);
                 Route::post('deductions/report.pdf', [DeductionController::class, 'reportPdf']);
                 Route::post('deductions/{deduction}/approve', [DeductionController::class, 'approve']);

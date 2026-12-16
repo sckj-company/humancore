@@ -52,6 +52,17 @@ class EmployeeController extends BaseController
             $baseQuery->where('hide_from_listing', false);
         }
 
+        $expiredContractConstraint = function ($q): void {
+            $q->where('status', 'active')
+                ->where(function ($sub): void {
+                    $sub->whereHas('activeContract', fn ($cq) => $cq->whereNotNull('end_date')->whereDate('end_date', '<', today()))
+                        ->orWhere(function ($noActive): void {
+                            $noActive->whereDoesntHave('activeContract')
+                                ->whereHas('latestContract', fn ($cq) => $cq->whereNotNull('end_date')->whereDate('end_date', '<', today()));
+                        });
+                });
+        };
+
         $summary = [
             'total' => (clone $baseQuery)->count(),
             'hidden' => $hiddenCount,
@@ -64,6 +75,8 @@ class EmployeeController extends BaseController
             'terminated' => (clone $baseQuery)->where('status', 'terminated')->count(),
             'terminated_nationals' => (clone $baseQuery)->where('status', 'terminated')->national()->count(),
             'terminated_foreigners' => (clone $baseQuery)->where('status', 'terminated')->foreign()->count(),
+            'inactive' => (clone $baseQuery)->where('status', 'inactive')->count(),
+            'expired_contracts' => (clone $baseQuery)->where($expiredContractConstraint)->count(),
             'homologated_contracts' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', true))->count(),
             'non_homologated_contracts' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', false))->count(),
             'homologated_nationals' => (clone $baseQuery)->whereHas('activeContract', fn ($q) => $q->where('is_homologated', true))->national()->count(),
@@ -87,10 +100,30 @@ class EmployeeController extends BaseController
                 }
             })
             ->when($request->filled('approval_status'), fn ($q) => $q->where('approval_status', $request->string('approval_status')))
-            ->when($request->filled('status'), function ($q) use ($request) {
+            ->when($request->filled('contract_status'), function ($q) use ($request, $expiredContractConstraint): void {
+                $cs = $request->string('contract_status')->toString();
+                if ($cs === 'with_contract') {
+                    $q->whereHas('activeContract');
+                } elseif ($cs === 'without_contract') {
+                    $q->whereDoesntHave('activeContract');
+                } elseif ($cs === 'expired_contract') {
+                    $q->where($expiredContractConstraint);
+                }
+            })
+            ->when($request->filled('homologation'), function ($q) use ($request): void {
+                $hom = strtolower($request->string('homologation')->toString());
+                if (in_array($hom, ['1', 'true', 'homologated'], true)) {
+                    $q->whereHas('activeContract', fn ($cq) => $cq->where('is_homologated', true));
+                } elseif (in_array($hom, ['0', 'false', 'non_homologated'], true)) {
+                    $q->whereHas('activeContract', fn ($cq) => $cq->where('is_homologated', false));
+                }
+            })
+            ->when($request->filled('status'), function ($q) use ($request, $expiredContractConstraint) {
                 $statusFilter = $request->string('status')->toString();
                 if ($statusFilter === 'pending') {
                     $q->where('approval_status', 'pending');
+                } elseif ($statusFilter === 'expired_contract') {
+                    $q->where($expiredContractConstraint);
                 } else {
                     $q->where('status', $statusFilter);
                 }

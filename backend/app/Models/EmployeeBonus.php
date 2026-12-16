@@ -21,6 +21,11 @@ class EmployeeBonus extends Model
         'other' => 'Outros Bónus',
     ];
 
+    public const AMOUNT_TYPES = [
+        'fixed' => 'Valor fixo',
+        'percentage' => 'Percentagem',
+    ];
+
     public const STATUSES = [
         'active' => 'Ativo',
         'paid' => 'Pago',
@@ -30,9 +35,12 @@ class EmployeeBonus extends Model
     protected $fillable = [
         'tenant_id',
         'employee_id',
+        'department_id',
         'bonus_type',
         'name',
+        'amount_type',
         'amount',
+        'percentage',
         'reference_month',
         'effective_date',
         'is_recurring',
@@ -47,6 +55,7 @@ class EmployeeBonus extends Model
     {
         return [
             'amount' => 'decimal:2',
+            'percentage' => 'decimal:2',
             'effective_date' => 'date',
             'is_recurring' => 'boolean',
             'is_taxable' => 'boolean',
@@ -62,6 +71,11 @@ class EmployeeBonus extends Model
     public function employee()
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    public function department()
+    {
+        return $this->belongsTo(Department::class);
     }
 
     public function approver()

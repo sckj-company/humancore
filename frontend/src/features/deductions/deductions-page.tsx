@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Pencil, Trash2, Loader2, ListChecks } from 'lucide-react'
+import { Building2, Plus, Pencil, Trash2, Loader2, ListChecks } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasPermission } from '@/stores/auth-store'
@@ -41,7 +41,8 @@ import {
   DeductionInstallmentsPlanner,
   type InstallmentDraftRow,
 } from '@/features/deductions/deduction-installments-planner'
-import type { Deduction, DeductionType, DeductionStatus, AmountType, Paginated, EmployeeSummary } from '@/types'
+import { Switch } from '@/components/ui/switch'
+import type { Deduction, DeductionType, DeductionStatus, AmountType, Department, Paginated, EmployeeSummary } from '@/types'
 
 const deductionTypeOptions: DeductionType[] = [
   'advance',
@@ -161,11 +162,19 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [departmentFilter, setDepartmentFilter] = useState('all')
+  const [monthFilter, setMonthFilter] = useState('')
   const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editTarget, setEditTarget] = useState<Deduction | null>(null)
   const [detailTarget, setDetailTarget] = useState<Deduction | null>(null)
   const qc = useQueryClient()
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments-list'],
+    queryFn: () => api.get<Paginated<Department>>('departments', { per_page: 100 }),
+  })
+  const departments = departmentsQuery.data?.data ?? []
 
   useEffect(() => {
     const paramEmp = searchParams.get('employee_id') ?? ''
@@ -183,12 +192,14 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
           : undefined
 
   const deductions = useQuery({
-    queryKey: ['deductions', fixedType ?? 'all', search, statusFilter, effectiveTypeFilter, employeeFilter],
+    queryKey: ['deductions', fixedType ?? 'all', search, statusFilter, effectiveTypeFilter, departmentFilter, monthFilter, employeeFilter],
     queryFn: () =>
       api.get<Paginated<Deduction>>('deductions', {
         search: search || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
         deduction_type: effectiveTypeFilter,
+        department_id: departmentFilter !== 'all' ? Number(departmentFilter) : undefined,
+        reference_month: monthFilter || undefined,
         employee_id: employeeFilter ? Number(employeeFilter) : undefined,
         per_page: 30,
       }),
@@ -260,12 +271,20 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
               }}
             />
             {canCreate && (
-              <NewDeductionDialog
-                fixedType={fixedType}
-                defaultEmployeeId={employeeFilter}
-                customTypes={customTypes}
-                onCreated={() => deductions.refetch()}
-              />
+              <>
+                <DepartmentDeductionDialog
+                  fixedType={fixedType}
+                  departments={departments}
+                  customTypes={customTypes}
+                  onCreated={() => deductions.refetch()}
+                />
+                <NewDeductionDialog
+                  fixedType={fixedType}
+                  defaultEmployeeId={employeeFilter}
+                  customTypes={customTypes}
+                  onCreated={() => deductions.refetch()}
+                />
+              </>
             )}
           </div>
         }
@@ -294,6 +313,22 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
                 setSearchParams(next, { replace: true })
               }}
             />
+          </div>
+          <div className="w-[190px] space-y-1.5">
+            <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })}</Label>
+            <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('common.all')}</SelectItem>
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">{t('bonusesPage.refMonthShort', { defaultValue: 'Mês Ref.' })}</Label>
+            <Input type="month" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} className="w-[155px]" />
           </div>
           {!fixedType && (
             <div className="space-y-1.5">
@@ -370,8 +405,15 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
             header: t('deductionsPage.name'),
             cell: (r) => (
               <div>
-                <p className="font-medium">{r.name}</p>
-                <p className="text-xs text-muted-foreground">{r.type_label}</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="font-medium">{r.name}</p>
+                  {r.department && (
+                    <Badge variant="outline" className="text-[11px]">{r.department.name}</Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {r.type_label}{r.reference_month ? ` · ${r.reference_month}` : ''}
+                </p>
               </div>
             ),
           },
@@ -874,6 +916,203 @@ function DeductionFormDialog({
             }
           >
             {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {t('common.save')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function DepartmentDeductionDialog({
+  fixedType,
+  departments,
+  customTypes,
+  onCreated,
+}: {
+  fixedType?: 'advance' | 'fine' | 'debit' | 'others'
+  departments: Department[]
+  customTypes: string[]
+  onCreated: () => void
+}) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const currentMonth = new Date().toISOString().slice(0, 7)
+  const defaultType: DeductionType = fixedType && fixedType !== 'others' ? fixedType : 'other'
+
+  const [form, setForm] = useState({
+    department_id: '',
+    name: '',
+    deduction_type: defaultType as DeductionType,
+    custom_type: '',
+    amount_type: 'fixed' as AmountType,
+    amount: '',
+    percentage: '',
+    reference_month: currentMonth,
+    is_recurring: false,
+    notes: '',
+  })
+
+  const create = useMutation({
+    mutationFn: () =>
+      api.post('deductions/department', {
+        department_id: Number(form.department_id),
+        name: form.name,
+        deduction_type: form.deduction_type === customTypeValue ? form.custom_type.trim() : form.deduction_type,
+        amount_type: form.amount_type,
+        amount: form.amount_type === 'fixed' ? Number(form.amount) : null,
+        percentage: form.amount_type === 'percentage' ? Number(form.percentage) : null,
+        reference_month: form.reference_month,
+        is_recurring: form.is_recurring,
+        notes: form.notes || null,
+      }),
+    onSuccess: () => {
+      toast.success(t('deductionsPage.departmentCreatedToast', { defaultValue: 'Desconto distribuído pelo departamento com sucesso.' }))
+      setOpen(false)
+      setForm((p) => ({ ...p, department_id: '', name: '', amount: '', percentage: '', notes: '' }))
+      qc.invalidateQueries({ queryKey: ['deductions'] })
+      onCreated()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('deductionsPage.error'))),
+  })
+
+  const isAmountValid = form.amount_type === 'fixed'
+    ? Number(form.amount) > 0
+    : Number(form.percentage) > 0 && Number(form.percentage) <= 100
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <Building2 className="mr-2 h-4 w-4" />
+          {t('deductionsPage.newDepartmentDeduction', { defaultValue: 'Desconto por Departamento' })}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t('deductionsPage.departmentModalTitle', { defaultValue: 'Desconto Mensal por Departamento' })}</DialogTitle>
+          <DialogDescription>
+            {t('deductionsPage.departmentModalDesc', { defaultValue: 'Atribui este desconto a todos os funcionários ativos e aprovados do departamento selecionado.' })}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4 py-2">
+          <div className="space-y-1.5">
+            <Label>{t('employeesPage.department', { defaultValue: 'Departamento' })} *</Label>
+            <Select value={form.department_id} onValueChange={(v) => setForm((p) => ({ ...p, department_id: v }))}>
+              <SelectTrigger><SelectValue placeholder={t('common.select', { defaultValue: 'Selecionar departamento' })} /></SelectTrigger>
+              <SelectContent>
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>{t('deductionsPage.name')} *</Label>
+              <Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t('bonusesPage.refMonthRequired', { defaultValue: 'Mês de Referência *' })}</Label>
+              <Input
+                type="month"
+                value={form.reference_month}
+                onChange={(e) => setForm((p) => ({ ...p, reference_month: e.target.value }))}
+              />
+            </div>
+          </div>
+          {!fixedType && (
+            <div className="space-y-1.5">
+              <Label>{t('deductionsPage.type')}</Label>
+              <Select value={form.deduction_type} onValueChange={(v) => setForm((p) => ({ ...p, deduction_type: v as DeductionType }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {deductionTypeOptions.map((type) => (
+                    <SelectItem key={type} value={type}>{t(`deductionsPage.typeOptions.${type}`, { defaultValue: type })}</SelectItem>
+                  ))}
+                  {customTypes.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}
+                  <SelectItem value={customTypeValue}>{t('deductionsPage.customType', { defaultValue: 'Outro tipo...' })}</SelectItem>
+                </SelectContent>
+              </Select>
+              {form.deduction_type === customTypeValue && (
+                <Input
+                  className="mt-2"
+                  placeholder={t('deductionsPage.customTypePlaceholder', { defaultValue: 'Especificar tipo' })}
+                  value={form.custom_type}
+                  onChange={(e) => setForm((p) => ({ ...p, custom_type: e.target.value }))}
+                />
+              )}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>{t('bonusesPage.amountTypeLabel', { defaultValue: 'Tipo de Cálculo' })}</Label>
+              <Select value={form.amount_type} onValueChange={(v) => setForm((p) => ({ ...p, amount_type: v as AmountType }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fixed">{t('bonusesPage.amountTypeFixed', { defaultValue: 'Valor fixo (AOA)' })}</SelectItem>
+                  <SelectItem value="percentage">{t('bonusesPage.amountTypePercentage', { defaultValue: 'Percentagem (%)' })}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {form.amount_type === 'percentage' ? (
+              <div className="space-y-1.5">
+                <Label>{t('bonusesPage.percentageRequired', { defaultValue: 'Percentagem (%) *' })}</Label>
+                <Input
+                  type="number"
+                  min="0.01"
+                  max="100"
+                  step="0.01"
+                  value={form.percentage}
+                  onChange={(e) => setForm((p) => ({ ...p, percentage: e.target.value }))}
+                />
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label>{t('deductionsPage.amount')} *</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.amount}
+                  onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
+                />
+              </div>
+            )}
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-border p-3">
+            <div>
+              <Label className="text-sm font-medium">{t('deductionsPage.recurring', { defaultValue: 'Recorrente' })}</Label>
+              <p className="text-xs text-muted-foreground">
+                {t('deductionsPage.departmentRecurringDesc', { defaultValue: 'Se desativado, aplica-se apenas ao mês de referência selecionado.' })}
+              </p>
+            </div>
+            <Switch checked={form.is_recurring} onCheckedChange={(checked) => setForm((p) => ({ ...p, is_recurring: checked }))} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>{t('common.notes')}</Label>
+            <textarea
+              className="flex min-h-[60px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+              value={form.notes}
+              onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
+          <Button
+            onClick={() => create.mutate()}
+            disabled={
+              !form.department_id
+              || !form.name.trim()
+              || !form.reference_month
+              || (form.deduction_type === customTypeValue && !form.custom_type.trim())
+              || !isAmountValid
+              || create.isPending
+            }
+          >
+            {create.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t('common.save')}
           </Button>
         </DialogFooter>
