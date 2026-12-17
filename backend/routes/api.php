@@ -297,7 +297,9 @@ Route::prefix('v1')->group(function () {
                 Route::delete('employees/{employee}/assets/{asset}', [EmployeeAssetController::class, 'destroy']);
 
                 // Contratos & Rescisão Contratual
+                Route::get('contracts/template.pdf', [ContractController::class, 'templatePdf']);
                 Route::apiResource('contracts', ContractController::class);
+                Route::get('contracts/{contract}/contract.pdf', [ContractController::class, 'contractPdf']);
                 Route::post('contracts/report.pdf', [ContractController::class, 'reportPdf']);
                 Route::post('contracts/{contract}/homologate', [ContractController::class, 'homologate']);
                 Route::post('contracts/{contract}/deactivate', [ContractController::class, 'deactivate']);

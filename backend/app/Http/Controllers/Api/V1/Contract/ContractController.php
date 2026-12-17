@@ -8,6 +8,7 @@ use App\Http\Resources\V1\ContractResource;
 use App\Models\EmployeeAsset;
 use App\Models\EmployeeContract;
 use App\Models\EmployeeDocument;
+use App\Models\Tenant;
 use App\Services\CloudinaryService;
 use App\Services\Contract\ContractTerminationService;
 use App\Services\Report\ModuleReportPdfService;
@@ -516,6 +517,50 @@ class ContractController extends BaseController
         }
 
         return $this->error('Ficheiro não encontrado.', 404);
+    }
+
+    public function templatePdf(Request $request): Response
+    {
+        $this->authorize('viewAny', EmployeeContract::class);
+
+        $validated = $request->validate([
+            'type' => ['nullable', 'in:fixed_term,permanent'],
+        ]);
+
+        $type = $validated['type'] ?? 'permanent';
+        $tenant = Tenant::query()->findOrFail(tenant_id());
+
+        $pdf = PdfDocument::make('pdf.contract-template', [
+            'tenant' => $tenant,
+            'contractType' => $type,
+            'contract' => null,
+            'employee' => null,
+        ], 'a4', 'portrait', $request->input('lang', 'pt'));
+
+        $slug = $type === 'fixed_term' ? 'tempo-determinado' : 'tempo-indeterminado';
+
+        return $pdf->download("modelo-contrato-{$slug}.pdf");
+    }
+
+    public function contractPdf(Request $request, EmployeeContract $contract): Response
+    {
+        $this->authorize('view', $contract);
+
+        $contract->loadMissing(['employee.department', 'employee.position', 'position', 'department', 'tenant']);
+        $type = ($contract->contract_type === 'fixed_term' || $contract->end_date !== null)
+            ? 'fixed_term'
+            : 'permanent';
+
+        $pdf = PdfDocument::make('pdf.contract-template', [
+            'tenant' => $contract->tenant,
+            'contractType' => $type,
+            'contract' => $contract,
+            'employee' => $contract->employee,
+        ], 'a4', 'portrait', $request->input('lang', 'pt'));
+
+        $code = $contract->employee?->employee_code ?? $contract->id;
+
+        return $pdf->download("contrato-{$code}.pdf");
     }
 
     public function terminationPdf(Request $request, EmployeeContract $contract, ContractTerminationService $service): Response

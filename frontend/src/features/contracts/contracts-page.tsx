@@ -321,6 +321,38 @@ export function ContractsPage() {
                 nationality_scope: nationalityFilter !== 'all' ? nationalityFilter : undefined,
               }}
             />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline">
+                  <FileText className="mr-2 h-4 w-4" />
+                  Gerar Modelo de Contrato
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuItem
+                  onClick={() => {
+                    void api.downloadFile(
+                      'contracts/template.pdf?type=fixed_term',
+                      'modelo-contrato-tempo-determinado.pdf'
+                    )
+                  }}
+                >
+                  <FileDown className="mr-2 h-4 w-4 text-primary" />
+                  Tempo Determinado (PDF)
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    void api.downloadFile(
+                      'contracts/template.pdf?type=permanent',
+                      'modelo-contrato-tempo-indeterminado.pdf'
+                    )
+                  }}
+                >
+                  <FileDown className="mr-2 h-4 w-4 text-primary" />
+                  Tempo Indeterminado (PDF)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {canManage && (
               <Button onClick={openCreate}>
                 <Plus className="mr-2 h-4 w-4" />
@@ -765,6 +797,17 @@ export function ContractsPage() {
                                   <ExternalLink className="mr-2 h-3.5 w-3.5" />
                                   {t('contractsPage.profileBtn')}
                                 </Link>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  void api.downloadFile(
+                                    `contracts/${r.id}/contract.pdf`,
+                                    `contrato-${r.employee?.employee_code ?? r.id}.pdf`
+                                  )
+                                }}
+                              >
+                                <FileDown className="mr-2 h-3.5 w-3.5 text-primary" />
+                                Imprimir Contrato (PDF)
                               </DropdownMenuItem>
                               {canManage && (
                                 <DropdownMenuItem onClick={() => openEdit(r)}>

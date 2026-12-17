@@ -259,4 +259,54 @@ class ContractTest extends TestCase
             'base_salary' => 999999,
         ])->assertForbidden();
     }
+
+    public function test_contract_template_and_contract_pdf_generation(): void
+    {
+        $tenant = Tenant::factory()->create([
+            'name' => 'Empresa Modelo Angola Lda',
+            'tax_id' => '5000123456',
+            'inss_number' => 'INSS-998877',
+            'address' => 'Rua da Missão, 100',
+            'city' => 'Luanda',
+            'province' => 'Luanda',
+        ]);
+        app(TenantManager::class)->set($tenant);
+
+        $user = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'email_verified_at' => now(),
+            'is_active' => true,
+        ]);
+        $user->assignRole('hr-manager');
+
+        $employee = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'status' => 'active',
+        ]);
+
+        $contract = EmployeeContract::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'contract_type' => 'fixed_term',
+            'base_salary' => 450000,
+            'work_hours_per_week' => 40,
+            'is_active' => true,
+            'start_date' => '2026-01-01',
+            'end_date' => '2026-12-31',
+        ]);
+
+        $this->actingAs($user, 'sanctum');
+
+        $resFixed = $this->get('/api/v1/contracts/template.pdf?type=fixed_term');
+        $resFixed->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $resFixed->headers->get('content-type'));
+
+        $resPerm = $this->get('/api/v1/contracts/template.pdf?type=permanent');
+        $resPerm->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $resPerm->headers->get('content-type'));
+
+        $resContract = $this->get("/api/v1/contracts/{$contract->id}/contract.pdf");
+        $resContract->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $resContract->headers->get('content-type'));
+    }
 }

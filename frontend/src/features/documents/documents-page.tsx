@@ -236,10 +236,19 @@ export function DocumentsPage() {
 function getPreviewKind(doc: EmployeeDocument | null): 'docx' | 'image' | 'pdf' | 'other' {
   if (!doc) return 'other'
   const name = (doc.original_name ?? doc.name ?? '').toLowerCase()
+  const path = ((doc as { file_path?: string | null; file_url?: string | null }).file_path ?? doc.file_url ?? '')
+    .split('?')[0]
+    .toLowerCase()
   const mime = (doc.mime_type ?? '').toLowerCase()
-  if (name.endsWith('.docx') || mime.includes('wordprocessingml')) return 'docx'
-  if (mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|svg)$/.test(name)) return 'image'
-  if (mime === 'application/pdf' || name.endsWith('.pdf')) return 'pdf'
+  if (name.endsWith('.docx') || path.endsWith('.docx') || mime.includes('wordprocessingml')) return 'docx'
+  if (
+    mime.startsWith('image/') ||
+    /\.(png|jpe?g|webp|gif|bmp|svg|jfif)$/.test(name) ||
+    /\.(png|jpe?g|webp|gif|bmp|svg|jfif)$/.test(path)
+  ) {
+    return 'image'
+  }
+  if (mime === 'application/pdf' || name.endsWith('.pdf') || path.endsWith('.pdf')) return 'pdf'
   return 'other'
 }
 
@@ -307,16 +316,16 @@ function DocumentPreviewDialog({
 
   return (
     <Dialog open={Boolean(doc)} onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-w-5xl">
-        <DialogHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-            <div className="min-w-0">
+      <DialogContent className="sm:max-w-5xl w-[95vw] max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
+        <DialogHeader className="px-6 py-4 border-b shrink-0 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-8 min-w-0">
+            <div className="min-w-0 flex-1">
               <DialogTitle className="truncate">{doc?.name ?? 'Documento'}</DialogTitle>
               <DialogDescription className="truncate">
                 {doc?.original_name ?? ''} {doc?.mime_type ? `· ${doc.mime_type}` : ''}
               </DialogDescription>
             </div>
-            <div className="flex items-center gap-1 rounded-md border bg-muted/30 p-1">
+            <div className="flex items-center gap-1 rounded-md border bg-muted/30 p-1 shrink-0">
               <Button
                 type="button"
                 variant="ghost"
@@ -351,7 +360,7 @@ function DocumentPreviewDialog({
           </div>
         </DialogHeader>
 
-        <div className="h-[70vh] overflow-auto rounded-md border bg-slate-100 p-4 dark:bg-slate-900/60">
+        <div className="flex-1 min-h-0 min-w-0 h-[70vh] overflow-auto bg-slate-100 p-4 dark:bg-slate-900/60">
           {kind === 'docx' && (
             docxQuery.isLoading ? (
               <div className="flex h-full items-center justify-center">
@@ -363,7 +372,7 @@ function DocumentPreviewDialog({
               </div>
             ) : (
               <div
-                className="mx-auto max-w-3xl rounded bg-white p-6 text-slate-900 shadow-sm prose prose-sm"
+                className="mx-auto w-full max-w-4xl min-w-0 overflow-x-auto break-words rounded bg-white p-6 text-slate-900 shadow-sm prose prose-sm [&_table]:w-full [&_table]:max-w-full [&_table]:border-collapse [&_td]:break-words [&_th]:break-words [&_img]:max-w-full [&_img]:h-auto [&_pre]:overflow-x-auto"
                 style={{ fontSize: `${Math.round((14 * zoom) / 100)}px` }}
                 dangerouslySetInnerHTML={{ __html: docxQuery.data.html }}
               />
@@ -384,8 +393,12 @@ function DocumentPreviewDialog({
                 <img
                   src={blobUrl}
                   alt={doc?.name ?? 'Documento'}
-                  style={{ width: `${zoom}%`, maxWidth: 'none' }}
-                  className="rounded shadow-sm transition-all"
+                  style={zoom === 100 ? undefined : { width: `${zoom}%`, maxWidth: 'none' }}
+                  className={
+                    zoom === 100
+                      ? 'max-h-full max-w-full object-contain rounded shadow-sm transition-all'
+                      : 'rounded shadow-sm transition-all'
+                  }
                 />
               </div>
             ) : (
@@ -406,7 +419,7 @@ function DocumentPreviewDialog({
           )}
         </div>
 
-        <DialogFooter className="gap-2 sm:justify-between">
+        <DialogFooter className="px-6 py-3.5 border-t bg-muted/20 shrink-0 gap-2 sm:justify-between">
           {blobUrl ? (
             <Button type="button" variant="outline" size="sm" asChild>
               <a href={blobUrl} target="_blank" rel="noreferrer">

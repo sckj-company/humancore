@@ -14,6 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -135,7 +136,22 @@ class EmployeeDocumentController extends BaseController
 
         if (str_starts_with($document->file_path ?? '', 'http://') || str_starts_with($document->file_path ?? '', 'https://')) {
             if ($inline) {
-                return redirect()->away($document->file_path);
+                try {
+                    $remote = Http::timeout(25)->get($document->file_path);
+                    if ($remote->successful()) {
+                        $contentType = $document->mime_type ?: ($remote->header('Content-Type') ?: 'application/octet-stream');
+
+                        return response($remote->body(), 200, [
+                            'Content-Type' => $contentType,
+                            'Content-Disposition' => 'inline; filename="'.addslashes($fileName).'"',
+                            'Cache-Control' => 'private, max-age=300',
+                        ]);
+                    }
+                } catch (\Throwable) {
+                    // Fallback to error response below
+                }
+
+                return $this->error('Não foi possível carregar o ficheiro remoto para pré-visualização.', 502);
             }
 
             // Use Cloudinary fl_attachment flag only for forced downloads
@@ -175,6 +191,23 @@ class EmployeeDocumentController extends BaseController
             }
 
             return Storage::disk('local')->download(
+                $document->file_path,
+                $fileName
+            );
+        }
+
+        if (Storage::disk('public')->exists($document->file_path)) {
+            if ($inline) {
+                $bytes = Storage::disk('public')->get($document->file_path);
+                if ($bytes !== null) {
+                    return response($bytes, 200, [
+                        'Content-Type' => $document->mime_type ?: 'application/octet-stream',
+                        'Content-Disposition' => 'inline; filename="'.addslashes($fileName).'"',
+                    ]);
+                }
+            }
+
+            return Storage::disk('public')->download(
                 $document->file_path,
                 $fileName
             );
