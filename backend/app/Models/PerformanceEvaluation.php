@@ -55,6 +55,19 @@ class PerformanceEvaluation extends Model
         'score',
         'max_score',
         'percentage',
+        'attendance_score',
+        'attendance_breakdown',
+        'has_disciplinary_veto',
+        'veto_reason',
+        'supervisor_id',
+        'supervisor_scores',
+        'supervisor_monthly_score',
+        'supervisor_submitted_at',
+        'manager_id',
+        'manager_scores',
+        'manager_monthly_score',
+        'manager_submitted_at',
+        'grade',
         'criteria',
         'strengths',
         'improvements',
@@ -75,6 +88,15 @@ class PerformanceEvaluation extends Model
             'score' => 'decimal:2',
             'max_score' => 'decimal:2',
             'percentage' => 'decimal:2',
+            'attendance_score' => 'decimal:2',
+            'attendance_breakdown' => 'array',
+            'has_disciplinary_veto' => 'boolean',
+            'supervisor_scores' => 'array',
+            'supervisor_monthly_score' => 'decimal:2',
+            'supervisor_submitted_at' => 'datetime',
+            'manager_scores' => 'array',
+            'manager_monthly_score' => 'decimal:2',
+            'manager_submitted_at' => 'datetime',
             'criteria' => 'array',
             'submitted_at' => 'datetime',
             'approved_at' => 'datetime',
@@ -104,6 +126,16 @@ class PerformanceEvaluation extends Model
     public function approver()
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function supervisor()
+    {
+        return $this->belongsTo(User::class, 'supervisor_id');
+    }
+
+    public function manager()
+    {
+        return $this->belongsTo(User::class, 'manager_id');
     }
 
     public function scopeForTenant($query)

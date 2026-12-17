@@ -160,6 +160,19 @@ const tenantGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'development',
+    titleKey: 'nav.group_development',
+    defaultTitle: 'Desenvolvimento',
+    icon: GraduationCap,
+    items: [
+      { titleKey: 'nav.performance_monthly', defaultTitle: 'Avaliação Mensal', href: '/performance/monthly', icon: TrendingUp, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
+      { titleKey: 'nav.performance_annual', defaultTitle: 'Avaliação Anual & Bónus', href: '/performance/annual', icon: Award, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
+      { titleKey: 'nav.onboarding_templates', defaultTitle: 'Modelos Onboarding', href: '/onboarding/templates', icon: ClipboardCheck, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
+      { titleKey: 'nav.onboarding_tasks', defaultTitle: 'Tarefas Onboarding', href: '/onboarding/tasks', icon: ListChecks, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
+      { titleKey: 'nav.trainings', defaultTitle: 'Formações', href: '/trainings', icon: GraduationCap, roles: ['admin', 'hr-manager'], permission: 'view_any_training', planFeature: 'trainings' },
+    ],
+  },
+  {
     id: 'payroll',
     titleKey: 'nav.group_payroll',
     defaultTitle: 'Folha Salarial',
@@ -183,19 +196,6 @@ const tenantGroups: NavGroup[] = [
       { titleKey: 'organizationPage.positions.title', defaultTitle: 'Cargos', href: '/organization/positions', icon: Briefcase, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_department', planFeature: 'departments_positions' },
       { titleKey: 'organizationPage.branches.title', defaultTitle: 'Filiais', href: '/organization/branches', icon: MapPin, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_department', planFeature: 'departments_positions' },
       { titleKey: 'organizationPage.externalTeam.tabTitle', defaultTitle: 'Equipa Externa', href: '/organization/external-access', icon: ShieldCheck, roles: ['admin'], permission: 'update_user' },
-    ],
-  },
-  {
-    id: 'development',
-    titleKey: 'nav.group_development',
-    defaultTitle: 'Desenvolvimento',
-    icon: GraduationCap,
-    items: [
-      { titleKey: 'nav.performance_monthly', defaultTitle: 'Avaliação Mensal', href: '/performance/monthly', icon: TrendingUp, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
-      { titleKey: 'nav.performance_annual', defaultTitle: 'Avaliação Anual & Bónus', href: '/performance/annual', icon: Award, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_performance', planFeature: 'performance' },
-      { titleKey: 'nav.onboarding_templates', defaultTitle: 'Modelos Onboarding', href: '/onboarding/templates', icon: ClipboardCheck, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
-      { titleKey: 'nav.onboarding_tasks', defaultTitle: 'Tarefas Onboarding', href: '/onboarding/tasks', icon: ListChecks, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_training', planFeature: 'onboarding' },
-      { titleKey: 'nav.trainings', defaultTitle: 'Formações', href: '/trainings', icon: GraduationCap, roles: ['admin', 'hr-manager'], permission: 'view_any_training', planFeature: 'trainings' },
     ],
   },
   {

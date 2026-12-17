@@ -125,6 +125,8 @@ export function PositionsPage() {
     salary_min: null,
     salary_max: null,
     is_management: false,
+    bonus_category: 'other',
+    bonus_factor: null,
   })
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
 
@@ -247,6 +249,8 @@ export function PositionsPage() {
       salary_min: null,
       salary_max: null,
       is_management: false,
+      bonus_category: 'other',
+      bonus_factor: null,
     })
     setFormErrors({})
     setIsDialogOpen(true)
@@ -267,6 +271,8 @@ export function PositionsPage() {
       salary_min: pos.salary_min ?? null,
       salary_max: pos.salary_max ?? null,
       is_management: Boolean(pos.is_management),
+      bonus_category: pos.bonus_category ?? 'other',
+      bonus_factor: pos.bonus_factor ?? null,
     })
     setFormErrors({})
     setIsDialogOpen(true)
@@ -1515,6 +1521,50 @@ export function PositionsPage() {
                   setFormData((prev) => ({ ...prev, is_management: checked }))
                 }
               />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="pos-bonus-category">Categoria do Prémio Caminhamos Juntos</Label>
+                <Select
+                  value={formData.bonus_category ?? 'other'}
+                  onValueChange={(value) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      bonus_category: value as PositionPayload['bonus_category'],
+                    }))
+                  }
+                >
+                  <SelectTrigger id="pos-bonus-category">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="manager">Gerente (1.00)</SelectItem>
+                    <SelectItem value="department_head">Chefe de Departamento (0.90)</SelectItem>
+                    <SelectItem value="team_lead">Encarregado (0.80)</SelectItem>
+                    <SelectItem value="other">Outros Cargos (0.70)</SelectItem>
+                    <SelectItem value="support_staff">Recepção, Limpeza e Cozinha (0.35)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="pos-bonus-factor">Fator Personalizado (opcional)</Label>
+                <Input
+                  id="pos-bonus-factor"
+                  type="number"
+                  step="0.05"
+                  min={0}
+                  max={5}
+                  placeholder="Usa padrão da categoria"
+                  value={formData.bonus_factor ?? ''}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      bonus_factor: e.target.value === '' ? null : Number(e.target.value),
+                    }))
+                  }
+                />
+              </div>
             </div>
 
             <div className="space-y-2">

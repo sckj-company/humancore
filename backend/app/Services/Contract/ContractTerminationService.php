@@ -10,6 +10,7 @@ use App\Models\LeaveRequest;
 use App\Models\PayrollInssRule;
 use App\Models\PayrollIrtTable;
 use App\Models\User;
+use App\Services\Performance\CaminhamosJuntosBonusService;
 use Carbon\Carbon;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
@@ -284,6 +285,19 @@ class ContractTerminationService
             ];
         }
 
+        $caminhamosJuntosBonus = $employee
+            ? app(CaminhamosJuntosBonusService::class)->handleEmployeeTermination($employee, $terminationType, $terminationDate, false)
+            : null;
+        if ($caminhamosJuntosBonus && $caminhamosJuntosBonus['entitlement'] === 'partial_50' && $caminhamosJuntosBonus['payout_amount'] > 0) {
+            $earningsBreakdown[] = [
+                'code' => 'caminhamos_juntos_partial_50',
+                'name' => sprintf('Prémio Caminhamos Juntos %d (50%% Acordo Mútuo)', $caminhamosJuntosBonus['reference_year']),
+                'quantity' => 0.5,
+                'unit_rate' => $caminhamosJuntosBonus['original_amount'],
+                'amount' => $caminhamosJuntosBonus['payout_amount'],
+            ];
+        }
+
         $grossSettlement = round(collect($earningsBreakdown)->sum('amount'), 2);
 
         // 2. Descontos, Adiantamentos, Activos e Pendências
@@ -475,6 +489,7 @@ class ContractTerminationService
             'pending_assets' => $pendingAssets,
             'assigned_assets' => $assignedAssets,
             'attendance_pendencies' => $attendancePendency,
+            'caminhamos_juntos_bonus' => $caminhamosJuntosBonus,
             'totals' => [
                 'gross_settlement' => $grossSettlement,
                 'total_deductions' => $totalDeductions,
@@ -573,6 +588,14 @@ class ContractTerminationService
                     'termination_at' => $terminationDate,
                     'termination_reason' => $preview['termination_type_label'].': '.$terminationReason,
                 ]);
+
+                app(CaminhamosJuntosBonusService::class)->handleEmployeeTermination(
+                    $contract->employee,
+                    $terminationType,
+                    Carbon::parse($terminationDate),
+                    true,
+                    $actor
+                );
             }
 
             // Liquidar adiantamentos e parcelas pendentes descontados na rescisão

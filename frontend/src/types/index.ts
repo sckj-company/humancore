@@ -223,6 +223,8 @@ export interface Department {
   employee_count?: number
 }
 
+export type PositionBonusCategory = 'manager' | 'department_head' | 'team_lead' | 'other' | 'support_staff'
+
 export interface Position {
   id: number
   tenant_id: number
@@ -234,6 +236,9 @@ export interface Position {
   salary_min?: number
   salary_max?: number
   is_management: boolean
+  bonus_category?: PositionBonusCategory
+  bonus_factor?: number | null
+  resolved_bonus_factor?: number
 }
 
 export interface Branch {
@@ -1531,6 +1536,23 @@ export interface PerformanceEvaluation {
   score: number
   max_score?: number
   percentage?: number | null
+  attendance_score?: number | null
+  attendance_breakdown?: Array<{
+    date: string
+    type: string
+    label: string
+    penalty: number
+    grace_applied: boolean
+  }>
+  has_disciplinary_veto?: boolean
+  veto_reason?: string | null
+  supervisor_scores?: Record<string, number>
+  supervisor_monthly_score?: number | null
+  supervisor_submitted_at?: string | null
+  manager_scores?: Record<string, number>
+  manager_monthly_score?: number | null
+  manager_submitted_at?: string | null
+  grade?: 'A' | 'B' | 'C' | null
   criteria: Record<string, number>
   strengths?: string | null
   improvements?: string | null
@@ -1582,6 +1604,152 @@ export interface AnnualPerformanceSummaryRow {
   annual_bonus_target: number
   projected_amount: number
   annual_bonus?: AnnualPerformanceBonusRecord | null
+}
+
+export interface MonthlyAttendanceScoreResult {
+  attendance_score: number
+  has_disciplinary_veto: boolean
+  veto_reason?: string | null
+  grace_used: boolean
+  breakdown: Array<{
+    date: string
+    type: string
+    label: string
+    penalty: number
+    grace_applied: boolean
+  }>
+  journey_summary?: {
+    total_records: number
+    present_days: number
+    late_count: number
+    late_minutes_total: number
+    early_leave_count: number
+    unexcused_absences_count: number
+    overtime_minutes_total: number
+    total_worked_hours: number
+    anticipated_leaves_count: number
+    unanticipated_leaves_count: number
+    protected_legal_leaves_count: number
+    vacation_day_off_leaves_count: number
+    total_leave_days: number
+    educations_count: number
+    fines_count: number
+    bonuses_count: number
+  }
+  occurrences?: Array<{
+    date: string
+    category: 'attendance' | 'leave' | 'education' | 'fine' | 'bonus'
+    severity: 'positive' | 'neutral' | 'warning' | 'critical'
+    label: string
+    details: string
+    impact_percentage: number
+  }>
+  suggested_scores?: {
+    attendance: number
+    results: number
+    quality: number
+    attitude: number
+    overall_percentage: number
+    grade: 'A' | 'B' | 'C'
+  }
+}
+
+export interface LoyaltyBonusRegulation {
+  id: number
+  tenant_id: number
+  reference_year: number
+  name: string
+  seniority_start_date: string
+  seniority_tiers: Record<string, number>
+  position_factors: Record<string, number>
+  monthly_weights: Record<string, number>
+  evaluator_weights: Record<string, number>
+  attendance_rules: Record<string, number>
+  grade_thresholds: Record<string, number>
+  mutual_agreement_cutoff_mmdd: string
+  mutual_agreement_payout_rate: number
+  payment_mmdd: string
+  published_at?: string | null
+  is_active: boolean
+  notes?: string | null
+}
+
+export type CaminhamosJuntosStatus =
+  | 'pre_evaluated'
+  | 'director_reviewed'
+  | 'observation'
+  | 'revoked'
+  | 'forfeited'
+  | 'paid'
+  | 'paid_partial_50'
+
+export interface CaminhamosJuntosBonusRecord {
+  id: number
+  calculation_mode: string
+  status: CaminhamosJuntosStatus
+  status_label: string
+  seniority_years: number
+  seniority_base_amount: number
+  position_factor: number
+  a1_score: number
+  a2_score: number
+  company_efficiency_factor?: number | null
+  employee_annual_factor?: number | null
+  b_score: number
+  annual_performance_factor: number
+  monthly_bonus_amount: number
+  calculated_amount: number
+  payout_percentage: number
+  payment_method?: 'bank_transfer' | 'cash' | null
+  payment_reference_month?: string | null
+  scheduled_payment_date?: string | null
+  pre_evaluated_at?: string | null
+  director_reviewed_at?: string | null
+  published_at?: string | null
+  revoked_at?: string | null
+  revocation_reason?: string | null
+  paid_at?: string | null
+  signature_request?: {
+    id: number
+    uuid: string
+    status: string
+    signed_at?: string | null
+  } | null
+}
+
+export interface CaminhamosJuntosOverviewRow {
+  employee_id: number
+  employee_code: string
+  full_name: string
+  hired_at?: string | null
+  department?: string | null
+  position?: string | null
+  position_category: PositionBonusCategory
+  reference_year: number
+  is_eligible: boolean
+  ineligibility_reason?: string | null
+  seniority_years: number
+  seniority_base_amount: number
+  position_factor: number
+  months: Record<string, {
+    id: number
+    score: number
+    percentage: number
+    supervisor_monthly_score: number
+    manager_monthly_score: number
+    grade?: string | null
+    has_disciplinary_veto: boolean
+    status: PerformanceStatus
+  }>
+  months_evaluated: number
+  veto_months: number
+  a1_score: number
+  a2_score: number
+  b_score: number
+  annual_performance_factor: number
+  projected_monthly_amount: number
+  projected_annual_amount: number
+  annual_bonus?: CaminhamosJuntosBonusRecord | null
 }
 
 // Onboarding

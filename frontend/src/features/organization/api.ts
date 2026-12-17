@@ -54,6 +54,9 @@ export interface Position {
   salary_min?: number | null
   salary_max?: number | null
   is_management: boolean
+  bonus_category?: 'manager' | 'department_head' | 'team_lead' | 'other' | 'support_staff'
+  bonus_factor?: number | null
+  resolved_bonus_factor?: number
   permission_group_id?: number | null
   permission_group_name?: string | null
   default_permissions?: string[]
@@ -75,6 +78,8 @@ export interface PositionPayload {
   salary_min?: number | null
   salary_max?: number | null
   is_management?: boolean
+  bonus_category?: 'manager' | 'department_head' | 'team_lead' | 'other' | 'support_staff'
+  bonus_factor?: number | null
   cascade_levels?: boolean
 }
 

@@ -45,6 +45,7 @@ use App\Http\Controllers\Api\V1\Payroll\PayrollIrtTableController;
 use App\Http\Controllers\Api\V1\Payroll\PayrollPeriodReportController;
 use App\Http\Controllers\Api\V1\Payroll\PayslipController;
 use App\Http\Controllers\Api\V1\Payroll\SalaryComponentRegulationController;
+use App\Http\Controllers\Api\V1\Performance\CaminhamosJuntosController;
 use App\Http\Controllers\Api\V1\Performance\PerformanceEvaluationController;
 use App\Http\Controllers\Api\V1\Recruitment\CandidateController;
 use App\Http\Controllers\Api\V1\Recruitment\JobOpeningController;
@@ -558,9 +559,24 @@ Route::prefix('v1')->group(function () {
             // Avaliação de Desempenho
             Route::middleware('plan.feature:performance')->group(function () {
                 Route::get('performance/annual-summary', [PerformanceEvaluationController::class, 'annualSummary']);
+                Route::get('performance/monthly-attendance-score', [PerformanceEvaluationController::class, 'monthlyAttendanceScore']);
                 Route::post('performance/monthly-bulk', [PerformanceEvaluationController::class, 'monthlyBulk']);
                 Route::post('performance/annual-bonus/calculate', [PerformanceEvaluationController::class, 'calculateAnnualBonus']);
                 Route::post('performance/annual-bonus/{annualBonus}/approve', [PerformanceEvaluationController::class, 'approveAnnualBonus']);
+
+                // Prémio Caminhamos Juntos
+                Route::get('performance/caminhamos-juntos/overview', [CaminhamosJuntosController::class, 'overview']);
+                Route::post('performance/caminhamos-juntos/pre-evaluate', [CaminhamosJuntosController::class, 'preEvaluate']);
+                Route::post('performance/caminhamos-juntos/{annualBonus}/director-review', [CaminhamosJuntosController::class, 'directorReview']);
+                Route::post('performance/caminhamos-juntos/{annualBonus}/publish', [CaminhamosJuntosController::class, 'publish']);
+                Route::post('performance/caminhamos-juntos/{annualBonus}/revoke', [CaminhamosJuntosController::class, 'revoke']);
+                Route::post('performance/caminhamos-juntos/{annualBonus}/request-signature', [CaminhamosJuntosController::class, 'requestSignature']);
+                Route::post('performance/caminhamos-juntos/{annualBonus}/pay', [CaminhamosJuntosController::class, 'pay']);
+                Route::get('performance/loyalty-regulations', [CaminhamosJuntosController::class, 'regulationsIndex']);
+                Route::post('performance/loyalty-regulations', [CaminhamosJuntosController::class, 'regulationsStore']);
+                Route::put('performance/loyalty-regulations/{regulation}', [CaminhamosJuntosController::class, 'regulationsUpdate']);
+                Route::post('performance/loyalty-regulations/{regulation}/publish', [CaminhamosJuntosController::class, 'regulationsPublish']);
+
                 Route::apiResource('performance', PerformanceEvaluationController::class);
                 Route::post('performance/{evaluation}/approve', [PerformanceEvaluationController::class, 'approve']);
                 Route::post('performance/{evaluation}/reject', [PerformanceEvaluationController::class, 'reject']);

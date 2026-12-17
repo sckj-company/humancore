@@ -2,6 +2,7 @@
 
 namespace App\Services\Signature;
 
+use App\Models\AnnualPerformanceBonus;
 use App\Models\AttendanceRecord;
 use App\Models\CompanyMonthlyReport;
 use App\Models\Deduction;
@@ -35,6 +36,7 @@ class SignableRegistry
         'employee_asset' => EmployeeAsset::class,
         'performance_evaluation' => PerformanceEvaluation::class,
         'employee_bonus' => EmployeeBonus::class,
+        'annual_performance_bonus' => AnnualPerformanceBonus::class,
         'attendance_record' => AttendanceRecord::class,
         'tenant_report' => Tenant::class,
     ];
@@ -194,6 +196,17 @@ class SignableRegistry
                 $summary = array_values(array_filter([
                     $model->name ? ['label' => 'Empresa / 公司', 'value' => (string) $model->name] : null,
                     $model->tax_id ? ['label' => 'NIF / 税号', 'value' => (string) $model->tax_id] : null,
+                ]));
+                break;
+
+            case 'annual_performance_bonus':
+                /** @var AnnualPerformanceBonus $model */
+                $model->loadMissing('employee');
+                $title = sprintf('Prémio Caminhamos Juntos %d / 并肩前行奖', $model->reference_year);
+                $summary = array_values(array_filter([
+                    $model->employee ? ['label' => 'Colaborador / 员工', 'value' => $model->employee->full_name] : null,
+                    ['label' => 'Exercício / 年度', 'value' => (string) $model->reference_year],
+                    ['label' => 'Valor Anual / 年度奖金', 'value' => number_format((float) $model->calculated_amount, 2, ',', '.').' Kz'],
                 ]));
                 break;
 

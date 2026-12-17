@@ -56,6 +56,23 @@ class PermissionSeeder extends Seeder
             ];
         }
 
+        // Permissões granulares do Prémio Caminhamos Juntos
+        $caminhamosJuntosActions = [
+            'manage_loyalty_regulation',
+            'pre_evaluate_annual_bonus',
+            'director_review_annual_bonus',
+            'publish_annual_bonus',
+            'revoke_annual_bonus',
+            'pay_annual_bonus',
+        ];
+        foreach ($caminhamosJuntosActions as $action) {
+            $permissions[] = [
+                'name' => $action,
+                'guard_name' => 'web',
+                'group_name' => 'performance',
+            ];
+        }
+
         // Permissões por campo / coluna
         foreach (FieldPermissions::definitions() as $fieldPermission) {
             $permissions[] = [
@@ -122,6 +139,7 @@ class PermissionSeeder extends Seeder
             'view_any_document', 'view_document', 'create_document', 'delete_document', 'export_document',
             'view_any_recruitment', 'view_recruitment', 'create_recruitment', 'update_recruitment',
             'view_any_performance', 'view_performance', 'create_performance', 'update_performance',
+            'manage_loyalty_regulation', 'pre_evaluate_annual_bonus', 'publish_annual_bonus', 'revoke_annual_bonus', 'pay_annual_bonus',
             'view_any_training', 'view_training', 'create_training', 'update_training',
             'view_any_report', 'view_report', 'export_report', 'print_report',
             'view_any_setting', 'view_setting', 'configure_setting', 'update_setting',
@@ -134,6 +152,7 @@ class PermissionSeeder extends Seeder
             'view_leave', 'approve_leave', 'reject_leave', 'create_leave',
             'view_report', 'print_report', 'view_document',
             'view_any_leave', 'view_any_attendance',
+            'view_any_performance', 'view_performance', 'create_performance', 'update_performance',
         ], FieldPermissions::managerDefaults()));
 
         // Employee

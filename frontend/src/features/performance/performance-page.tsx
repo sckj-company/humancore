@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Plus, Percent, CheckCircle2, XCircle, Send, Loader2, Users } from 'lucide-react'
+import { Plus, Percent, CheckCircle2, XCircle, Send, Loader2, Users, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasPermission } from '@/stores/auth-store'
@@ -27,7 +27,7 @@ import {
 } from '@/components/ui/select'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
-import type { Department, Employee, PerformanceEvaluation, PerformanceStatus, PerformanceTargetType, Position, Paginated } from '@/types'
+import type { Department, Employee, MonthlyAttendanceScoreResult, PerformanceEvaluation, PerformanceStatus, PerformanceTargetType, Position, Paginated } from '@/types'
 
 export function PerformancePage() {
   const { t } = useTranslation()
@@ -214,10 +214,25 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
         )}
       </td>
       <td className="px-4 py-3">
-        <span className="inline-flex items-center gap-1 font-semibold">
-          <Percent className="h-3.5 w-3.5 text-primary" />
-          {Number(pct).toFixed(2)}%
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 font-semibold">
+            <Percent className="h-3.5 w-3.5 text-primary" />
+            {Number(pct).toFixed(2)}%
+          </span>
+          {ev.grade && (
+            <Badge variant={ev.grade === 'A' ? 'success' : ev.grade === 'B' ? 'info' : 'destructive'}>
+              Nível {ev.grade}
+            </Badge>
+          )}
+          {ev.has_disciplinary_veto && (
+            <Badge variant="destructive">Veto</Badge>
+          )}
+        </div>
+        {ev.attendance_score != null && (
+          <div className="text-[11px] text-muted-foreground">
+            Assid.: {Number(ev.attendance_score).toFixed(0)} · Sup: {ev.supervisor_monthly_score != null ? Number(ev.supervisor_monthly_score).toFixed(1) : '—'} · Ger: {ev.manager_monthly_score != null ? Number(ev.manager_monthly_score).toFixed(1) : '—'}
+          </div>
+        )}
       </td>
       <td className="px-4 py-3"><Badge variant={ev.status_variant}>{ev.status_label}</Badge></td>
       <td className="px-4 py-3 text-right">
@@ -249,6 +264,8 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
+  const [structuredMode, setStructuredMode] = useState(true)
+  const [lastSyncedKey, setLastSyncedKey] = useState('')
   const [form, setForm] = useState({
     target_type: 'employee' as PerformanceTargetType,
     employee_id: '',
@@ -256,10 +273,53 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
     position_id: '',
     reference_month: defaultMonth,
     score: '',
+    attendance_score: '100',
+    has_disciplinary_veto: false,
+    veto_reason: '',
+    sup_results: '100',
+    sup_quality: '100',
+    sup_attitude: '100',
+    mgr_results: '100',
+    mgr_quality: '100',
+    mgr_attitude: '100',
     strengths: '',
     improvements: '',
     status: 'submitted' as PerformanceStatus,
   })
+
+  const journeyQuery = useQuery({
+    queryKey: ['monthly-journey-summary', form.employee_id, form.reference_month],
+    queryFn: () =>
+      api.get<MonthlyAttendanceScoreResult>('performance/monthly-attendance-score', {
+        employee_id: Number(form.employee_id),
+        reference_month: form.reference_month,
+      }),
+    enabled: open && form.target_type === 'employee' && Boolean(form.employee_id) && Boolean(form.reference_month),
+  })
+
+  const attendanceResult = journeyQuery.data ?? null
+
+  useEffect(() => {
+    if (!journeyQuery.data || !form.employee_id || !form.reference_month) return
+    const key = `${form.employee_id}|${form.reference_month}|${journeyQuery.dataUpdatedAt}`
+    if (key === lastSyncedKey) return
+    const res = journeyQuery.data
+    const sug = res.suggested_scores
+    setForm((prev) => ({
+      ...prev,
+      attendance_score: String(res.attendance_score),
+      has_disciplinary_veto: res.has_disciplinary_veto,
+      veto_reason: res.veto_reason ?? '',
+      sup_results: String(sug?.results ?? 100),
+      sup_quality: String(sug?.quality ?? 100),
+      sup_attitude: String(sug?.attitude ?? 100),
+      mgr_results: String(sug?.results ?? 100),
+      mgr_quality: String(sug?.quality ?? 100),
+      mgr_attitude: String(sug?.attitude ?? 100),
+      score: String(sug?.overall_percentage ?? res.attendance_score),
+    }))
+    setLastSyncedKey(key)
+  }, [journeyQuery.data, journeyQuery.dataUpdatedAt, form.employee_id, form.reference_month, lastSyncedKey])
 
   const departmentsQuery = useQuery({
     queryKey: ['departments-list'],
@@ -274,10 +334,24 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
   })
 
   const clampedPct = Math.min(100, Math.max(0, Number(form.score || 0)))
+  const useStructured = structuredMode && form.target_type === 'employee'
+  const computedStructuredScore = form.has_disciplinary_veto
+    ? 0
+    : Math.min(
+        100,
+        Math.max(
+          0,
+          Number(form.attendance_score || 0) * 0.7 +
+            (Number(form.sup_results || 0) * 0.6 + Number(form.mgr_results || 0) * 0.4) * 0.1 +
+            (Number(form.sup_quality || 0) * 0.6 + Number(form.mgr_quality || 0) * 0.4) * 0.1 +
+            (Number(form.sup_attitude || 0) * 0.6 + Number(form.mgr_attitude || 0) * 0.4) * 0.1
+        )
+      )
+  const computedGrade = computedStructuredScore >= 85 ? 'A' : computedStructuredScore >= 70 ? 'B' : 'C'
 
   const create = useMutation({
-    mutationFn: () =>
-      api.post<PerformanceEvaluation>('performance', {
+    mutationFn: () => {
+      const payload: Record<string, unknown> = {
         target_type: form.target_type,
         employee_id: form.target_type === 'employee' ? Number(form.employee_id) : null,
         department_id: form.target_type === 'department' ? Number(form.department_id) : null,
@@ -287,16 +361,39 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
         reference_year: Number(form.reference_month.slice(0, 4)),
         cycle: 'monthly',
         max_score: 100,
-        score: form.score !== '' ? clampedPct : null,
         strengths: form.strengths || null,
         improvements: form.improvements || null,
         status: form.status === 'submitted' ? 'submitted' : 'draft',
-      }),
+      }
+
+      if (useStructured) {
+        payload.attendance_score = Number(form.attendance_score || 0)
+        payload.attendance_breakdown = attendanceResult?.breakdown ?? []
+        payload.has_disciplinary_veto = form.has_disciplinary_veto
+        payload.veto_reason = form.has_disciplinary_veto ? form.veto_reason || 'Veto disciplinar' : null
+        payload.supervisor_scores = {
+          results: Number(form.sup_results || 0),
+          quality: Number(form.sup_quality || 0),
+          attitude: Number(form.sup_attitude || 0),
+        }
+        payload.manager_scores = {
+          results: Number(form.mgr_results || 0),
+          quality: Number(form.mgr_quality || 0),
+          attitude: Number(form.mgr_attitude || 0),
+        }
+      } else {
+        payload.score = form.score !== '' ? clampedPct : null
+      }
+
+      return api.post<PerformanceEvaluation>('performance', payload)
+    },
     onSuccess: () => {
       toast.success(t('performance.monthlyCreatedToast'))
       setOpen(false)
+      setLastSyncedKey('')
       setForm({ ...form, employee_id: '', department_id: '', position_id: '', score: '', strengths: '', improvements: '' })
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
+      qc.invalidateQueries({ queryKey: ['caminhamos-juntos-overview'] })
       onCreated()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
@@ -315,72 +412,82 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
           {t('performance.newMonthlyBtn')}
         </Button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent className="sm:max-w-5xl w-[95vw] max-h-[92vh] flex flex-col gap-0 p-0 overflow-hidden">
+        <DialogHeader className="px-6 py-4 border-b shrink-0 flex flex-row items-center justify-between gap-4 pr-12">
           <DialogTitle>{t('performance.newMonthlyModalTitle')}</DialogTitle>
+          {useStructured && form.employee_id && (
+            <Badge variant={computedGrade === 'A' ? 'success' : computedGrade === 'B' ? 'info' : 'destructive'} className="text-xs px-2.5 py-1">
+              Pontuação Final: {computedStructuredScore.toFixed(1)}% · Nível {computedGrade}
+            </Badge>
+          )}
         </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label>{t('performance.targetTypeLabel', { defaultValue: 'Tipo de Avaliado' })}</Label>
-            <Select
-              value={form.target_type}
-              onValueChange={(v) => setForm({ ...form, target_type: v as PerformanceTargetType })}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="employee">{t('performance.targets.employee', { defaultValue: 'Funcionário' })}</SelectItem>
-                <SelectItem value="department">{t('performance.targets.department', { defaultValue: 'Departamento' })}</SelectItem>
-                <SelectItem value="position">{t('performance.targets.position', { defaultValue: 'Cargo' })}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {form.target_type === 'employee' && (
+
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {/* Secção 1: Identificação */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-lg border bg-muted/15 p-3.5">
             <div className="space-y-1.5">
-              <Label>{t('performance.employeeRequired')}</Label>
-              <EmployeeCombobox
-                value={form.employee_id}
-                onChange={(val) => setForm({ ...form, employee_id: val })}
-                placeholder={t('performance.selectEmployeePlaceholder')}
-              />
-            </div>
-          )}
-          {form.target_type === 'department' && (
-            <div className="space-y-1.5">
-              <Label>{t('employeesPage.department', { defaultValue: 'Departamento' })} *</Label>
-              <Select value={form.department_id} onValueChange={(val) => setForm({ ...form, department_id: val })}>
-                <SelectTrigger><SelectValue placeholder={t('common.select', { defaultValue: 'Selecionar departamento' })} /></SelectTrigger>
+              <Label className="text-xs">{t('performance.targetTypeLabel', { defaultValue: 'Tipo de Avaliado' })}</Label>
+              <Select
+                value={form.target_type}
+                onValueChange={(v) => setForm({ ...form, target_type: v as PerformanceTargetType })}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {(departmentsQuery.data?.data ?? []).map((d) => (
-                    <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
-                  ))}
+                  <SelectItem value="employee">{t('performance.targets.employee', { defaultValue: 'Funcionário' })}</SelectItem>
+                  <SelectItem value="department">{t('performance.targets.department', { defaultValue: 'Departamento' })}</SelectItem>
+                  <SelectItem value="position">{t('performance.targets.position', { defaultValue: 'Cargo' })}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-          )}
-          {form.target_type === 'position' && (
+
+            {form.target_type === 'employee' && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('performance.employeeRequired')}</Label>
+                <EmployeeCombobox
+                  value={form.employee_id}
+                  onChange={(val) => setForm({ ...form, employee_id: val })}
+                  placeholder={t('performance.selectEmployeePlaceholder')}
+                />
+              </div>
+            )}
+            {form.target_type === 'department' && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })} *</Label>
+                <Select value={form.department_id} onValueChange={(val) => setForm({ ...form, department_id: val })}>
+                  <SelectTrigger><SelectValue placeholder={t('common.select', { defaultValue: 'Selecionar departamento' })} /></SelectTrigger>
+                  <SelectContent>
+                    {(departmentsQuery.data?.data ?? []).map((d) => (
+                      <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {form.target_type === 'position' && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('employeesPage.position', { defaultValue: 'Cargo' })} *</Label>
+                <Select value={form.position_id} onValueChange={(val) => setForm({ ...form, position_id: val })}>
+                  <SelectTrigger><SelectValue placeholder={t('common.select', { defaultValue: 'Selecionar cargo' })} /></SelectTrigger>
+                  <SelectContent>
+                    {(positionsQuery.data?.data ?? []).map((p) => (
+                      <SelectItem key={p.id} value={String(p.id)}>{p.title}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
             <div className="space-y-1.5">
-              <Label>{t('employeesPage.position', { defaultValue: 'Cargo' })} *</Label>
-              <Select value={form.position_id} onValueChange={(val) => setForm({ ...form, position_id: val })}>
-                <SelectTrigger><SelectValue placeholder={t('common.select', { defaultValue: 'Selecionar cargo' })} /></SelectTrigger>
-                <SelectContent>
-                  {(positionsQuery.data?.data ?? []).map((p) => (
-                    <SelectItem key={p.id} value={String(p.id)}>{p.title}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>{t('performance.refMonthRequired')}</Label>
+              <Label className="text-xs">{t('performance.refMonthRequired')}</Label>
               <Input
                 type="month"
                 value={form.reference_month}
                 onChange={(e) => setForm({ ...form, reference_month: e.target.value })}
               />
             </div>
+
             <div className="space-y-1.5">
-              <Label>{t('performance.initialStatusLabel')}</Label>
+              <Label className="text-xs">{t('performance.initialStatusLabel')}</Label>
               <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v as PerformanceStatus })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -390,46 +497,274 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
               </Select>
             </div>
           </div>
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label>{t('performance.scoreRangeRequired')}</Label>
-              {form.score !== '' && (
-                <Badge variant="secondary">{clampedPct.toFixed(2)}%</Badge>
+
+          {/* Secção 2: Jornada do Mês + Pontuação em % */}
+          <div className={form.target_type === 'employee' ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start' : 'space-y-4'}>
+            {form.target_type === 'employee' && (
+              <div className="lg:col-span-5 rounded-lg border bg-muted/15 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold">Resumo da Jornada ({form.reference_month})</div>
+                    <div className="text-xs text-muted-foreground">
+                      Ocorrências do mês e dedução automática em %
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!form.employee_id || !form.reference_month || journeyQuery.isFetching}
+                    onClick={() => {
+                      setLastSyncedKey('')
+                      journeyQuery.refetch()
+                    }}
+                  >
+                    <RefreshCw className={`mr-1 h-3 w-3 ${journeyQuery.isFetching ? 'animate-spin' : ''}`} />
+                    Recalcular
+                  </Button>
+                </div>
+
+                {!form.employee_id ? (
+                  <div className="rounded-md border border-dashed bg-background/60 p-4 text-center text-xs text-muted-foreground">
+                    Selecione um colaborador para carregar o resumo da jornada e as ocorrências do mês.
+                  </div>
+                ) : journeyQuery.isLoading ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
+                    <Loader2 className="h-4 w-4 animate-spin" /> A carregar resumo da jornada...
+                  </div>
+                ) : attendanceResult ? (
+                  <>
+                    {attendanceResult.suggested_scores && (
+                      <div className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-xs">
+                        <span className="text-muted-foreground">Deduzido pelo sistema:</span>
+                        <Badge variant="outline" className="font-semibold">
+                          {attendanceResult.suggested_scores.overall_percentage.toFixed(2)}% · Nível {attendanceResult.suggested_scores.grade}
+                        </Badge>
+                      </div>
+                    )}
+
+                    {attendanceResult.journey_summary && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-center text-xs">
+                        <div className="rounded-md border bg-background p-2">
+                          <div className="text-[11px] text-muted-foreground">Presenças</div>
+                          <div className="font-semibold">{attendanceResult.journey_summary.present_days} d</div>
+                        </div>
+                        <div className="rounded-md border bg-background p-2">
+                          <div className="text-[11px] text-muted-foreground">Atrasos</div>
+                          <div className="font-semibold">
+                            {attendanceResult.journey_summary.late_count} ({attendanceResult.journey_summary.late_minutes_total}m)
+                          </div>
+                        </div>
+                        <div className="rounded-md border bg-background p-2">
+                          <div className="text-[11px] text-muted-foreground">Faltas Inj.</div>
+                          <div className={`font-semibold ${attendanceResult.journey_summary.unexcused_absences_count > 0 ? 'text-destructive' : ''}`}>
+                            {attendanceResult.journey_summary.unexcused_absences_count}
+                          </div>
+                        </div>
+                        <div className="rounded-md border bg-background p-2">
+                          <div className="text-[11px] text-muted-foreground">Licenças</div>
+                          <div className="font-semibold">
+                            {attendanceResult.journey_summary.anticipated_leaves_count + attendanceResult.journey_summary.unanticipated_leaves_count}
+                          </div>
+                        </div>
+                        <div className="rounded-md border bg-background p-2">
+                          <div className="text-[11px] text-muted-foreground">Advertências</div>
+                          <div className={`font-semibold ${attendanceResult.journey_summary.educations_count > 0 ? 'text-amber-600' : ''}`}>
+                            {attendanceResult.journey_summary.educations_count}
+                          </div>
+                        </div>
+                        <div className="rounded-md border bg-background p-2">
+                          <div className="text-[11px] text-muted-foreground">Multas / Bónus</div>
+                          <div className="font-semibold">
+                            {attendanceResult.journey_summary.fines_count} / {attendanceResult.journey_summary.bonuses_count}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="text-xs font-medium">Ocorrências Importantes</div>
+                      {attendanceResult.occurrences && attendanceResult.occurrences.length > 0 ? (
+                        <div className="max-h-56 overflow-y-auto rounded-md border bg-background divide-y text-xs">
+                          {attendanceResult.occurrences.map((occ, idx) => (
+                            <div key={idx} className="flex items-start justify-between gap-2 px-2.5 py-2">
+                              <div className="min-w-0">
+                                <div className="font-medium leading-snug">{occ.label}</div>
+                                <div className="text-[11px] text-muted-foreground">
+                                  <span className="font-mono mr-1.5">{occ.date}</span>
+                                  {occ.details && <span>· {occ.details}</span>}
+                                </div>
+                              </div>
+                              <Badge
+                                variant={occ.impact_percentage < 0 ? 'destructive' : occ.severity === 'positive' ? 'success' : 'secondary'}
+                                className="shrink-0 text-[11px]"
+                              >
+                                {occ.impact_percentage > 0 ? `+${occ.impact_percentage}%` : `${occ.impact_percentage}%`}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-md border bg-background px-3 py-2.5 text-xs text-emerald-700">
+                          Nenhuma ocorrência negativa registada no mês (100% deduzido).
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            )}
+
+            <div className={form.target_type === 'employee' ? 'lg:col-span-7 space-y-4' : 'space-y-4'}>
+              {form.target_type === 'employee' && (
+                <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3.5 py-2.5 text-xs">
+                  <span className="font-medium">Modelo Caminhamos Juntos (70% Assiduidade + 30% Sup/Ger)</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={structuredMode ? 'default' : 'outline'}
+                    onClick={() => setStructuredMode((v) => !v)}
+                  >
+                    {structuredMode ? 'Ativo' : 'Usar Simples (%)'}
+                  </Button>
+                </div>
+              )}
+
+              {useStructured ? (
+                <div className="rounded-lg border p-4 space-y-4">
+                  {/* Assiduidade 70% */}
+                  <div className="space-y-2 pb-3 border-b">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm font-semibold">1. Assiduidade & Disciplina (70%)</Label>
+                      <span className="text-xs text-muted-foreground">Editável em %</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                      <div className="space-y-1">
+                        <Label className="text-xs">Pontuação Assiduidade (0–100%)</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          value={form.attendance_score}
+                          onChange={(e) => setForm({ ...form, attendance_score: e.target.value })}
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive cursor-pointer sm:mt-5">
+                        <input
+                          type="checkbox"
+                          checked={form.has_disciplinary_veto}
+                          onChange={(e) => setForm({ ...form, has_disciplinary_veto: e.target.checked })}
+                        />
+                        Veto disciplinar / falta grave (-100%)
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Matriz Supervisor 60% vs Gerente 40% */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm font-semibold">2. Avaliação Qualitativa (30%)</Label>
+                      <span className="text-xs text-muted-foreground">Valores em % (0–100%)</span>
+                    </div>
+                    <div className="overflow-hidden rounded-md border">
+                      <table className="w-full text-xs">
+                        <thead className="bg-muted/40 border-b text-left">
+                          <tr>
+                            <th className="px-3 py-2 font-medium">Dimensão</th>
+                            <th className="px-3 py-2 font-medium">Supervisor (60%)</th>
+                            <th className="px-3 py-2 font-medium">Gerente (40%)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          <tr>
+                            <td className="px-3 py-2 font-medium">Desempenho (10%)</td>
+                            <td className="px-3 py-1.5">
+                              <Input type="number" min={0} max={100} value={form.sup_results} onChange={(e) => setForm({ ...form, sup_results: e.target.value })} />
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <Input type="number" min={0} max={100} value={form.mgr_results} onChange={(e) => setForm({ ...form, mgr_results: e.target.value })} />
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="px-3 py-2 font-medium">Qualidade (10%)</td>
+                            <td className="px-3 py-1.5">
+                              <Input type="number" min={0} max={100} value={form.sup_quality} onChange={(e) => setForm({ ...form, sup_quality: e.target.value })} />
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <Input type="number" min={0} max={100} value={form.mgr_quality} onChange={(e) => setForm({ ...form, mgr_quality: e.target.value })} />
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="px-3 py-2 font-medium">Atitude (10%)</td>
+                            <td className="px-3 py-1.5">
+                              <Input type="number" min={0} max={100} value={form.sup_attitude} onChange={(e) => setForm({ ...form, sup_attitude: e.target.value })} />
+                            </td>
+                            <td className="px-3 py-1.5">
+                              <Input type="number" min={0} max={100} value={form.mgr_attitude} onChange={(e) => setForm({ ...form, mgr_attitude: e.target.value })} />
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-lg border p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label>{t('performance.scoreRangeRequired')}</Label>
+                    {form.score !== '' && (
+                      <Badge variant="secondary">{clampedPct.toFixed(2)}%</Badge>
+                    )}
+                  </div>
+                  <Input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={100}
+                    placeholder={t('performance.scorePlaceholder')}
+                    value={form.score}
+                    onChange={(e) => setForm({ ...form, score: e.target.value })}
+                  />
+                </div>
               )}
             </div>
-            <Input
-              type="number"
-              step="0.5"
-              min={0}
-              max={100}
-              placeholder={t('performance.scorePlaceholder')}
-              value={form.score}
-              onChange={(e) => setForm({ ...form, score: e.target.value })}
-            />
           </div>
-          <div className="space-y-1.5">
-            <Label>{t('performance.strengths')}</Label>
-            <textarea
-              className="flex min-h-[60px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
-              value={form.strengths}
-              onChange={(e) => setForm({ ...form, strengths: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t('performance.improvements')}</Label>
-            <textarea
-              className="flex min-h-[60px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
-              value={form.improvements}
-              onChange={(e) => setForm({ ...form, improvements: e.target.value })}
-            />
+
+          {/* Secção 3: Observações */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('performance.strengths')}</Label>
+              <textarea
+                className="flex min-h-[70px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+                value={form.strengths}
+                onChange={(e) => setForm({ ...form, strengths: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">{t('performance.improvements')}</Label>
+              <textarea
+                className="flex min-h-[70px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+                value={form.improvements}
+                onChange={(e) => setForm({ ...form, improvements: e.target.value })}
+              />
+            </div>
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
-          <Button onClick={() => create.mutate()} disabled={!hasTarget || !form.reference_month || form.score === '' || create.isPending}>
-            {create.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {t('common.save')}
-          </Button>
+
+        <DialogFooter className="px-6 py-3.5 border-t bg-muted/20 shrink-0 flex flex-row items-center justify-between sm:justify-between">
+          <div className="text-xs text-muted-foreground">
+            {useStructured
+              ? `Pontuação final calculada: ${computedStructuredScore.toFixed(1)}% (Nível ${computedGrade})`
+              : `Pontuação: ${clampedPct.toFixed(1)}%`}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => setOpen(false)}>{t('common.cancel')}</Button>
+            <Button onClick={() => create.mutate()} disabled={!hasTarget || !form.reference_month || (!useStructured && form.score === '') || create.isPending}>
+              {create.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t('common.save')}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

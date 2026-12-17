@@ -6,6 +6,7 @@ use App\Models\AnnualPerformanceBonus;
 use App\Models\Employee;
 use App\Models\EmployeeBonus;
 use App\Models\EmployeeContract;
+use App\Models\LoyaltyBonusRegulation;
 use App\Models\PerformanceEvaluation;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -14,6 +15,88 @@ use InvalidArgumentException;
 
 class PerformanceBonusService
 {
+    /**
+     * Compute monthly Caminhamos Juntos scores (supervisor, manager, combined, and grade A/B/C).
+     *
+     * @param  array{results?: numeric, quality?: numeric, attitude?: numeric}|null  $supervisorScores
+     * @param  array{results?: numeric, quality?: numeric, attitude?: numeric}|null  $managerScores
+     * @return array{
+     *   attendance_score: float,
+     *   supervisor_monthly_score: ?float,
+     *   manager_monthly_score: ?float,
+     *   score: float,
+     *   max_score: float,
+     *   percentage: float,
+     *   grade: string
+     * }
+     */
+    public function calculateMonthlyCaminhamosJuntosScores(
+        float $attendanceScore,
+        ?array $supervisorScores,
+        ?array $managerScores,
+        bool $hasVeto = false,
+        ?LoyaltyBonusRegulation $regulation = null
+    ): array {
+        $weights = $regulation?->monthly_weights ?? LoyaltyBonusRegulation::DEFAULT_MONTHLY_WEIGHTS;
+        $evalWeights = $regulation?->evaluator_weights ?? LoyaltyBonusRegulation::DEFAULT_EVALUATOR_WEIGHTS;
+        $thresholds = $regulation?->grade_thresholds ?? LoyaltyBonusRegulation::DEFAULT_GRADE_THRESHOLDS;
+
+        $wAtt = ((float) ($weights['attendance'] ?? 70)) / 100;
+        $wRes = ((float) ($weights['results'] ?? 10)) / 100;
+        $wQua = ((float) ($weights['quality'] ?? 10)) / 100;
+        $wAtd = ((float) ($weights['attitude'] ?? 10)) / 100;
+
+        $wSup = ((float) ($evalWeights['supervisor'] ?? 60)) / 100;
+        $wMgr = ((float) ($evalWeights['manager'] ?? 40)) / 100;
+
+        $att = max(0.0, min(100.0, $attendanceScore));
+
+        $supMonthly = null;
+        if (is_array($supervisorScores) && count($supervisorScores) > 0) {
+            $sRes = max(0.0, min(100.0, (float) ($supervisorScores['results'] ?? 0)));
+            $sQua = max(0.0, min(100.0, (float) ($supervisorScores['quality'] ?? 0)));
+            $sAtd = max(0.0, min(100.0, (float) ($supervisorScores['attitude'] ?? 0)));
+            $supMonthly = $hasVeto ? 0.0 : round(($att * $wAtt) + ($sRes * $wRes) + ($sQua * $wQua) + ($sAtd * $wAtd), 2);
+        }
+
+        $mgrMonthly = null;
+        if (is_array($managerScores) && count($managerScores) > 0) {
+            $mRes = max(0.0, min(100.0, (float) ($managerScores['results'] ?? 0)));
+            $mQua = max(0.0, min(100.0, (float) ($managerScores['quality'] ?? 0)));
+            $mAtd = max(0.0, min(100.0, (float) ($managerScores['attitude'] ?? 0)));
+            $mgrMonthly = $hasVeto ? 0.0 : round(($att * $wAtt) + ($mRes * $wRes) + ($mQua * $wQua) + ($mAtd * $wAtd), 2);
+        }
+
+        if ($hasVeto) {
+            $combined = 0.0;
+        } elseif ($supMonthly !== null && $mgrMonthly !== null) {
+            $res = ((float) ($supervisorScores['results'] ?? 0) * $wSup) + ((float) ($managerScores['results'] ?? 0) * $wMgr);
+            $qua = ((float) ($supervisorScores['quality'] ?? 0) * $wSup) + ((float) ($managerScores['quality'] ?? 0) * $wMgr);
+            $atd = ((float) ($supervisorScores['attitude'] ?? 0) * $wSup) + ((float) ($managerScores['attitude'] ?? 0) * $wMgr);
+            $combined = round(($att * $wAtt) + ($res * $wRes) + ($qua * $wQua) + ($atd * $wAtd), 2);
+        } elseif ($supMonthly !== null) {
+            $combined = $supMonthly;
+        } elseif ($mgrMonthly !== null) {
+            $combined = $mgrMonthly;
+        } else {
+            $combined = round($att * $wAtt, 2);
+        }
+
+        $combined = max(0.0, min(100.0, $combined));
+        $grade = $combined >= (float) ($thresholds['A'] ?? 85)
+            ? 'A'
+            : ($combined >= (float) ($thresholds['B'] ?? 70) ? 'B' : 'C');
+
+        return [
+            'attendance_score' => round($att, 2),
+            'supervisor_monthly_score' => $supMonthly,
+            'manager_monthly_score' => $mgrMonthly,
+            'score' => $combined,
+            'max_score' => 100.0,
+            'percentage' => $combined,
+            'grade' => $grade,
+        ];
+    }
     /**
      * Compute normalized score and percentage (0-100%, capped at 100%).
      *

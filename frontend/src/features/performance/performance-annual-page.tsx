@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { CaminhamosJuntosTab } from './caminhamos-juntos-tab'
 import type { AnnualPerformanceSummaryRow } from '@/types'
 
 const MONTH_KEYS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'] as const
@@ -34,6 +35,7 @@ export function PerformanceAnnualPage() {
   const canCreate = hasPermission(user, 'create_performance')
 
   const currentYear = new Date().getFullYear()
+  const [programTab, setProgramTab] = useState<'caminhamos_juntos' | 'classic'>('caminhamos_juntos')
   const [year, setYear] = useState<number>(currentYear)
   const [search, setSearch] = useState('')
   const [calcTarget, setCalcTarget] = useState<AnnualPerformanceSummaryRow | null>(null)
@@ -99,6 +101,21 @@ export function PerformanceAnnualPage() {
         description={t('performance.annual.description')}
       />
 
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant={programTab === 'caminhamos_juntos' ? 'default' : 'outline'}
+          onClick={() => setProgramTab('caminhamos_juntos')}
+        >
+          Prémio Caminhamos Juntos (并肩前行奖)
+        </Button>
+        <Button
+          variant={programTab === 'classic' ? 'default' : 'outline'}
+          onClick={() => setProgramTab('classic')}
+        >
+          Bónus Contratual (Clássico)
+        </Button>
+      </div>
+
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
           <div className="space-y-1.5">
@@ -123,7 +140,9 @@ export function PerformanceAnnualPage() {
         </CardContent>
       </Card>
 
-      {summaryQuery.isLoading ? (
+      {programTab === 'caminhamos_juntos' ? (
+        <CaminhamosJuntosTab year={year} search={search} />
+      ) : summaryQuery.isLoading ? (
         <LoadingState />
       ) : summaryQuery.isError ? (
         <ErrorState message={t('performance.annual.loadError')} onRetry={summaryQuery.refetch} />

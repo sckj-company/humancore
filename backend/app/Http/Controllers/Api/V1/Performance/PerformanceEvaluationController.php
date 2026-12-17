@@ -8,6 +8,7 @@ use App\Http\Requests\V1\Performance\UpdatePerformanceEvaluationRequest;
 use App\Http\Resources\V1\PerformanceEvaluationResource;
 use App\Models\AnnualPerformanceBonus;
 use App\Models\PerformanceEvaluation;
+use App\Services\Performance\MonthlyAttendanceScoringService;
 use App\Services\Performance\PerformanceBonusService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -107,14 +108,38 @@ class PerformanceEvaluationController extends BaseController
             $data['reference_year'] = (int) $m[1];
         }
 
-        $calc = $service->calculateScoreAndPercentage(
-            isset($data['score']) ? (float) $data['score'] : null,
-            (float) ($data['max_score'] ?? 100),
-            $data['criteria'] ?? null,
-        );
-        $data['score'] = $calc['score'];
-        $data['max_score'] = $calc['max_score'];
-        $data['percentage'] = $calc['percentage'];
+        if (isset($data['attendance_score']) || isset($data['supervisor_scores']) || isset($data['manager_scores'])) {
+            $cj = $service->calculateMonthlyCaminhamosJuntosScores(
+                (float) ($data['attendance_score'] ?? 100),
+                $data['supervisor_scores'] ?? null,
+                $data['manager_scores'] ?? null,
+                (bool) ($data['has_disciplinary_veto'] ?? false)
+            );
+            $data['attendance_score'] = $cj['attendance_score'];
+            $data['supervisor_monthly_score'] = $cj['supervisor_monthly_score'];
+            $data['manager_monthly_score'] = $cj['manager_monthly_score'];
+            $data['score'] = $cj['score'];
+            $data['max_score'] = $cj['max_score'];
+            $data['percentage'] = $cj['percentage'];
+            $data['grade'] = $cj['grade'];
+            if (! empty($data['supervisor_scores'])) {
+                $data['supervisor_id'] = $request->user()->id;
+                $data['supervisor_submitted_at'] = now();
+            }
+            if (! empty($data['manager_scores'])) {
+                $data['manager_id'] = $request->user()->id;
+                $data['manager_submitted_at'] = now();
+            }
+        } else {
+            $calc = $service->calculateScoreAndPercentage(
+                isset($data['score']) ? (float) $data['score'] : null,
+                (float) ($data['max_score'] ?? 100),
+                $data['criteria'] ?? null,
+            );
+            $data['score'] = $calc['score'];
+            $data['max_score'] = $calc['max_score'];
+            $data['percentage'] = $calc['percentage'];
+        }
 
         if ($data['status'] === 'submitted' && empty($data['submitted_at'])) {
             $data['submitted_at'] = now();
@@ -144,7 +169,38 @@ class PerformanceEvaluationController extends BaseController
 
         $data = $request->validated();
 
-        if (array_key_exists('score', $data) || array_key_exists('max_score', $data) || array_key_exists('criteria', $data)) {
+        if (
+            array_key_exists('attendance_score', $data)
+            || array_key_exists('supervisor_scores', $data)
+            || array_key_exists('manager_scores', $data)
+            || array_key_exists('has_disciplinary_veto', $data)
+        ) {
+            $attScore = array_key_exists('attendance_score', $data)
+                ? (float) ($data['attendance_score'] ?? 100)
+                : (float) ($evaluation->attendance_score ?? 100);
+            $supScores = $data['supervisor_scores'] ?? $evaluation->supervisor_scores;
+            $mgrScores = $data['manager_scores'] ?? $evaluation->manager_scores;
+            $hasVeto = array_key_exists('has_disciplinary_veto', $data)
+                ? (bool) $data['has_disciplinary_veto']
+                : (bool) $evaluation->has_disciplinary_veto;
+
+            $cj = $service->calculateMonthlyCaminhamosJuntosScores($attScore, $supScores, $mgrScores, $hasVeto);
+            $data['attendance_score'] = $cj['attendance_score'];
+            $data['supervisor_monthly_score'] = $cj['supervisor_monthly_score'];
+            $data['manager_monthly_score'] = $cj['manager_monthly_score'];
+            $data['score'] = $cj['score'];
+            $data['max_score'] = $cj['max_score'];
+            $data['percentage'] = $cj['percentage'];
+            $data['grade'] = $cj['grade'];
+            if (! empty($data['supervisor_scores'])) {
+                $data['supervisor_id'] = $request->user()->id;
+                $data['supervisor_submitted_at'] = now();
+            }
+            if (! empty($data['manager_scores'])) {
+                $data['manager_id'] = $request->user()->id;
+                $data['manager_submitted_at'] = now();
+            }
+        } elseif (array_key_exists('score', $data) || array_key_exists('max_score', $data) || array_key_exists('criteria', $data)) {
             $calc = $service->calculateScoreAndPercentage(
                 array_key_exists('score', $data) ? ($data['score'] !== null ? (float) $data['score'] : null) : (float) $evaluation->score,
                 (float) ($data['max_score'] ?? $evaluation->max_score ?? 100),
@@ -165,6 +221,22 @@ class PerformanceEvaluationController extends BaseController
             new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'department', 'position', 'evaluator', 'approver')),
             'Avaliação atualizada com sucesso.'
         );
+    }
+
+    public function monthlyAttendanceScore(Request $request, MonthlyAttendanceScoringService $service): JsonResponse
+    {
+        $this->authorize('viewAny', PerformanceEvaluation::class);
+
+        $validated = $request->validate([
+            'employee_id' => ['required', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
+            'reference_month' => ['required', 'date_format:Y-m'],
+        ]);
+
+        return $this->success($service->calculateForEmployeeMonth(
+            tenant_id(),
+            (int) $validated['employee_id'],
+            (string) $validated['reference_month']
+        ));
     }
 
     public function destroy(PerformanceEvaluation $evaluation): JsonResponse
