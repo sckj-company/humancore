@@ -37,9 +37,10 @@ const statusStyle: Record<BonusStatus, string> = {
 
 interface BonusesPageProps {
   bonusType: BonusType
+  embeddedEmployee?: { id: number; full_name: string }
 }
 
-export function BonusesPage({ bonusType }: BonusesPageProps) {
+export function BonusesPage({ bonusType, embeddedEmployee }: BonusesPageProps) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
@@ -50,7 +51,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
   const typeDescription = t(`bonusesPage.types.${bonusType}.description`)
 
   const [search, setSearch] = useState('')
-  const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [departmentFilter, setDepartmentFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [monthFilter, setMonthFilter] = useState('')
@@ -82,7 +83,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
   const departments = departmentsQuery.data?.data ?? []
 
   useEffect(() => {
-    const paramEmp = searchParams.get('employee_id') ?? ''
+    const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeId(paramEmp)
     setSelectedIds([])
     setForm((prev) => ({
@@ -90,7 +91,7 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
       employee_id: paramEmp,
       name: t(`bonusesPage.types.${bonusType}.title`),
     }))
-  }, [bonusType, searchParams, t])
+  }, [bonusType, embeddedEmployee, searchParams, t])
 
   const query = useQuery({
     queryKey: ['bonuses', bonusType, search, employeeId, departmentFilter, statusFilter, monthFilter],
@@ -216,41 +217,65 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow={t('bonusesPage.eyebrow')}
-        title={typeTitle}
-        description={typeDescription}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ReportExportBar
-              endpoint="bonuses/report.pdf"
-              filenamePrefix={`relatorio-bonus-${bonusType}`}
-              selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              filters={{
-                bonus_type: bonusType,
-                employee_id: employeeId ? Number(employeeId) : undefined,
-                department_id: departmentFilter !== 'all' ? Number(departmentFilter) : undefined,
-                status: statusFilter !== 'all' ? statusFilter : undefined,
-                reference_month: monthFilter || undefined,
-                search: search || undefined,
-              }}
-            />
-            {canManage && (
-              <>
-                <Button variant="outline" onClick={() => openCreate('department')}>
-                  <Building2 className="mr-2 h-4 w-4" />
-                  {t('bonusesPage.newDepartmentBonus', { defaultValue: 'Bónus por Departamento' })}
-                </Button>
-                <Button onClick={() => openCreate('employee')}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  {t('bonusesPage.newBonus')}
-                </Button>
-              </>
-            )}
-          </div>
-        }
-      />
+      {!embeddedEmployee ? (
+        <PageHeader
+          eyebrow={t('bonusesPage.eyebrow')}
+          title={typeTitle}
+          description={typeDescription}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportExportBar
+                endpoint="bonuses/report.pdf"
+                filenamePrefix={`relatorio-bonus-${bonusType}`}
+                selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
+                filters={{
+                  bonus_type: bonusType,
+                  employee_id: employeeId ? Number(employeeId) : undefined,
+                  department_id: departmentFilter !== 'all' ? Number(departmentFilter) : undefined,
+                  status: statusFilter !== 'all' ? statusFilter : undefined,
+                  reference_month: monthFilter || undefined,
+                  search: search || undefined,
+                }}
+              />
+              {canManage && (
+                <>
+                  <Button variant="outline" onClick={() => openCreate('department')}>
+                    <Building2 className="mr-2 h-4 w-4" />
+                    {t('bonusesPage.newDepartmentBonus', { defaultValue: 'Bónus por Departamento' })}
+                  </Button>
+                  <Button onClick={() => openCreate('employee')}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    {t('bonusesPage.newBonus')}
+                  </Button>
+                </>
+              )}
+            </div>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ReportExportBar
+            endpoint="bonuses/report.pdf"
+            filenamePrefix={`relatorio-bonus-${bonusType}`}
+            selectedIds={selectedIds}
+            onClearSelection={() => setSelectedIds([])}
+            filters={{
+              bonus_type: bonusType,
+              employee_id: embeddedEmployee.id,
+              status: statusFilter !== 'all' ? statusFilter : undefined,
+              reference_month: monthFilter || undefined,
+              search: search || undefined,
+            }}
+          />
+          {canManage && (
+            <Button size="sm" onClick={() => openCreate('employee')}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              {t('bonusesPage.newBonus')}
+            </Button>
+          )}
+        </div>
+      )}
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -262,32 +287,36 @@ export function BonusesPage({ bonusType }: BonusesPageProps) {
               placeholder={t('bonusesPage.searchPlaceholder')}
             />
           </div>
-          <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">{t('bonusesPage.employee')}</Label>
-            <EmployeeCombobox
-              allowAll
-              value={employeeId}
-              onChange={(v) => {
-                setEmployeeId(v)
-                const next = new URLSearchParams(searchParams)
-                if (v) next.set('employee_id', v)
-                else next.delete('employee_id')
-                setSearchParams(next, { replace: true })
-              }}
-            />
-          </div>
-          <div className="w-[200px] space-y-1.5">
-            <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })}</Label>
-            <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('bonusesPage.all')}</SelectItem>
-                {departments.map((d) => (
-                  <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!embeddedEmployee && (
+            <>
+              <div className="w-[240px] space-y-1.5">
+                <Label className="text-xs">{t('bonusesPage.employee')}</Label>
+                <EmployeeCombobox
+                  allowAll
+                  value={employeeId}
+                  onChange={(v) => {
+                    setEmployeeId(v)
+                    const next = new URLSearchParams(searchParams)
+                    if (v) next.set('employee_id', v)
+                    else next.delete('employee_id')
+                    setSearchParams(next, { replace: true })
+                  }}
+                />
+              </div>
+              <div className="w-[200px] space-y-1.5">
+                <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })}</Label>
+                <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t('bonusesPage.all')}</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('bonusesPage.refMonthShort')}</Label>
             <Input type="month" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} className="w-[155px]" />

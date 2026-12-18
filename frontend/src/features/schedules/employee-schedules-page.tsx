@@ -46,7 +46,7 @@ interface ShiftOption {
   end_time: string
 }
 
-export function EmployeeSchedulesPage() {
+export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?: { id: number; full_name: string } } = {}) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
@@ -54,13 +54,13 @@ export function EmployeeSchedulesPage() {
   const canManage = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager', 'manager'])
 
   const [search, setSearch] = useState('')
-  const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [shiftFilter, setShiftFilter] = useState('all')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
 
   const [form, setForm] = useState({
-    employee_id: '',
+    employee_id: embeddedEmployee ? String(embeddedEmployee.id) : '',
     shift_id: '',
     effective_from: new Date().toISOString().slice(0, 10),
     effective_to: '',
@@ -69,10 +69,10 @@ export function EmployeeSchedulesPage() {
   })
 
   useEffect(() => {
-    const paramEmp = searchParams.get('employee_id') ?? ''
+    const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeId(paramEmp)
     setForm((p) => ({ ...p, employee_id: paramEmp }))
-  }, [searchParams])
+  }, [embeddedEmployee, searchParams])
 
   const selectedEmployeeQuery = useQuery({
     queryKey: ['employee-schedule-contract', form.employee_id],
@@ -163,32 +163,54 @@ export function EmployeeSchedulesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow={t('employeeSchedulesPage.eyebrow')}
-        title={t('employeeSchedulesPage.title')}
-        description={t('employeeSchedulesPage.description')}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ReportExportBar
-              endpoint="employee-schedules/report.pdf"
-              filenamePrefix="relatorio-escalas"
-              selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              filters={{
-                search: search || undefined,
-                employee_id: employeeId ? Number(employeeId) : undefined,
-                shift_id: shiftFilter !== 'all' ? Number(shiftFilter) : undefined,
-              }}
-            />
-            {canManage && (
-              <Button onClick={() => setDialogOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                {t('employeeSchedulesPage.assignSchedule')}
-              </Button>
-            )}
-          </div>
-        }
-      />
+      {!embeddedEmployee ? (
+        <PageHeader
+          eyebrow={t('employeeSchedulesPage.eyebrow')}
+          title={t('employeeSchedulesPage.title')}
+          description={t('employeeSchedulesPage.description')}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportExportBar
+                endpoint="employee-schedules/report.pdf"
+                filenamePrefix="relatorio-escalas"
+                selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
+                filters={{
+                  search: search || undefined,
+                  employee_id: employeeId ? Number(employeeId) : undefined,
+                  shift_id: shiftFilter !== 'all' ? Number(shiftFilter) : undefined,
+                }}
+              />
+              {canManage && (
+                <Button onClick={() => setDialogOpen(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  {t('employeeSchedulesPage.assignSchedule')}
+                </Button>
+              )}
+            </div>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ReportExportBar
+            endpoint="employee-schedules/report.pdf"
+            filenamePrefix="relatorio-escalas"
+            selectedIds={selectedIds}
+            onClearSelection={() => setSelectedIds([])}
+            filters={{
+              search: search || undefined,
+              employee_id: embeddedEmployee.id,
+              shift_id: shiftFilter !== 'all' ? Number(shiftFilter) : undefined,
+            }}
+          />
+          {canManage && (
+            <Button size="sm" onClick={() => setDialogOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              {t('employeeSchedulesPage.assignSchedule')}
+            </Button>
+          )}
+        </div>
+      )}
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -200,20 +222,22 @@ export function EmployeeSchedulesPage() {
               placeholder={t('employeeSchedulesPage.searchPlaceholder')}
             />
           </div>
-          <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">{t('employeeSchedulesPage.employee')}</Label>
-            <EmployeeCombobox
-              allowAll
-              value={employeeId}
-              onChange={(v) => {
-                setEmployeeId(v)
-                const next = new URLSearchParams(searchParams)
-                if (v) next.set('employee_id', v)
-                else next.delete('employee_id')
-                setSearchParams(next, { replace: true })
-              }}
-            />
-          </div>
+          {!embeddedEmployee && (
+            <div className="w-[240px] space-y-1.5">
+              <Label className="text-xs">{t('employeeSchedulesPage.employee')}</Label>
+              <EmployeeCombobox
+                allowAll
+                value={employeeId}
+                onChange={(v) => {
+                  setEmployeeId(v)
+                  const next = new URLSearchParams(searchParams)
+                  if (v) next.set('employee_id', v)
+                  else next.delete('employee_id')
+                  setSearchParams(next, { replace: true })
+                }}
+              />
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('employeeSchedulesPage.shift')}</Label>
             <Select value={shiftFilter} onValueChange={setShiftFilter}>

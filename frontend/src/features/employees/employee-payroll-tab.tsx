@@ -2,9 +2,10 @@ import { Fragment, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { Ban, ChevronDown, ChevronRight, ExternalLink, Loader2, Plus, Receipt, RotateCcw, Save, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { Ban, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Loader2, Plus, Receipt, RotateCcw, Save, SlidersHorizontal, Trash2, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { EmployeeSalaryConfigSheet, type SalaryConfigurationsResponse } from '@/features/employees/components/employee-salary-config-sheet'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -390,86 +391,18 @@ export function EmployeePayrollTab({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [allowances, setAllowances] = useState<AllowanceForm>(emptyAllowanceForm)
-  const [overtimeHourlyRate, setOvertimeHourlyRate] = useState(
-    employee.overtime_hourly_rate == null ? '' : String(employee.overtime_hourly_rate),
-  )
   const [actionDialog, setActionDialog] = useState<{ mode: 'cancel' | 'delete'; deduction: Deduction } | null>(null)
   const [actionReason, setActionReason] = useState('')
-  const payrollSettingsQueryKey = ['employees', employeeId, 'payroll-settings']
+  const [isSalaryConfigOpen, setIsSalaryConfigOpen] = useState(false)
 
-  const settings = useQuery({
-    queryKey: payrollSettingsQueryKey,
-    queryFn: () => api.get<EmployeePayrollSettings>(`employees/${employeeId}/payroll-settings`),
+  const salaryConfigsQuery = useQuery({
+    queryKey: ['employees', employeeId, 'salary-configurations'],
+    queryFn: () => api.get<SalaryConfigurationsResponse>(`employees/${employeeId}/salary-configurations`),
   })
   const deductions = useQuery({
     queryKey: ['deductions', 'employee', employeeId],
     queryFn: () => api.get<Paginated<Deduction>>('deductions', { employee_id: employeeId, per_page: 100 }),
     enabled: canViewDeductions,
-  })
-
-  useEffect(() => {
-    const values = settings.data?.allowances
-    if (!values) return
-
-    const next = { ...emptyAllowanceForm }
-    for (const { key } of ALLOWANCE_CONFIG) {
-      const item = values[key]
-      if (!item) continue
-      next[key] = {
-        amount: item.configured ? String(item.amount) : '',
-        period: item.period,
-      }
-    }
-    setAllowances(next)
-  }, [settings.data])
-
-  const saveAllowances = useMutation({
-    mutationFn: () => {
-      const payload: Record<string, { amount: number | null; period: AllowancePeriod; use_global: boolean }> = {}
-      for (const { key, periodEditable } of ALLOWANCE_CONFIG) {
-        const entry = allowances[key]
-        const trimmed = entry.amount.trim()
-        const useGlobal = trimmed === ''
-        payload[key] = {
-          amount: useGlobal ? null : Number(trimmed),
-          period: periodEditable ? entry.period : 'fixed',
-          use_global: useGlobal,
-        }
-      }
-
-      return api.put<EmployeePayrollSettings>(`employees/${employeeId}/payroll-settings`, {
-        allowances: payload,
-      })
-    },
-    onSuccess: (value) => {
-      toast.success(t('employeeDetail.text.payrollSaved'))
-      queryClient.setQueryData(payrollSettingsQueryKey, value)
-      queryClient.invalidateQueries({ queryKey: ['employees', employeeId, 'payroll-settings'] })
-    },
-    onError: (error) => toast.error(getApiErrorMessage(error, t('employeeDetail.text.payrollSaveError'))),
-  })
-
-  useEffect(() => {
-    setOvertimeHourlyRate(employee.overtime_hourly_rate == null ? '' : String(employee.overtime_hourly_rate))
-  }, [employee.overtime_hourly_rate])
-
-  const saveOvertimeRate = useMutation({
-    mutationFn: () => {
-      const rate = overtimeHourlyRate.trim() === '' ? null : Number(overtimeHourlyRate)
-      if (rate !== null && (!Number.isFinite(rate) || rate < 0)) {
-        throw new Error(t('employeeDetail.text.invalidOvertimeHourlyRate'))
-      }
-
-      return api.put<Employee>(`employees/${employeeId}`, { overtime_hourly_rate: rate })
-    },
-    onSuccess: (updatedEmployee) => {
-      toast.success(t('employeeDetail.text.overtimeRateSaved'))
-      queryClient.setQueryData(['employees', String(employeeId)], updatedEmployee)
-      queryClient.invalidateQueries({ queryKey: ['employees', String(employeeId)] })
-      queryClient.invalidateQueries({ queryKey: ['employees'] })
-    },
-    onError: (error) => toast.error(getApiErrorMessage(error, t('employeeDetail.text.overtimeRateSaveError'))),
   })
 
   const handleDeductionAction = useMutation({
@@ -501,163 +434,86 @@ export function EmployeePayrollTab({
     ),
   })
 
-  if (settings.isLoading) return <LoadingState />
-  if (settings.isError || !settings.data) {
-    return <ErrorState message={t('employeeDetail.text.payrollLoadError')} onRetry={() => settings.refetch()} />
-  }
-
-  const globalOvertimeRate = settings.data.global_overtime_hourly_rate ?? 0
+  const latestConfig = salaryConfigsQuery.data?.latest ?? null
+  const configsCount = salaryConfigsQuery.data?.configurations?.length ?? 0
 
   return (
     <div className="mt-6 space-y-6">
       <EmployeePayrollHistorySection employeeId={employeeId} />
 
       <Card>
-        <CardHeader>
-          <CardTitle>{t('employeeDetail.text.overtimeRateTitle')}</CardTitle>
-          <CardDescription>{t('employeeDetail.text.overtimeRateDescription')}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="employee-overtime-hourly-rate">{t('employeeDetail.text.overtimeHourlyRate')}</Label>
-                <Badge variant="outline" className="text-[11px]">
-                  {overtimeHourlyRate.trim() === ''
-                    ? t('employeeDetail.text.globalValueBadge')
-                    : t('employeeDetail.text.customValueBadge')}
-                </Badge>
-              </div>
-              <Input
-                id="employee-overtime-hourly-rate"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder={globalOvertimeRate > 0 ? String(globalOvertimeRate) : undefined}
-                value={overtimeHourlyRate}
-                onChange={(event) => setOvertimeHourlyRate(event.target.value)}
-                disabled={!canManageAllowances}
-              />
-            </div>
-            <p className="self-end pb-2 text-xs text-muted-foreground">
-              {globalOvertimeRate > 0
-                ? t('employeeDetail.text.globalOvertimeHourlyRateHint', {
-                    amount: globalOvertimeRate.toLocaleString(undefined, { minimumFractionDigits: 2 }),
-                  })
-                : t('employeeDetail.text.overtimeHourlyRateHint')}
-            </p>
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <CardTitle className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-primary" />
+              Configuração de Salário
+            </CardTitle>
+            <CardDescription>
+              Configuração singular de salário do funcionário (salário base, subsídio de alimentação, hora extra e afins). O processamento salarial utiliza sempre a última criada.
+            </CardDescription>
           </div>
-          {canManageAllowances && (
-            <div className="flex justify-end">
-              <Button onClick={() => saveOvertimeRate.mutate()} disabled={saveOvertimeRate.isPending}>
-                <Save className="mr-2 h-4 w-4" />{t('employeeDetail.text.saveOvertimeRate')}
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('employeeDetail.text.allowancesTitle')}</CardTitle>
-          <CardDescription>{t('employeeDetail.text.allowancesDescription')}</CardDescription>
+          <Button size="sm" className="gap-1.5" onClick={() => setIsSalaryConfigOpen(true)}>
+            <SlidersHorizontal className="h-4 w-4" />
+            {latestConfig ? 'Gerir / Nova Configuração' : 'Criar Configuração de Salário'}
+          </Button>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {!settings.data.has_active_contract && (
-            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800">
-              {t('employeeDetail.text.allowancesNeedContract')}
-            </p>
-          )}
-          {ALLOWANCE_CONFIG.map(({ key, titleKey, periodEditable }) => {
-            const entry = allowances[key]
-            const serverInfo = settings.data.allowances?.[key]
-            const globalAmount = serverInfo?.global_amount ?? 0
-            const globalPeriod = serverInfo?.global_period ?? (periodEditable ? 'daily' : 'fixed')
-            const isCustom = entry.amount.trim() !== ''
-
-            return (
-              <div key={key} className="space-y-3 rounded-lg border border-border p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-medium">{t(titleKey)}</h3>
-                    <Badge variant={isCustom ? 'secondary' : 'outline'} className="text-[11px]">
-                      {isCustom
-                        ? t('employeeDetail.text.customValueBadge')
-                        : t('employeeDetail.text.globalValueBadge')}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {!isCustom && (
-                      <span className="text-xs text-muted-foreground">
-                        {t('employeeDetail.text.usingGlobalValue', {
-                          amount: globalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }),
-                        })}
-                      </span>
-                    )}
-                    {isCustom && canManageAllowances && settings.data.has_active_contract && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => setAllowances((current) => ({
-                          ...current,
-                          [key]: { amount: '', period: globalPeriod },
-                        }))}
-                      >
-                        <RotateCcw className="mr-1 h-3 w-3" />
-                        {t('employeeDetail.text.useGlobal')}
-                      </Button>
-                    )}
-                  </div>
+        <CardContent>
+          {salaryConfigsQuery.isLoading ? (
+            <LoadingState />
+          ) : !latestConfig ? (
+            <div className="rounded-lg border border-dashed border-border p-6 text-center space-y-2">
+              <p className="text-sm font-medium">Nenhuma configuração de salário registada</p>
+              <p className="text-xs text-muted-foreground">
+                Clique em &quot;Criar Configuração de Salário&quot; para definir o salário base, subsídios, hora extra e afins deste funcionário.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.03] px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge className="bg-emerald-600 text-white gap-1">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Ativa (Última Criada)
+                  </Badge>
+                  <span className="text-sm font-medium">{latestConfig.title || `Configuração #${latestConfig.id}`}</span>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label>{t('employeeDetail.text.allowanceAmount')}</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder={String(globalAmount)}
-                      value={entry.amount}
-                      onChange={(event) => setAllowances((current) => ({
-                        ...current,
-                        [key]: { ...current[key], amount: event.target.value },
-                      }))}
-                      disabled={!canManageAllowances || !settings.data?.has_active_contract}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{t('employeeDetail.text.allowancePeriod')}</Label>
-                    <Select
-                      value={isCustom ? entry.period : globalPeriod}
-                      onValueChange={(value) => setAllowances((current) => ({
-                        ...current,
-                        [key]: { ...current[key], period: value as AllowancePeriod },
-                      }))}
-                      disabled={!periodEditable || !canManageAllowances || !settings.data?.has_active_contract}
-                    >
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="daily">{t('employeeDetail.text.daily')}</SelectItem>
-                        <SelectItem value="weekly">{t('employeeDetail.text.weekly')}</SelectItem>
-                        <SelectItem value="fixed">{t('employeeDetail.text.fixedPerPayroll')}</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <span className="text-xs text-muted-foreground">
+                  {configsCount} configuração(ões) registada(s)
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+                <div className="rounded-md border border-border p-3">
+                  <p className="text-muted-foreground">Salário Base</p>
+                  <p className="mt-1 text-base font-bold text-primary">{fmtMoney(latestConfig.base_salary)}</p>
+                </div>
+                <div className="rounded-md border border-border p-3">
+                  <p className="text-muted-foreground">Hora Extra</p>
+                  <p className="mt-1 text-sm font-semibold">
+                    {latestConfig.overtime_hourly_rate != null ? `${fmtMoney(latestConfig.overtime_hourly_rate)} / h` : 'Automático'}
+                  </p>
+                </div>
+                <div className="rounded-md border border-border p-3">
+                  <p className="text-muted-foreground">Subsídio de Alimentação ({latestConfig.meal_allowance_period})</p>
+                  <p className="mt-1 text-sm font-semibold">{fmtMoney(latestConfig.meal_allowance)}</p>
+                </div>
+                <div className="rounded-md border border-border p-3">
+                  <p className="text-muted-foreground">Subsídio de Transporte ({latestConfig.transport_allowance_period})</p>
+                  <p className="mt-1 text-sm font-semibold">{fmtMoney(latestConfig.transport_allowance)}</p>
                 </div>
               </div>
-            )
-          })}
-          {canManageAllowances && (
-            <div className="flex justify-end">
-              <Button onClick={() => saveAllowances.mutate()} disabled={saveAllowances.isPending || !settings.data.has_active_contract}>
-                <Save className="mr-2 h-4 w-4" />{t('employeeDetail.text.saveAllowances')}
-              </Button>
             </div>
           )}
         </CardContent>
       </Card>
+
+      <EmployeeSalaryConfigSheet
+        employeeId={employeeId}
+        employeeName={employee.full_name}
+        open={isSalaryConfigOpen}
+        onOpenChange={setIsSalaryConfigOpen}
+        canManage={canManageAllowances}
+      />
 
       {(canManageDeductions || canViewDeductions) && (
         <>

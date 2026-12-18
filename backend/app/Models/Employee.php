@@ -229,6 +229,16 @@ class Employee extends Model
         return $this->hasMany(EmployeeSalaryComponent::class);
     }
 
+    public function salaryConfigurations()
+    {
+        return $this->hasMany(EmployeeSalaryConfiguration::class)->orderByDesc('id');
+    }
+
+    public function latestSalaryConfiguration()
+    {
+        return $this->hasOne(EmployeeSalaryConfiguration::class)->latestOfMany('id');
+    }
+
     public function deductions()
     {
         return $this->hasMany(Deduction::class);

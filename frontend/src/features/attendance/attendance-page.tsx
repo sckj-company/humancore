@@ -162,7 +162,7 @@ function LateDocumentActions({
   )
 }
 
-export function AttendancePage() {
+export function AttendancePage({ embeddedEmployee }: { embeddedEmployee?: { id: number; full_name: string } } = {}) {
   const { t, i18n } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const isAdmin = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager'])
@@ -170,33 +170,35 @@ export function AttendancePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t('attendance.title')}
-        description={isAdmin ? t('attendance.allDescription') : t('attendance.myDescription')}
-        actions={
-          isAdmin ? (
-            <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1">
-              <Button
-                size="sm"
-                variant={tab === 'records' ? 'default' : 'ghost'}
-                onClick={() => setTab('records')}
-              >
-                <Clock className="mr-1.5 h-3.5 w-3.5" />
-                Presenças
-              </Button>
-              <Button
-                size="sm"
-                variant={tab === 'devices' ? 'default' : 'ghost'}
-                onClick={() => setTab('devices')}
-              >
-                <Fingerprint className="mr-1.5 h-3.5 w-3.5" />
-                Terminais Biométricos
-              </Button>
-            </div>
-          ) : undefined
-        }
-      />
-      {isAdmin ? (tab === 'devices' ? <BiometricDevicesPanel /> : <AdminAttendanceView />) : <EmployeeAttendanceView />}
+      {!embeddedEmployee && (
+        <PageHeader
+          title={t('attendance.title')}
+          description={isAdmin ? t('attendance.allDescription') : t('attendance.myDescription')}
+          actions={
+            isAdmin ? (
+              <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1">
+                <Button
+                  size="sm"
+                  variant={tab === 'records' ? 'default' : 'ghost'}
+                  onClick={() => setTab('records')}
+                >
+                  <Clock className="mr-1.5 h-3.5 w-3.5" />
+                  Presenças
+                </Button>
+                <Button
+                  size="sm"
+                  variant={tab === 'devices' ? 'default' : 'ghost'}
+                  onClick={() => setTab('devices')}
+                >
+                  <Fingerprint className="mr-1.5 h-3.5 w-3.5" />
+                  Terminais Biométricos
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
+      )}
+      {isAdmin ? (tab === 'devices' && !embeddedEmployee ? <BiometricDevicesPanel /> : <AdminAttendanceView embeddedEmployee={embeddedEmployee} />) : <EmployeeAttendanceView />}
     </div>
   )
 }
@@ -391,11 +393,11 @@ function EmployeeAttendanceView() {
   )
 }
 
-function AdminAttendanceView() {
+function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: number; full_name: string } }) {
   const { t, i18n } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [status, setStatus] = useState('all')
-  const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeFilter, setEmployeeFilter] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [search, setSearch] = useState('')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editing, setEditing] = useState<AttendanceDTO | null>(null)
@@ -403,7 +405,7 @@ function AdminAttendanceView() {
   const [createOpen, setCreateOpen] = useState(false)
   const todayIso = new Date().toISOString().slice(0, 10)
   const [createForm, setCreateForm] = useState({
-    employee_id: '',
+    employee_id: embeddedEmployee ? String(embeddedEmployee.id) : '',
     date: todayIso,
     shift_id: '',
     clock_in: '08:00',
@@ -415,10 +417,10 @@ function AdminAttendanceView() {
   const queryClient = useQueryClient()
 
   useEffect(() => {
-    const paramEmp = searchParams.get('employee_id') ?? ''
+    const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeFilter(paramEmp)
     setCreateForm((p) => ({ ...p, employee_id: paramEmp }))
-  }, [searchParams])
+  }, [embeddedEmployee, searchParams])
 
   const params: Record<string, string | number> = { per_page: 30 }
   if (status !== 'all') params.status = status
@@ -539,26 +541,30 @@ function AdminAttendanceView() {
         <CardContent className="pt-6">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-wrap items-end gap-3">
-              <div className="w-56">
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Pesquisar funcionário..."
-                />
-              </div>
-              <div className="w-60">
-                <EmployeeCombobox
-                  allowAll
-                  value={employeeFilter}
-                  onChange={(v) => {
-                    setEmployeeFilter(v)
-                    const next = new URLSearchParams(searchParams)
-                    if (v) next.set('employee_id', v)
-                    else next.delete('employee_id')
-                    setSearchParams(next, { replace: true })
-                  }}
-                />
-              </div>
+              {!embeddedEmployee && (
+                <>
+                  <div className="w-56">
+                    <Input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Pesquisar funcionário..."
+                    />
+                  </div>
+                  <div className="w-60">
+                    <EmployeeCombobox
+                      allowAll
+                      value={employeeFilter}
+                      onChange={(v) => {
+                        setEmployeeFilter(v)
+                        const next = new URLSearchParams(searchParams)
+                        if (v) next.set('employee_id', v)
+                        else next.delete('employee_id')
+                        setSearchParams(next, { replace: true })
+                      }}
+                    />
+                  </div>
+                </>
+              )}
               <div className="w-48">
                 <Select value={status} onValueChange={setStatus}>
                   <SelectTrigger>

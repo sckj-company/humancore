@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\EmployeeBonus;
 use App\Models\EmployeeContract;
 use App\Models\EmployeeLatenessEvent;
+use App\Models\EmployeeSalaryConfiguration;
 use App\Models\EmployeeSchedule;
 use App\Models\LeaveRequest;
 use App\Models\PayrollInssRule;
@@ -167,6 +168,9 @@ class PayrollEngineService
                 'overtime' => (function () use ($context, $amount, $effectiveBaseSalary): ?float {
                     if ($context->overtimeHours > 0 && $amount > 0) {
                         return round(abs($amount) / $context->overtimeHours, 2);
+                    }
+                    if ($context->salaryConfiguration?->overtime_hourly_rate !== null) {
+                        return (float) $context->salaryConfiguration->overtime_hourly_rate;
                     }
                     if ($context->employee->overtime_hourly_rate !== null) {
                         return (float) $context->employee->overtime_hourly_rate;
@@ -919,6 +923,7 @@ class PayrollEngineService
     {
         $context = new PayrollContext($employee, $contract, $period);
         $context->manualAdjustments = $manualAdjustments;
+        $context->salaryConfiguration = $employee->latestSalaryConfiguration()->first();
 
         $periodStart = new DateTimeImmutable($period->period_start->toDateString());
         $periodEnd = new DateTimeImmutable($period->period_end->toDateString());
@@ -1242,6 +1247,17 @@ class PayrollEngineService
         $employerInssBase = $baseSalary;
         $irtBase = $baseSalary;
 
+        if ($context->salaryConfiguration !== null) {
+            return $this->calculateSalaryComponentsFromConfig(
+                $context,
+                $context->salaryConfiguration,
+                $inssBase,
+                $employerInssBase,
+                $irtBase,
+                $componentAmounts,
+            );
+        }
+
         foreach ($context->salaryComponents->sortBy(fn ($assignment) => $assignment->component?->priority ?? 0) as $assignment) {
             $component = $assignment->component;
             if (! $component || in_array($component->code, ['base_salary', 'overtime'], true)) {
@@ -1481,6 +1497,272 @@ class PayrollEngineService
                 'rate' => null,
             ];
             $componentAmounts[$code] = $amount;
+        }
+
+        foreach (($context->manualAdjustments['extra_items'] ?? []) as $idx => $extraItem) {
+            if (($extraItem['type'] ?? 'earning') !== 'earning') {
+                continue;
+            }
+            $extraAmount = round(abs((float) ($extraItem['amount'] ?? 0)), 2);
+            if ($extraAmount <= 0) {
+                continue;
+            }
+            $breakdown[] = [
+                'code' => 'manual_earning_'.$idx,
+                'name' => (string) ($extraItem['name'] ?? 'Rendimento manual'),
+                'type' => 'earning',
+                'priority' => 90,
+                'amount' => $extraAmount,
+                'salary_component_id' => null,
+                'regulation_id' => null,
+                'base_amount' => null,
+                'quantity' => null,
+                'rate' => null,
+            ];
+            $inssBase += $extraAmount;
+            $employerInssBase += $extraAmount;
+            $irtBase += $extraAmount;
+            $componentAmounts['gross_salary'] += $extraAmount;
+        }
+
+        $context->inssBase = $inssBase;
+        $context->employerInssBase = $employerInssBase;
+        $context->irtBase = $irtBase;
+
+        return $breakdown;
+    }
+
+    protected function calculateSalaryComponentsFromConfig(
+        PayrollContext $context,
+        EmployeeSalaryConfiguration $config,
+        float $inssBase,
+        float $employerInssBase,
+        float $irtBase,
+        array $componentAmounts,
+    ): array {
+        $breakdown = [];
+        $manualComponents = $context->manualAdjustments['components'] ?? [];
+
+        $entries = [
+            [
+                'code' => 'meal_allowance',
+                'name' => 'Subsídio de Alimentação',
+                'type' => 'benefit',
+                'priority' => 20,
+                'amount' => (float) $config->meal_allowance,
+                'period' => $config->meal_allowance_period ?: 'daily',
+            ],
+            [
+                'code' => 'transport_allowance',
+                'name' => 'Subsídio de Transporte',
+                'type' => 'benefit',
+                'priority' => 21,
+                'amount' => (float) $config->transport_allowance,
+                'period' => $config->transport_allowance_period ?: 'daily',
+            ],
+            [
+                'code' => 'housing_allowance',
+                'name' => 'Subsídio de Habitação',
+                'type' => 'benefit',
+                'priority' => 22,
+                'amount' => (float) $config->housing_allowance,
+                'period' => 'fixed',
+            ],
+            [
+                'code' => 'function_allowance',
+                'name' => 'Subsídio de Função',
+                'type' => 'earning',
+                'priority' => 23,
+                'amount' => (float) $config->function_allowance,
+                'period' => 'fixed',
+            ],
+            [
+                'code' => 'vacation_subsidy',
+                'name' => 'Subsídio de Férias',
+                'type' => 'benefit',
+                'priority' => 50,
+                'amount' => (float) $config->vacation_allowance,
+                'period' => 'fixed',
+            ],
+            [
+                'code' => 'christmas_subsidy',
+                'name' => 'Subsídio de Natal',
+                'type' => 'benefit',
+                'priority' => 51,
+                'amount' => (float) $config->christmas_allowance,
+                'period' => 'fixed',
+            ],
+            [
+                'code' => 'family_allowance',
+                'name' => 'Abono de Família',
+                'type' => 'benefit',
+                'priority' => 52,
+                'amount' => (float) $config->family_allowance,
+                'period' => 'fixed',
+            ],
+            [
+                'code' => 'additional_allowance',
+                'name' => 'Abono Adicional',
+                'type' => 'earning',
+                'priority' => 53,
+                'amount' => (float) $config->additional_allowance,
+                'period' => 'fixed',
+            ],
+            [
+                'code' => 'bonus',
+                'name' => 'Bónus / Prémio',
+                'type' => 'earning',
+                'priority' => 54,
+                'amount' => (float) $config->bonus_allowance,
+                'period' => 'fixed',
+            ],
+        ];
+
+        $handledCodes = ['base_salary', 'overtime', 'meal_subsidy', 'absence', 'lateness', 'inss', 'irt', 'employer_inss'];
+
+        foreach ($entries as $entry) {
+            $code = $entry['code'];
+            $handledCodes[] = $code;
+            $quantity = null;
+            $baseAmount = null;
+
+            if (array_key_exists($code, $manualComponents) && $manualComponents[$code] !== null) {
+                $amount = round(abs((float) $manualComponents[$code]), 2);
+            } else {
+                $unitRate = max(0.0, (float) $entry['amount']);
+                if ($unitRate <= 0) {
+                    continue;
+                }
+
+                if ($entry['period'] === 'daily') {
+                    $quantity = $context->workDays;
+                    $baseAmount = $unitRate;
+                    $amount = round($unitRate * $context->workDays, 2);
+                } elseif ($entry['period'] === 'weekly') {
+                    $quantity = round($context->workDays / 5, 2);
+                    $baseAmount = $unitRate;
+                    $amount = round($unitRate * $context->workDays / 5, 2);
+                } else {
+                    $amount = round($unitRate, 2);
+                }
+            }
+
+            if ($amount <= 0) {
+                continue;
+            }
+
+            $component = SalaryComponent::query()
+                ->where('tenant_id', $context->period->tenant_id)
+                ->where('code', $code)
+                ->with(['regulations' => function ($query) use ($context): void {
+                    $query->where('status', 'active')
+                        ->where('country_code', 'AO')
+                        ->where('regime_code', 'standard')
+                        ->whereDate('effective_from', '<=', $context->period->period_start)
+                        ->where(fn ($regulations) => $regulations->whereNull('effective_to')->orWhereDate('effective_to', '>=', $context->period->period_end))
+                        ->whereNotNull('validated_at')
+                        ->whereNotNull('validated_by')
+                        ->orderByDesc('version');
+                }])
+                ->first();
+
+            $regulation = $component?->regulations->first();
+            $defaultInssApplicable = ! in_array($code, self::DEFAULT_INSS_EXEMPT_CODES, true);
+            $employeeInssApplicable = (bool) ($regulation?->employee_inss_applicable ?? $defaultInssApplicable);
+            $employerInssApplicable = (bool) ($regulation?->employer_inss_applicable ?? $defaultInssApplicable);
+            $irtApplicable = (bool) ($regulation?->irt_applicable ?? ($component?->is_taxable ?? false));
+
+            if ($employeeInssApplicable) {
+                $inssBase += $amount;
+            }
+            if ($employerInssApplicable) {
+                $employerInssBase += $amount;
+            }
+            if ($irtApplicable) {
+                $irtBase += $amount;
+            }
+
+            $breakdown[] = [
+                'code' => $code,
+                'name' => $component?->name ?? $entry['name'],
+                'type' => $component?->type ?? $entry['type'],
+                'priority' => (int) ($component?->priority ?? $entry['priority']),
+                'amount' => $amount,
+                'salary_component_id' => $component?->id,
+                'regulation_id' => $regulation?->id,
+                'base_amount' => $baseAmount,
+                'quantity' => $quantity,
+                'rate' => null,
+            ];
+
+            $componentAmounts[$code] = $amount;
+            $componentAmounts['gross_salary'] += $amount;
+        }
+
+        foreach (($config->other_allowances ?? []) as $idx => $other) {
+            $otherAmount = round(abs((float) ($other['amount'] ?? 0)), 2);
+            $otherName = trim((string) ($other['name'] ?? ''));
+            if ($otherAmount <= 0 || $otherName === '') {
+                continue;
+            }
+
+            $code = 'other_allowance_'.$idx;
+            $handledCodes[] = $code;
+            $inssApplicable = (bool) ($other['inss_applicable'] ?? true);
+            $irtApplicable = (bool) ($other['irt_applicable'] ?? true);
+
+            if ($inssApplicable) {
+                $inssBase += $otherAmount;
+                $employerInssBase += $otherAmount;
+            }
+            if ($irtApplicable) {
+                $irtBase += $otherAmount;
+            }
+
+            $breakdown[] = [
+                'code' => $code,
+                'name' => $otherName,
+                'type' => 'earning',
+                'priority' => 60 + (int) $idx,
+                'amount' => $otherAmount,
+                'salary_component_id' => null,
+                'regulation_id' => null,
+                'base_amount' => null,
+                'quantity' => null,
+                'rate' => null,
+            ];
+
+            $componentAmounts[$code] = $otherAmount;
+            $componentAmounts['gross_salary'] += $otherAmount;
+        }
+
+        foreach ($manualComponents as $manualCode => $manualVal) {
+            $code = (string) $manualCode;
+            if ($manualVal === null || in_array($code, $handledCodes, true) || str_starts_with($code, 'deduction_')) {
+                continue;
+            }
+
+            $amount = round(abs((float) $manualVal), 2);
+            if ($amount <= 0) {
+                continue;
+            }
+
+            $breakdown[] = [
+                'code' => $code,
+                'name' => $code,
+                'type' => 'earning',
+                'priority' => 85,
+                'amount' => $amount,
+                'salary_component_id' => null,
+                'regulation_id' => null,
+                'base_amount' => null,
+                'quantity' => null,
+                'rate' => null,
+            ];
+            $inssBase += $amount;
+            $employerInssBase += $amount;
+            $irtBase += $amount;
+            $componentAmounts['gross_salary'] += $amount;
         }
 
         foreach (($context->manualAdjustments['extra_items'] ?? []) as $idx => $extraItem) {

@@ -69,7 +69,7 @@ const CONTRACT_TYPE_KEYS: Record<string, string> = {
   freelance: 'contractsPage.types.freelance',
 }
 
-export function ContractsPage() {
+export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: number; full_name: string } } = {}) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
@@ -77,7 +77,7 @@ export function ContractsPage() {
   const canManage = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager'])
 
   const [search, setSearch] = useState('')
-  const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [departmentId, setDepartmentId] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
@@ -116,7 +116,7 @@ export function ContractsPage() {
   })
 
   useEffect(() => {
-    const paramEmp = searchParams.get('employee_id') ?? ''
+    const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeId(paramEmp)
     setForm((p) => ({ ...p, employee_id: paramEmp }))
   }, [searchParams])
@@ -300,7 +300,8 @@ export function ContractsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
+      {!embeddedEmployee ? (
+        <PageHeader
         eyebrow={t('contractsPage.eyebrow')}
         title={t('contractsPage.title')}
         description={t('contractsPage.description')}
@@ -362,8 +363,18 @@ export function ContractsPage() {
           </div>
         }
       />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {canManage && (
+            <Button size="sm" onClick={openCreate}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              {t('contractsPage.newContract')}
+            </Button>
+          )}
+        </div>
+      )}
 
-      {query.data?.summary && (
+      {!embeddedEmployee && query.data?.summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <Card
             role="button"
@@ -453,7 +464,7 @@ export function ContractsPage() {
         </div>
       )}
 
-      {query.data?.summary && (query.data.summary.expired > 0 || query.data.summary.terminated > 0 || query.data.summary.inactive > 0) && (
+      {!embeddedEmployee && query.data?.summary && (query.data.summary.expired > 0 || query.data.summary.terminated > 0 || query.data.summary.inactive > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
           <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
             <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -530,39 +541,43 @@ export function ContractsPage() {
               placeholder={t('contractsPage.searchPlaceholder')}
             />
           </div>
-          <div className="w-[220px] space-y-1.5">
-            <Label className="text-xs">{t('contractsPage.employee')}</Label>
-            <EmployeeCombobox
-              allowAll
-              value={employeeId}
-              onChange={(v) => {
-                setEmployeeId(v)
-                setPage(1)
-                const next = new URLSearchParams(searchParams)
-                if (v) next.set('employee_id', v)
-                else next.delete('employee_id')
-                setSearchParams(next, { replace: true })
-              }}
-            />
-          </div>
-          <div className="w-[180px] space-y-1.5">
-            <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })}</Label>
-            <Select
-              value={departmentId}
-              onValueChange={(v) => {
-                setDepartmentId(v)
-                setPage(1)
-              }}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('contractsPage.all')}</SelectItem>
-                {departments.map((d) => (
-                  <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!embeddedEmployee && (
+            <>
+              <div className="w-[220px] space-y-1.5">
+                <Label className="text-xs">{t('contractsPage.employee')}</Label>
+                <EmployeeCombobox
+                  allowAll
+                  value={employeeId}
+                  onChange={(v) => {
+                    setEmployeeId(v)
+                    setPage(1)
+                    const next = new URLSearchParams(searchParams)
+                    if (v) next.set('employee_id', v)
+                    else next.delete('employee_id')
+                    setSearchParams(next, { replace: true })
+                  }}
+                />
+              </div>
+              <div className="w-[180px] space-y-1.5">
+                <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })}</Label>
+                <Select
+                  value={departmentId}
+                  onValueChange={(v) => {
+                    setDepartmentId(v)
+                    setPage(1)
+                  }}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t('contractsPage.all')}</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('contractsPage.type')}</Label>
             <Select

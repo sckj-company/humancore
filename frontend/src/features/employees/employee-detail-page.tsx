@@ -6,7 +6,7 @@ import {
   ArrowLeft, Mail, Phone, MapPin, Calendar, FileText, Briefcase, Trash2, Eye,
   Download, Plus, Upload, ExternalLink, FileCheck, AlertCircle, Building2, User,
   CreditCard, Clock, CheckCircle2, DollarSign, Loader2, Sun, Moon, UserCheck,
-  Activity, RotateCcw, ChevronRight, Save, BedDouble, PowerOff, Pencil, UploadCloud, X, FileWarning, FileDown, ZoomIn, ZoomOut, Package, Scale,
+  Activity, RotateCcw, ChevronRight, Save, BedDouble, PowerOff, Pencil, UploadCloud, X, FileWarning, FileDown, ZoomIn, ZoomOut, Package, Scale, SlidersHorizontal, PanelRightOpen,
 } from 'lucide-react'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { compressImageIfNeeded } from '@/lib/file-upload'
@@ -34,6 +34,8 @@ import { EmployeePayrollTab } from '@/features/employees/employee-payroll-tab'
 import { EmployeeEducationTab } from '@/features/employees/components/employee-education-tab'
 import { EmployeeAssetsTab } from '@/features/employees/components/employee-assets-tab'
 import { ContractTerminationDialog } from '@/features/employees/components/contract-termination-dialog'
+import { EmployeeModuleSheet, type EmployeeModuleTarget } from '@/features/employees/components/employee-module-sheet'
+import { EmployeeSalaryConfigSheet } from '@/features/employees/components/employee-salary-config-sheet'
 import { ContextualChatButton } from '@/features/chat/components/contextual-chat-button'
 
 const statusColors: Record<string, string> = { active: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20', inactive: 'bg-muted text-muted-foreground border-border', on_leave: 'bg-blue-500/10 text-blue-600 border-blue-500/20', probation: 'bg-amber-500/10 text-amber-600 border-amber-500/20', suspended: 'bg-rose-500/10 text-rose-600 border-rose-500/20', terminated: 'bg-red-500/10 text-red-600 border-red-500/20' }
@@ -122,6 +124,8 @@ export function EmployeeDetailPage() {
 
   const [previewDoc, setPreviewDoc] = useState<EmployeeDocument | null>(null)
   const [previewZoom, setPreviewZoom] = useState(1)
+  const [activeModulePanel, setActiveModulePanel] = useState<EmployeeModuleTarget | null>(null)
+  const [isSalaryConfigOpen, setIsSalaryConfigOpen] = useState(false)
   const [downloadingId, setDownloadingId] = useState<number | null>(null)
   const [isUploadOpen, setIsUploadOpen] = useState(false)
   const [uploadFormData, setUploadFormData] = useState({ name: '', document_type: 'other', expiry_date: '', notes: '' })
@@ -882,6 +886,17 @@ export function EmployeeDetailPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2 shrink-0 [&>button]:h-auto [&>button]:min-h-9 [&>button]:whitespace-normal [&>button]:text-center">
+              {canViewPayroll && (
+                <Button
+                  size="sm"
+                  variant="default"
+                  className="gap-1.5"
+                  onClick={() => setIsSalaryConfigOpen(true)}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Configuração de Salário
+                </Button>
+              )}
               <ContextualChatButton
                 contextType="employee"
                 contextId={data.id}
@@ -1144,14 +1159,22 @@ export function EmployeeDetailPage() {
         </div>
 
         <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Registos e Módulos do Funcionário</CardTitle>
-            <CardDescription>Abra qualquer módulo já filtrado para este funcionário para consultar registos ou gerar relatórios.</CardDescription>
+          <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">Registos e Módulos do Funcionário</CardTitle>
+              <CardDescription>Abra qualquer módulo já filtrado para este funcionário num painel lateral para consultar registos ou gerar relatórios.</CardDescription>
+            </div>
+            {canViewPayroll && (
+              <Button size="sm" variant="default" className="gap-1.5" onClick={() => setIsSalaryConfigOpen(true)}>
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Configuração de Salário
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { label: 'Contratos', href: `/contracts?employee_id=${data.id}` },
-              { label: 'Subsídios & Histórico Salarial', href: `/payroll/employee-remuneration?employee_id=${data.id}` },
+              { label: 'Configuração Salarial & Histórico', href: `/payroll/employee-remuneration?employee_id=${data.id}` },
               { label: 'Activos & Bens', href: `/assets?employee_id=${data.id}` },
               { label: 'Documentos', href: `/documents?employee_id=${data.id}` },
               { label: 'Educação & Advertências', href: `/educations?employee_id=${data.id}` },
@@ -1164,15 +1187,23 @@ export function EmployeeDetailPage() {
               { label: 'Vales', href: `/deductions/advances?employee_id=${data.id}` },
               { label: 'Multas', href: `/deductions/fines?employee_id=${data.id}` },
               { label: 'Débitos', href: `/deductions/debits?employee_id=${data.id}` },
+              { label: 'Outros Descontos', href: `/deductions/others?employee_id=${data.id}` },
               { label: 'Bónus de Desempenho', href: `/bonuses/performance?employee_id=${data.id}` },
               { label: 'Bónus Caminha Juntos', href: `/bonuses/caminha-juntos?employee_id=${data.id}` },
+              { label: 'Outros Bónus', href: `/bonuses/others?employee_id=${data.id}` },
+              { label: 'Avaliação Mensal', href: `/performance/monthly?employee_id=${data.id}` },
+              { label: 'Avaliação Anual & Caminhamos Juntos', href: `/performance/annual?employee_id=${data.id}` },
               { label: 'Benefícios', href: `/benefits?employee_id=${data.id}` },
             ].map((item) => (
-              <Button key={item.href} asChild variant="outline" className="justify-between">
-                <Link to={item.href}>
-                  <span className="truncate">{item.label}</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                </Link>
+              <Button
+                key={item.href}
+                type="button"
+                variant="outline"
+                className="justify-between"
+                onClick={() => setActiveModulePanel(item)}
+              >
+                <span className="truncate">{item.label}</span>
+                <PanelRightOpen className="h-3.5 w-3.5 shrink-0 opacity-60" />
               </Button>
             ))}
           </CardContent>
@@ -2151,6 +2182,25 @@ export function EmployeeDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <EmployeeModuleSheet
+        target={activeModulePanel}
+        employee={data}
+        currency={currency}
+        canManageAllowances={canManageAllowances}
+        canManageDeductions={canManageDeductions}
+        canViewDeductions={canViewDeductions}
+        onClose={() => setActiveModulePanel(null)}
+      />
+
+      <EmployeeSalaryConfigSheet
+        employeeId={data.id}
+        employeeName={data.full_name}
+        currency={currency}
+        open={isSalaryConfigOpen}
+        onOpenChange={setIsSalaryConfigOpen}
+        canManage={canManageAllowances}
+      />
     </div>
   )
 }

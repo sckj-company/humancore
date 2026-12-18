@@ -179,9 +179,8 @@ const tenantGroups: NavGroup[] = [
     icon: Wallet,
     items: [
       { titleKey: 'nav.payroll_periods', defaultTitle: 'Períodos Salariais', href: '/payroll', icon: Wallet, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll', exact: true },
-      { titleKey: 'nav.employee_remuneration', defaultTitle: 'Subsídios & Histórico', href: '/payroll/employee-remuneration', icon: CircleDollarSign, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll' },
+      { titleKey: 'nav.employee_remuneration', defaultTitle: 'Configuração Salarial & Histórico', href: '/payroll/employee-remuneration', icon: CircleDollarSign, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll' },
       { titleKey: 'nav.payroll_inss', defaultTitle: 'Comparação INSS', href: '/payroll/inss', icon: Landmark, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll' },
-      { titleKey: 'nav.salaryComponents', defaultTitle: 'Componentes Salariais', href: '/settings/payroll-components', icon: CircleDollarSign, roles: ['admin', 'hr-manager'], permission: 'view_any_salary-component', planFeature: 'salary_regulations' },
       { titleKey: 'nav.tax_rules_inss', defaultTitle: 'Regras INSS', href: '/settings/payroll-tax-rules/inss', icon: ShieldCheck, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll_inss_irt_custom' },
       { titleKey: 'nav.tax_rules_irt', defaultTitle: 'Tabelas IRT', href: '/settings/payroll-tax-rules/irt', icon: Scale, roles: ['admin', 'hr-manager'], permission: 'view_any_payroll', planFeature: 'payroll_inss_irt_custom' },
     ],
@@ -217,7 +216,6 @@ const tenantGroups: NavGroup[] = [
     defaultTitle: 'Configurações',
     icon: Settings,
     items: [
-      { titleKey: 'nav.settings_remuneration', defaultTitle: 'Remuneração & Subsídios', href: '/settings/remuneration', icon: SlidersHorizontal, roles: ['admin'], permission: 'view_any_setting' },
       { titleKey: 'nav.settings_discounts', defaultTitle: 'Regras de Descontos', href: '/settings/discounts', icon: Receipt, roles: ['admin'], permission: 'view_any_setting' },
       { titleKey: 'nav.settings_documents', defaultTitle: 'Modelos de Documentos', href: '/settings/documents', icon: FileText, roles: ['admin'], permission: 'view_any_setting' },
       { titleKey: 'nav.emailTemplates', defaultTitle: 'Templates de Email', href: '/email-templates', icon: Mail, roles: ['admin'], permission: 'view_any_email-template', planFeature: 'email_templates' },

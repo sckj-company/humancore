@@ -20,7 +20,7 @@ class CaminhamosJuntosController extends BaseController
         $year = $request->integer('year', (int) now()->format('Y'));
         $departmentId = $request->filled('department_id') ? $request->integer('department_id') : null;
         $search = $request->filled('search') ? (string) $request->string('search') : null;
-        $allowedDepartmentIds = $request->user()->accessibleDepartmentIdsFor('view_any_performance');
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
 
         $result = $service->getAnnualOverview(
             tenant_id(),

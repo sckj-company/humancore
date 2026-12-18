@@ -109,7 +109,7 @@ function toPayload(form: BenefitFormState) {
   }
 }
 
-export function BenefitsPage() {
+export function BenefitsPage({ embeddedEmployee }: { embeddedEmployee?: { id: number; full_name: string } } = {}) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
@@ -120,14 +120,16 @@ export function BenefitsPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
-  const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeFilter, setEmployeeFilter] = useState(() =>
+    embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''),
+  )
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editTarget, setEditTarget] = useState<Benefit | null>(null)
   const qc = useQueryClient()
 
   useEffect(() => {
-    setEmployeeFilter(searchParams.get('employee_id') ?? '')
-  }, [searchParams])
+    setEmployeeFilter(embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
+  }, [embeddedEmployee, searchParams])
 
   const benefits = useQuery({
     queryKey: ['benefits', search, statusFilter, typeFilter, employeeFilter],
@@ -162,28 +164,46 @@ export function BenefitsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow={t('benefitsPage.eyebrow')}
-        title={t('benefitsPage.title')}
-        description={t('benefitsPage.description')}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ReportExportBar
-              endpoint="benefits/report.pdf"
-              filenamePrefix="relatorio-beneficios"
-              selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              filters={{
-                search: search || undefined,
-                status: statusFilter !== 'all' ? statusFilter : undefined,
-                benefit_type: typeFilter !== 'all' ? typeFilter : undefined,
-                employee_id: employeeFilter ? Number(employeeFilter) : undefined,
-              }}
-            />
-            {canCreate ? <NewBenefitDialog onCreated={() => benefits.refetch()} /> : undefined}
-          </div>
-        }
-      />
+      {!embeddedEmployee ? (
+        <PageHeader
+          eyebrow={t('benefitsPage.eyebrow')}
+          title={t('benefitsPage.title')}
+          description={t('benefitsPage.description')}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportExportBar
+                endpoint="benefits/report.pdf"
+                filenamePrefix="relatorio-beneficios"
+                selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
+                filters={{
+                  search: search || undefined,
+                  status: statusFilter !== 'all' ? statusFilter : undefined,
+                  benefit_type: typeFilter !== 'all' ? typeFilter : undefined,
+                  employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+                }}
+              />
+              {canCreate ? <NewBenefitDialog onCreated={() => benefits.refetch()} /> : undefined}
+            </div>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ReportExportBar
+            endpoint="benefits/report.pdf"
+            filenamePrefix="relatorio-beneficios"
+            selectedIds={selectedIds}
+            onClearSelection={() => setSelectedIds([])}
+            filters={{
+              search: search || undefined,
+              status: statusFilter !== 'all' ? statusFilter : undefined,
+              benefit_type: typeFilter !== 'all' ? typeFilter : undefined,
+              employee_id: embeddedEmployee.id,
+            }}
+          />
+          {canCreate ? <NewBenefitDialog onCreated={() => benefits.refetch()} /> : undefined}
+        </div>
+      )}
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -195,20 +215,22 @@ export function BenefitsPage() {
               placeholder={t('benefitsPage.searchPlaceholder')}
             />
           </div>
-          <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">{t('benefitsPage.employee')}</Label>
-            <EmployeeCombobox
-              allowAll
-              value={employeeFilter}
-              onChange={(v) => {
-                setEmployeeFilter(v)
-                const next = new URLSearchParams(searchParams)
-                if (v) next.set('employee_id', v)
-                else next.delete('employee_id')
-                setSearchParams(next, { replace: true })
-              }}
-            />
-          </div>
+          {!embeddedEmployee && (
+            <div className="w-[240px] space-y-1.5">
+              <Label className="text-xs">{t('benefitsPage.employee')}</Label>
+              <EmployeeCombobox
+                allowAll
+                value={employeeFilter}
+                onChange={(v) => {
+                  setEmployeeFilter(v)
+                  const next = new URLSearchParams(searchParams)
+                  if (v) next.set('employee_id', v)
+                  else next.delete('employee_id')
+                  setSearchParams(next, { replace: true })
+                }}
+              />
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('benefitsPage.type')}</Label>
             <Select value={typeFilter} onValueChange={setTypeFilter}>

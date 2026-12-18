@@ -51,7 +51,7 @@ const STAGE_BADGES: Record<string, { label: string; variant: 'secondary' | 'info
   paid_partial_50: { label: 'Pago 50% (Acordo Mútuo)', variant: 'success' },
 }
 
-export function CaminhamosJuntosTab({ year, search }: { year: number; search: string }) {
+export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year: number; search: string; embeddedEmployeeId?: number }) {
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_performance')
@@ -167,7 +167,10 @@ export function CaminhamosJuntosTab({ year, search }: { year: number; search: st
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao publicar regulamento.')),
   })
 
-  const rows = overviewQuery.data?.employees ?? []
+  const allRows = overviewQuery.data?.employees ?? []
+  const rows = embeddedEmployeeId
+    ? allRows.filter((r) => r.employee_id === embeddedEmployeeId)
+    : allRows
   const regulation = overviewQuery.data?.regulation
 
   return (
@@ -192,12 +195,12 @@ export function CaminhamosJuntosTab({ year, search }: { year: number; search: st
             {canCreate && (
               <Button
                 size="sm"
-                onClick={() => preEvalMutation.mutate(undefined)}
+                onClick={() => preEvalMutation.mutate(embeddedEmployeeId ? [embeddedEmployeeId] : undefined)}
                 disabled={preEvalMutation.isPending || rows.filter((r) => r.is_eligible).length === 0}
               >
                 {preEvalMutation.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
                 <Send className="mr-1.5 h-4 w-4" />
-                1. Pré-avaliar Elegíveis (Lote)
+                {embeddedEmployeeId ? '1. Pré-avaliar Funcionário' : '1. Pré-avaliar Elegíveis (Lote)'}
               </Button>
             )}
           </div>

@@ -4,6 +4,7 @@ namespace App\Services\Payroll;
 
 use App\Models\Employee;
 use App\Models\EmployeeContract;
+use App\Models\EmployeeSalaryConfiguration;
 use App\Models\PayrollInssRule;
 use App\Models\PayrollIrtTable;
 use App\Models\PayrollPeriod;
@@ -23,6 +24,8 @@ class PayrollContext
     public Collection $salaryComponents;
 
     public Collection $deductions;
+
+    public ?EmployeeSalaryConfiguration $salaryConfiguration = null;
 
     public ?PayrollInssRule $inssRule = null;
 
@@ -97,6 +100,10 @@ class PayrollContext
         $manualComponents = $this->manualAdjustments['components'] ?? [];
         if (array_key_exists('base_salary', $manualComponents) && $manualComponents['base_salary'] !== null) {
             return round(max(0, (float) $manualComponents['base_salary']), 2);
+        }
+
+        if ($this->salaryConfiguration !== null) {
+            return round(max(0, (float) $this->salaryConfiguration->base_salary), 2);
         }
 
         return round(max(0, (float) ($this->contract?->base_salary ?? 0)), 2);

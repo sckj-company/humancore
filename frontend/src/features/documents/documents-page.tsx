@@ -34,19 +34,19 @@ import type { EmployeeDocument, Paginated } from '@/types'
 
 const DOC_TYPES = ['id_card_front', 'id_card_back', 'id', 'contract', 'certification', 'medical', 'tax', 'bank', 'education', 'other']
 
-export function DocumentsPage() {
+export function DocumentsPage({ embeddedEmployee }: { embeddedEmployee?: { id: number; full_name: string } } = {}) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
   const isHr = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager'])
-  const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeFilter, setEmployeeFilter] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [docTypeFilter, setDocTypeFilter] = useState('all')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [previewDoc, setPreviewDoc] = useState<EmployeeDocument | null>(null)
 
   useEffect(() => {
-    setEmployeeFilter(searchParams.get('employee_id') ?? '')
-  }, [searchParams])
+    setEmployeeFilter(embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
+  }, [embeddedEmployee, searchParams])
 
   const params: Record<string, string | number> = { per_page: 50 }
   if (employeeFilter) params.employee_id = Number(employeeFilter)
@@ -69,43 +69,61 @@ export function DocumentsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t('documents.title')}
-        description={t('documents.description')}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ReportExportBar
-              endpoint="documents/report.pdf"
-              filenamePrefix="relatorio-documentos"
-              selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              filters={{
-                employee_id: employeeFilter ? Number(employeeFilter) : undefined,
-                document_type: docTypeFilter !== 'all' ? docTypeFilter : undefined,
-              }}
-            />
-            {isHr ? <UploadDialog refetch={refetch} /> : undefined}
-          </div>
-        }
-      />
+      {!embeddedEmployee ? (
+        <PageHeader
+          title={t('documents.title')}
+          description={t('documents.description')}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportExportBar
+                endpoint="documents/report.pdf"
+                filenamePrefix="relatorio-documentos"
+                selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
+                filters={{
+                  employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+                  document_type: docTypeFilter !== 'all' ? docTypeFilter : undefined,
+                }}
+              />
+              {isHr ? <UploadDialog refetch={refetch} /> : undefined}
+            </div>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ReportExportBar
+            endpoint="documents/report.pdf"
+            filenamePrefix="relatorio-documentos"
+            selectedIds={selectedIds}
+            onClearSelection={() => setSelectedIds([])}
+            filters={{
+              employee_id: embeddedEmployee.id,
+              document_type: docTypeFilter !== 'all' ? docTypeFilter : undefined,
+            }}
+          />
+          {isHr ? <UploadDialog refetch={refetch} /> : undefined}
+        </div>
+      )}
 
       {isHr && (
         <Card>
           <CardContent className="flex flex-wrap items-end gap-3 pt-6">
-            <div className="w-[260px] space-y-1.5">
-              <Label className="text-xs">{t('documents.employee')}</Label>
-              <EmployeeCombobox
-                allowAll
-                value={employeeFilter}
-                onChange={(v) => {
-                  setEmployeeFilter(v)
-                  const next = new URLSearchParams(searchParams)
-                  if (v) next.set('employee_id', v)
-                  else next.delete('employee_id')
-                  setSearchParams(next, { replace: true })
-                }}
-              />
-            </div>
+            {!embeddedEmployee && (
+              <div className="w-[260px] space-y-1.5">
+                <Label className="text-xs">{t('documents.employee')}</Label>
+                <EmployeeCombobox
+                  allowAll
+                  value={employeeFilter}
+                  onChange={(v) => {
+                    setEmployeeFilter(v)
+                    const next = new URLSearchParams(searchParams)
+                    if (v) next.set('employee_id', v)
+                    else next.delete('employee_id')
+                    setSearchParams(next, { replace: true })
+                  }}
+                />
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label className="text-xs">{t('documents.type')}</Label>
               <Select value={docTypeFilter} onValueChange={setDocTypeFilter}>

@@ -28,14 +28,20 @@ function fmtMoney(val: number) {
   return new Intl.NumberFormat('pt-AO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val)
 }
 
-export function PerformanceAnnualPage() {
+export function PerformanceAnnualPage({
+  embeddedEmployee,
+  defaultProgramTab = 'caminhamos_juntos',
+}: {
+  embeddedEmployee?: { id: number; full_name: string }
+  defaultProgramTab?: 'caminhamos_juntos' | 'classic'
+} = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_performance')
 
   const currentYear = new Date().getFullYear()
-  const [programTab, setProgramTab] = useState<'caminhamos_juntos' | 'classic'>('caminhamos_juntos')
+  const [programTab, setProgramTab] = useState<'caminhamos_juntos' | 'classic'>(defaultProgramTab)
   const [year, setYear] = useState<number>(currentYear)
   const [search, setSearch] = useState('')
   const [calcTarget, setCalcTarget] = useState<AnnualPerformanceSummaryRow | null>(null)
@@ -92,14 +98,19 @@ export function PerformanceAnnualPage() {
     setNotes('')
   }
 
-  const rows = summaryQuery.data ?? []
+  const allRows = summaryQuery.data ?? []
+  const rows = embeddedEmployee
+    ? allRows.filter((r) => r.employee_id === embeddedEmployee.id)
+    : allRows
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t('performance.annual.title')}
-        description={t('performance.annual.description')}
-      />
+      {!embeddedEmployee && (
+        <PageHeader
+          title={t('performance.annual.title')}
+          description={t('performance.annual.description')}
+        />
+      )}
 
       <div className="flex flex-wrap gap-2">
         <Button
@@ -129,19 +140,21 @@ export function PerformanceAnnualPage() {
               onChange={(e) => setYear(Number(e.target.value) || currentYear)}
             />
           </div>
-          <div className="flex-1 min-w-[220px] space-y-1.5">
-            <Label className="text-xs">{t('performance.annual.searchEmployeeLabel')}</Label>
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('performance.annual.searchEmployeePlaceholder')}
-            />
-          </div>
+          {!embeddedEmployee && (
+            <div className="flex-1 min-w-[220px] space-y-1.5">
+              <Label className="text-xs">{t('performance.annual.searchEmployeeLabel')}</Label>
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('performance.annual.searchEmployeePlaceholder')}
+              />
+            </div>
+          )}
         </CardContent>
       </Card>
 
       {programTab === 'caminhamos_juntos' ? (
-        <CaminhamosJuntosTab year={year} search={search} />
+        <CaminhamosJuntosTab year={year} search={search} embeddedEmployeeId={embeddedEmployee?.id} />
       ) : summaryQuery.isLoading ? (
         <LoadingState />
       ) : summaryQuery.isError ? (

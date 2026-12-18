@@ -33,6 +33,10 @@ class SubsidyRule extends AbstractPayrollRule
 
     public function applies(PayrollContext $context): bool
     {
+        if ($context->salaryConfiguration !== null) {
+            return false;
+        }
+
         if (array_key_exists('meal_allowance', $context->manualAdjustments['components'] ?? [])
             && $context->manualAdjustments['components']['meal_allowance'] !== null) {
             return false;

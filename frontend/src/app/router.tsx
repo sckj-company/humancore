@@ -183,8 +183,8 @@ export function AppRouter() {
           <Route path="/reports/payroll" element={<TenantRoute><ReportsPage section="payroll" /></TenantRoute>} />
           <Route path="/reports/attendance" element={<TenantRoute><ReportsPage section="attendance" /></TenantRoute>} />
 
-          <Route path="/settings" element={<Navigate to="/settings/remuneration" replace />} />
-          <Route path="/settings/remuneration" element={<SettingsPage section="remuneration" />} />
+          <Route path="/settings" element={<Navigate to="/settings/discounts" replace />} />
+          <Route path="/settings/remuneration" element={<Navigate to="/settings/discounts" replace />} />
           <Route path="/settings/discounts" element={<SettingsPage section="discounts" />} />
           <Route path="/settings/documents" element={<SettingsPage section="documents" />} />
           <Route path="/settings/billing" element={<TenantRoute><BillingPage /></TenantRoute>} />

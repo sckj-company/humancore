@@ -47,9 +47,10 @@ interface AttendanceRow {
 
 interface AttendanceFilteredPageProps {
   statusFilter: 'late' | 'absent'
+  embeddedEmployee?: { id: number; full_name: string }
 }
 
-export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageProps) {
+export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: AttendanceFilteredPageProps) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
@@ -57,13 +58,13 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
   const canManage = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager', 'manager'])
 
   const [search, setSearch] = useState('')
-  const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [manualForm, setManualForm] = useState({
-    employee_id: '',
+    employee_id: embeddedEmployee ? String(embeddedEmployee.id) : '',
     shift_id: '',
     date: new Date().toISOString().slice(0, 10),
     clock_in: statusFilter === 'late' ? '08:30' : '',
@@ -73,11 +74,11 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
   })
 
   useEffect(() => {
-    const paramEmp = searchParams.get('employee_id') ?? ''
+    const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeId(paramEmp)
     setSelectedIds([])
     setManualForm((prev) => ({ ...prev, employee_id: paramEmp, shift_id: '' }))
-  }, [statusFilter, searchParams])
+  }, [statusFilter, embeddedEmployee, searchParams])
 
   const { data: scheduleData } = useQuery({
     queryKey: ['attendance-filtered-schedules', manualForm.employee_id],
@@ -151,34 +152,58 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow={t('attendanceFilteredPage.eyebrow')}
-        title={title}
-        description={description}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ReportExportBar
-              endpoint="attendance/list-report.pdf"
-              filenamePrefix={isLate ? 'relatorio-atrasos' : 'relatorio-faltas-injustificadas'}
-              selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              filters={{
-                status: statusFilter,
-                employee_id: employeeId ? Number(employeeId) : undefined,
-                date_from: dateFrom || undefined,
-                date_to: dateTo || undefined,
-                search: search || undefined,
-              }}
-            />
-            {canManage && (
-              <Button onClick={() => setDialogOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                {isLate ? t('attendanceFilteredPage.registerLate') : t('attendanceFilteredPage.registerAbsent')}
-              </Button>
-            )}
-          </div>
-        }
-      />
+      {!embeddedEmployee ? (
+        <PageHeader
+          eyebrow={t('attendanceFilteredPage.eyebrow')}
+          title={title}
+          description={description}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportExportBar
+                endpoint="attendance/list-report.pdf"
+                filenamePrefix={isLate ? 'relatorio-atrasos' : 'relatorio-faltas-injustificadas'}
+                selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
+                filters={{
+                  status: statusFilter,
+                  employee_id: employeeId ? Number(employeeId) : undefined,
+                  date_from: dateFrom || undefined,
+                  date_to: dateTo || undefined,
+                  search: search || undefined,
+                }}
+              />
+              {canManage && (
+                <Button onClick={() => setDialogOpen(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  {isLate ? t('attendanceFilteredPage.registerLate') : t('attendanceFilteredPage.registerAbsent')}
+                </Button>
+              )}
+            </div>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ReportExportBar
+            endpoint="attendance/list-report.pdf"
+            filenamePrefix={isLate ? 'relatorio-atrasos' : 'relatorio-faltas-injustificadas'}
+            selectedIds={selectedIds}
+            onClearSelection={() => setSelectedIds([])}
+            filters={{
+              status: statusFilter,
+              employee_id: embeddedEmployee.id,
+              date_from: dateFrom || undefined,
+              date_to: dateTo || undefined,
+              search: search || undefined,
+            }}
+          />
+          {canManage && (
+            <Button size="sm" onClick={() => setDialogOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              {isLate ? t('attendanceFilteredPage.registerLate') : t('attendanceFilteredPage.registerAbsent')}
+            </Button>
+          )}
+        </div>
+      )}
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -190,20 +215,22 @@ export function AttendanceFilteredPage({ statusFilter }: AttendanceFilteredPageP
               placeholder={t('attendanceFilteredPage.searchPlaceholder')}
             />
           </div>
-          <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">{t('attendanceFilteredPage.employee')}</Label>
-            <EmployeeCombobox
-              allowAll
-              value={employeeId}
-              onChange={(v) => {
-                setEmployeeId(v)
-                const next = new URLSearchParams(searchParams)
-                if (v) next.set('employee_id', v)
-                else next.delete('employee_id')
-                setSearchParams(next, { replace: true })
-              }}
-            />
-          </div>
+          {!embeddedEmployee && (
+            <div className="w-[240px] space-y-1.5">
+              <Label className="text-xs">{t('attendanceFilteredPage.employee')}</Label>
+              <EmployeeCombobox
+                allowAll
+                value={employeeId}
+                onChange={(v) => {
+                  setEmployeeId(v)
+                  const next = new URLSearchParams(searchParams)
+                  if (v) next.set('employee_id', v)
+                  else next.delete('employee_id')
+                  setSearchParams(next, { replace: true })
+                }}
+              />
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('attendanceFilteredPage.from')}</Label>
             <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-[150px]" />

@@ -393,13 +393,6 @@ export function PayrollTaxRulesPage({
                     <ShieldCheck className="h-3 w-3 text-primary" />
                     {t('payrollTaxRulesPage.legalValidationNotice')}
                   </span>
-                  <Link
-                    to="/settings/payroll-components"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-3 py-1 text-primary hover:bg-primary/10 transition-colors font-medium"
-                  >
-                    <FileCheck2 className="h-3 w-3" />
-                    {t('payrollTaxRulesPage.manageComponentIncidences')}
-                  </Link>
                 </div>
               </div>
             </div>

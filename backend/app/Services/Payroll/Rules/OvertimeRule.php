@@ -42,6 +42,10 @@ class OvertimeRule extends AbstractPayrollRule
             return round($amount, 2);
         }
 
+        if ($context->salaryConfiguration !== null && $context->salaryConfiguration->overtime_hourly_rate !== null) {
+            return round($amount + ((float) $context->salaryConfiguration->overtime_hourly_rate * $context->unpricedOvertimeHours), 2);
+        }
+
         if ($context->employee->overtime_hourly_rate !== null) {
             return round($amount + ((float) $context->employee->overtime_hourly_rate * $context->unpricedOvertimeHours), 2);
         }

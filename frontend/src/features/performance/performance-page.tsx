@@ -29,7 +29,7 @@ import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/s
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import type { Department, Employee, MonthlyAttendanceScoreResult, PerformanceEvaluation, PerformanceStatus, PerformanceTargetType, Position, Paginated } from '@/types'
 
-export function PerformancePage() {
+export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id: number; full_name: string } } = {}) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_performance')
@@ -42,12 +42,13 @@ export function PerformancePage() {
   const [monthFilter, setMonthFilter] = useState<string>('')
 
   const evaluations = useQuery({
-    queryKey: ['performance', 'monthly', search, targetTypeFilter, statusFilter, monthFilter],
+    queryKey: ['performance', 'monthly', embeddedEmployee?.id ?? null, search, targetTypeFilter, statusFilter, monthFilter],
     queryFn: () =>
       api.get<Paginated<PerformanceEvaluation>>('performance', {
         cycle: 'monthly',
-        search: search || undefined,
-        target_type: targetTypeFilter !== 'all' ? targetTypeFilter : undefined,
+        employee_id: embeddedEmployee?.id || undefined,
+        search: embeddedEmployee ? undefined : (search || undefined),
+        target_type: embeddedEmployee ? 'employee' : (targetTypeFilter !== 'all' ? targetTypeFilter : undefined),
         status: statusFilter !== 'all' ? statusFilter : undefined,
         reference_month: monthFilter || undefined,
         per_page: 30,
@@ -56,41 +57,57 @@ export function PerformancePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t('performance.monthlyTitle')}
-        description={t('performance.monthlyDescription')}
-        actions={
-          canCreate ? (
-            <div className="flex flex-wrap gap-2">
-              <BulkMonthlyDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
-              <NewEvaluationDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
-            </div>
-          ) : undefined
-        }
-      />
+      {!embeddedEmployee ? (
+        <PageHeader
+          title={t('performance.monthlyTitle')}
+          description={t('performance.monthlyDescription')}
+          actions={
+            canCreate ? (
+              <div className="flex flex-wrap gap-2">
+                <BulkMonthlyDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
+                <NewEvaluationDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
+              </div>
+            ) : undefined
+          }
+        />
+      ) : (
+        canCreate && (
+          <div className="flex justify-end">
+            <NewEvaluationDialog
+              defaultMonth={monthFilter || currentMonth}
+              embeddedEmployee={embeddedEmployee}
+              onCreated={() => evaluations.refetch()}
+            />
+          </div>
+        )
+      )}
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
-          <div className="flex-1 min-w-[200px] space-y-1.5">
-            <Label className="text-xs">{t('common.search')}</Label>
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('performance.searchPlaceholder')}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">{t('performance.targetTypeLabel', { defaultValue: 'Avaliado' })}</Label>
-            <Select value={targetTypeFilter} onValueChange={(v) => setTargetTypeFilter(v as 'all' | PerformanceTargetType)}>
-              <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('common.all')}</SelectItem>
-                <SelectItem value="employee">{t('performance.targets.employee', { defaultValue: 'Funcionário' })}</SelectItem>
-                <SelectItem value="department">{t('performance.targets.department', { defaultValue: 'Departamento' })}</SelectItem>
-                <SelectItem value="position">{t('performance.targets.position', { defaultValue: 'Cargo' })}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          {!embeddedEmployee && (
+            <>
+              <div className="flex-1 min-w-[200px] space-y-1.5">
+                <Label className="text-xs">{t('common.search')}</Label>
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t('performance.searchPlaceholder')}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('performance.targetTypeLabel', { defaultValue: 'Avaliado' })}</Label>
+                <Select value={targetTypeFilter} onValueChange={(v) => setTargetTypeFilter(v as 'all' | PerformanceTargetType)}>
+                  <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t('common.all')}</SelectItem>
+                    <SelectItem value="employee">{t('performance.targets.employee', { defaultValue: 'Funcionário' })}</SelectItem>
+                    <SelectItem value="department">{t('performance.targets.department', { defaultValue: 'Departamento' })}</SelectItem>
+                    <SelectItem value="position">{t('performance.targets.position', { defaultValue: 'Cargo' })}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('performance.refMonthLabel')}</Label>
             <Input
@@ -260,7 +277,15 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
   )
 }
 
-function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string; onCreated: () => void }) {
+function NewEvaluationDialog({
+  defaultMonth,
+  embeddedEmployee,
+  onCreated,
+}: {
+  defaultMonth: string
+  embeddedEmployee?: { id: number; full_name: string }
+  onCreated: () => void
+}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
@@ -268,7 +293,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
   const [lastSyncedKey, setLastSyncedKey] = useState('')
   const [form, setForm] = useState({
     target_type: 'employee' as PerformanceTargetType,
-    employee_id: '',
+    employee_id: embeddedEmployee ? String(embeddedEmployee.id) : '',
     department_id: '',
     position_id: '',
     reference_month: defaultMonth,
@@ -391,7 +416,7 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
       toast.success(t('performance.monthlyCreatedToast'))
       setOpen(false)
       setLastSyncedKey('')
-      setForm({ ...form, employee_id: '', department_id: '', position_id: '', score: '', strengths: '', improvements: '' })
+      setForm({ ...form, employee_id: embeddedEmployee ? String(embeddedEmployee.id) : '', department_id: '', position_id: '', score: '', strengths: '', improvements: '' })
       qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
       qc.invalidateQueries({ queryKey: ['caminhamos-juntos-overview'] })
       onCreated()
@@ -425,22 +450,24 @@ function NewEvaluationDialog({ defaultMonth, onCreated }: { defaultMonth: string
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
           {/* Secção 1: Identificação */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-lg border bg-muted/15 p-3.5">
-            <div className="space-y-1.5">
-              <Label className="text-xs">{t('performance.targetTypeLabel', { defaultValue: 'Tipo de Avaliado' })}</Label>
-              <Select
-                value={form.target_type}
-                onValueChange={(v) => setForm({ ...form, target_type: v as PerformanceTargetType })}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="employee">{t('performance.targets.employee', { defaultValue: 'Funcionário' })}</SelectItem>
-                  <SelectItem value="department">{t('performance.targets.department', { defaultValue: 'Departamento' })}</SelectItem>
-                  <SelectItem value="position">{t('performance.targets.position', { defaultValue: 'Cargo' })}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            {!embeddedEmployee && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t('performance.targetTypeLabel', { defaultValue: 'Tipo de Avaliado' })}</Label>
+                <Select
+                  value={form.target_type}
+                  onValueChange={(v) => setForm({ ...form, target_type: v as PerformanceTargetType })}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="employee">{t('performance.targets.employee', { defaultValue: 'Funcionário' })}</SelectItem>
+                    <SelectItem value="department">{t('performance.targets.department', { defaultValue: 'Departamento' })}</SelectItem>
+                    <SelectItem value="position">{t('performance.targets.position', { defaultValue: 'Cargo' })}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
-            {form.target_type === 'employee' && (
+            {!embeddedEmployee && form.target_type === 'employee' && (
               <div className="space-y-1.5">
                 <Label className="text-xs">{t('performance.employeeRequired')}</Label>
                 <EmployeeCombobox

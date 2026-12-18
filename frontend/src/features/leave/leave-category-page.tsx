@@ -57,7 +57,10 @@ function calcHoursDiff(start: string, end: string): string {
   return String(Math.round((mins / 60) * 100) / 100)
 }
 
-export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
+export function LeaveCategoryPage({
+  category,
+  embeddedEmployee,
+}: LeaveCategoryPageProps & { embeddedEmployee?: { id: number; full_name: string } }) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
@@ -67,14 +70,14 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
   const canApprove = isAdmin || hasPermission(user, 'approve_leave')
 
   const [search, setSearch] = useState('')
-  const [employeeId, setEmployeeId] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [statusFilter, setStatusFilter] = useState('all')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
 
   const today = new Date().toISOString().slice(0, 10)
   const [form, setForm] = useState({
-    employee_id: '',
+    employee_id: embeddedEmployee ? String(embeddedEmployee.id) : '',
     leave_type_id: '',
     start_date: today,
     end_date: today,
@@ -86,11 +89,11 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
   })
 
   useEffect(() => {
-    const paramEmp = searchParams.get('employee_id') ?? ''
+    const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeId(paramEmp)
     setSelectedIds([])
     setForm((prev) => ({ ...prev, employee_id: paramEmp }))
-  }, [category, searchParams])
+  }, [category, embeddedEmployee, searchParams])
 
   const { data: leaveTypes } = useQuery({
     queryKey: ['leave-types'],
@@ -182,33 +185,56 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow={t('leaveCategoryPage.eyebrow')}
-        title={title}
-        description={description}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ReportExportBar
-              endpoint="leave/report.pdf"
-              filenamePrefix={isDayOff ? 'relatorio-folgas' : 'relatorio-ferias'}
-              selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              filters={{
-                occurrence_type: category,
-                employee_id: employeeId ? Number(employeeId) : undefined,
-                status: statusFilter !== 'all' ? statusFilter : undefined,
-                search: search || undefined,
-              }}
-            />
-            {canCreate && (
-              <Button onClick={() => setDialogOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                {isDayOff ? t('leaveCategoryPage.scheduleDayOff') : t('leaveCategoryPage.scheduleVacation')}
-              </Button>
-            )}
-          </div>
-        }
-      />
+      {!embeddedEmployee ? (
+        <PageHeader
+          eyebrow={t('leaveCategoryPage.eyebrow')}
+          title={title}
+          description={description}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportExportBar
+                endpoint="leave/report.pdf"
+                filenamePrefix={isDayOff ? 'relatorio-folgas' : 'relatorio-ferias'}
+                selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
+                filters={{
+                  occurrence_type: category,
+                  employee_id: employeeId ? Number(employeeId) : undefined,
+                  status: statusFilter !== 'all' ? statusFilter : undefined,
+                  search: search || undefined,
+                }}
+              />
+              {canCreate && (
+                <Button onClick={() => setDialogOpen(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  {isDayOff ? t('leaveCategoryPage.scheduleDayOff') : t('leaveCategoryPage.scheduleVacation')}
+                </Button>
+              )}
+            </div>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ReportExportBar
+            endpoint="leave/report.pdf"
+            filenamePrefix={isDayOff ? 'relatorio-folgas' : 'relatorio-ferias'}
+            selectedIds={selectedIds}
+            onClearSelection={() => setSelectedIds([])}
+            filters={{
+              occurrence_type: category,
+              employee_id: embeddedEmployee.id,
+              status: statusFilter !== 'all' ? statusFilter : undefined,
+              search: search || undefined,
+            }}
+          />
+          {canCreate && (
+            <Button size="sm" onClick={() => setDialogOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              {isDayOff ? t('leaveCategoryPage.scheduleDayOff') : t('leaveCategoryPage.scheduleVacation')}
+            </Button>
+          )}
+        </div>
+      )}
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -220,20 +246,22 @@ export function LeaveCategoryPage({ category }: LeaveCategoryPageProps) {
               placeholder={t('leaveCategoryPage.searchPlaceholder')}
             />
           </div>
-          <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">{t('leaveCategoryPage.employee')}</Label>
-            <EmployeeCombobox
-              allowAll
-              value={employeeId}
-              onChange={(v) => {
-                setEmployeeId(v)
-                const next = new URLSearchParams(searchParams)
-                if (v) next.set('employee_id', v)
-                else next.delete('employee_id')
-                setSearchParams(next, { replace: true })
-              }}
-            />
-          </div>
+          {!embeddedEmployee && (
+            <div className="w-[240px] space-y-1.5">
+              <Label className="text-xs">{t('leaveCategoryPage.employee')}</Label>
+              <EmployeeCombobox
+                allowAll
+                value={employeeId}
+                onChange={(v) => {
+                  setEmployeeId(v)
+                  const next = new URLSearchParams(searchParams)
+                  if (v) next.set('employee_id', v)
+                  else next.delete('employee_id')
+                  setSearchParams(next, { replace: true })
+                }}
+              />
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('leaveCategoryPage.status')}</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>

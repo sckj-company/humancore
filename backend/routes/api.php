@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\V1\Organization\DepartmentPermissionController;
 use App\Http\Controllers\Api\V1\Organization\ExternalTeamPermissionController;
 use App\Http\Controllers\Api\V1\Organization\PositionController;
 use App\Http\Controllers\Api\V1\Payroll\EmployeePayrollSettingsController;
+use App\Http\Controllers\Api\V1\Payroll\EmployeeSalaryConfigurationController;
 use App\Http\Controllers\Api\V1\Payroll\MyPayslipsController;
 use App\Http\Controllers\Api\V1\Payroll\PayrollController;
 use App\Http\Controllers\Api\V1\Payroll\PayrollInssRuleController;
@@ -379,6 +380,8 @@ Route::prefix('v1')->group(function () {
                 Route::get('employees/{employee}/payroll-settings', [EmployeePayrollSettingsController::class, 'show']);
                 Route::put('employees/{employee}/payroll-settings', [EmployeePayrollSettingsController::class, 'update']);
                 Route::get('employees/{employee}/payroll-history', [EmployeePayrollSettingsController::class, 'history']);
+                Route::get('employees/{employee}/salary-configurations', [EmployeeSalaryConfigurationController::class, 'index']);
+                Route::post('employees/{employee}/salary-configurations', [EmployeeSalaryConfigurationController::class, 'store']);
 
                 Route::middleware('plan.feature:salary_regulations')->group(function () {
                     Route::get('payroll/salary-components', [SalaryComponentRegulationController::class, 'components']);

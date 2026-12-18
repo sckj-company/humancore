@@ -151,7 +151,13 @@ function toPayload(form: DeductionFormState, installmentRows?: InstallmentDraftR
   }
 }
 
-export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' | 'debit' | 'others' } = {}) {
+export function DeductionsPage({
+  fixedType,
+  embeddedEmployee,
+}: {
+  fixedType?: 'advance' | 'fine' | 'debit' | 'others'
+  embeddedEmployee?: { id: number; full_name: string }
+} = {}) {
   const { t, i18n } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuthStore((s) => s.user)
@@ -164,7 +170,9 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
   const [typeFilter, setTypeFilter] = useState('all')
   const [departmentFilter, setDepartmentFilter] = useState('all')
   const [monthFilter, setMonthFilter] = useState('')
-  const [employeeFilter, setEmployeeFilter] = useState(() => searchParams.get('employee_id') ?? '')
+  const [employeeFilter, setEmployeeFilter] = useState(() =>
+    embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''),
+  )
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editTarget, setEditTarget] = useState<Deduction | null>(null)
   const [detailTarget, setDetailTarget] = useState<Deduction | null>(null)
@@ -177,10 +185,10 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
   const departments = departmentsQuery.data?.data ?? []
 
   useEffect(() => {
-    const paramEmp = searchParams.get('employee_id') ?? ''
+    const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeFilter(paramEmp)
     setSelectedIds([])
-  }, [fixedType, searchParams])
+  }, [fixedType, embeddedEmployee, searchParams])
 
   const effectiveTypeFilter =
     fixedType === 'others'
@@ -252,43 +260,68 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow={t('deductionsPage.eyebrow')}
-        title={pageTitle}
-        description={pageDescription}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ReportExportBar
-              endpoint="deductions/report.pdf"
-              filenamePrefix={`relatorio-${fixedType ?? 'descontos'}`}
-              selectedIds={selectedIds}
-              onClearSelection={() => setSelectedIds([])}
-              filters={{
-                deduction_type: effectiveTypeFilter,
-                status: statusFilter !== 'all' ? statusFilter : undefined,
-                employee_id: employeeFilter ? Number(employeeFilter) : undefined,
-                search: search || undefined,
-              }}
+      {!embeddedEmployee ? (
+        <PageHeader
+          eyebrow={t('deductionsPage.eyebrow')}
+          title={pageTitle}
+          description={pageDescription}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <ReportExportBar
+                endpoint="deductions/report.pdf"
+                filenamePrefix={`relatorio-${fixedType ?? 'descontos'}`}
+                selectedIds={selectedIds}
+                onClearSelection={() => setSelectedIds([])}
+                filters={{
+                  deduction_type: effectiveTypeFilter,
+                  status: statusFilter !== 'all' ? statusFilter : undefined,
+                  employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+                  search: search || undefined,
+                }}
+              />
+              {canCreate && (
+                <>
+                  <DepartmentDeductionDialog
+                    fixedType={fixedType}
+                    departments={departments}
+                    customTypes={customTypes}
+                    onCreated={() => deductions.refetch()}
+                  />
+                  <NewDeductionDialog
+                    fixedType={fixedType}
+                    defaultEmployeeId={employeeFilter}
+                    customTypes={customTypes}
+                    onCreated={() => deductions.refetch()}
+                  />
+                </>
+              )}
+            </div>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ReportExportBar
+            endpoint="deductions/report.pdf"
+            filenamePrefix={`relatorio-${fixedType ?? 'descontos'}`}
+            selectedIds={selectedIds}
+            onClearSelection={() => setSelectedIds([])}
+            filters={{
+              deduction_type: effectiveTypeFilter,
+              status: statusFilter !== 'all' ? statusFilter : undefined,
+              employee_id: embeddedEmployee.id,
+              search: search || undefined,
+            }}
+          />
+          {canCreate && (
+            <NewDeductionDialog
+              fixedType={fixedType}
+              defaultEmployeeId={String(embeddedEmployee.id)}
+              customTypes={customTypes}
+              onCreated={() => deductions.refetch()}
             />
-            {canCreate && (
-              <>
-                <DepartmentDeductionDialog
-                  fixedType={fixedType}
-                  departments={departments}
-                  customTypes={customTypes}
-                  onCreated={() => deductions.refetch()}
-                />
-                <NewDeductionDialog
-                  fixedType={fixedType}
-                  defaultEmployeeId={employeeFilter}
-                  customTypes={customTypes}
-                  onCreated={() => deductions.refetch()}
-                />
-              </>
-            )}
-          </div>
-        }
-      />
+          )}
+        </div>
+      )}
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">
@@ -300,32 +333,36 @@ export function DeductionsPage({ fixedType }: { fixedType?: 'advance' | 'fine' |
               placeholder={t('deductionsPage.searchPlaceholder')}
             />
           </div>
-          <div className="w-[240px] space-y-1.5">
-            <Label className="text-xs">{t('deductionsPage.employee')}</Label>
-            <EmployeeCombobox
-              allowAll
-              value={employeeFilter}
-              onChange={(v) => {
-                setEmployeeFilter(v)
-                const next = new URLSearchParams(searchParams)
-                if (v) next.set('employee_id', v)
-                else next.delete('employee_id')
-                setSearchParams(next, { replace: true })
-              }}
-            />
-          </div>
-          <div className="w-[190px] space-y-1.5">
-            <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })}</Label>
-            <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('common.all')}</SelectItem>
-                {departments.map((d) => (
-                  <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!embeddedEmployee && (
+            <>
+              <div className="w-[240px] space-y-1.5">
+                <Label className="text-xs">{t('deductionsPage.employee')}</Label>
+                <EmployeeCombobox
+                  allowAll
+                  value={employeeFilter}
+                  onChange={(v) => {
+                    setEmployeeFilter(v)
+                    const next = new URLSearchParams(searchParams)
+                    if (v) next.set('employee_id', v)
+                    else next.delete('employee_id')
+                    setSearchParams(next, { replace: true })
+                  }}
+                />
+              </div>
+              <div className="w-[190px] space-y-1.5">
+                <Label className="text-xs">{t('employeesPage.department', { defaultValue: 'Departamento' })}</Label>
+                <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t('common.all')}</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">{t('bonusesPage.refMonthShort', { defaultValue: 'Mês Ref.' })}</Label>
             <Input type="month" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} className="w-[155px]" />
