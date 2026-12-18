@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Plus,
   Play,
@@ -117,8 +117,36 @@ function getLocalizedQuarterLabel(q: (typeof QUARTER_OPTIONS)[number], language:
   return q.pt
 }
 
+interface PayrollDashboardMeta {
+  year: number
+  annual_totals: {
+    periods_count: number
+    total_gross: number
+    total_net: number
+    total_inss_employee: number
+    total_inss_employer: number
+    total_inss: number
+    total_irt: number
+  }
+  latest_calculated: {
+    id: number
+    name: string
+    status: string
+    period_start: string | null
+    period_end: string | null
+    employee_count: number
+    total_gross: number
+    total_net: number
+    total_inss_employee: number
+    total_inss_employer: number
+    total_inss: number
+    total_irt: number
+  } | null
+}
+
 export function PayrollPeriodsPage() {
   const { t, i18n } = useTranslation()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') === 'inss' ? 'inss' : 'periods'
   const queryClient = useQueryClient()
@@ -172,8 +200,11 @@ export function PayrollPeriodsPage() {
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['payroll-periods', queryParams],
-    queryFn: () => api.get<Paginated<PayrollPeriod>>('payroll/periods', queryParams),
+    queryFn: () =>
+      api.get<Paginated<PayrollPeriod> & { meta?: { dashboard?: PayrollDashboardMeta } }>('payroll/periods', queryParams),
   })
+
+  const dashboard = (data as (Paginated<PayrollPeriod> & { meta?: { dashboard?: PayrollDashboardMeta } }) | undefined)?.meta?.dashboard
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['payroll-periods'] })
 
@@ -404,6 +435,87 @@ export function PayrollPeriodsPage() {
         </CardContent>
       </Card>
 
+      {dashboard && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Totais Anuais ({dashboard.year})
+                </p>
+                <Badge variant="outline" className="text-[11px]">
+                  {dashboard.annual_totals.periods_count} período(s)
+                </Badge>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <p className="text-muted-foreground">Bruto Anual</p>
+                  <p className="font-mono font-semibold text-sm mt-0.5">{currencyFormatter.format(dashboard.annual_totals.total_gross)}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Líquido Anual</p>
+                  <p className="font-mono font-semibold text-sm text-primary mt-0.5">{currencyFormatter.format(dashboard.annual_totals.total_net)}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">INSS Anual (3% / 8% / 11%)</p>
+                  <p className="font-mono font-semibold text-sm mt-0.5">{currencyFormatter.format(dashboard.annual_totals.total_inss)}</p>
+                  <p className="text-[10px] text-muted-foreground font-mono">
+                    {currencyFormatter.format(dashboard.annual_totals.total_inss_employee)} / {currencyFormatter.format(dashboard.annual_totals.total_inss_employer)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">IRT Anual</p>
+                  <p className="font-mono font-semibold text-sm mt-0.5">{currencyFormatter.format(dashboard.annual_totals.total_irt)}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Último Mês Calculado
+                </p>
+                {dashboard.latest_calculated && (
+                  <Link
+                    to={`/payroll/${dashboard.latest_calculated.id}`}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    {dashboard.latest_calculated.name} ({dashboard.latest_calculated.employee_count} colab.)
+                  </Link>
+                )}
+              </div>
+              {dashboard.latest_calculated ? (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div>
+                    <p className="text-muted-foreground">Bruto</p>
+                    <p className="font-mono font-semibold text-sm mt-0.5">{currencyFormatter.format(dashboard.latest_calculated.total_gross)}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">Líquido</p>
+                    <p className="font-mono font-semibold text-sm text-primary mt-0.5">{currencyFormatter.format(dashboard.latest_calculated.total_net)}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">INSS (3% / 8% / 11%)</p>
+                    <p className="font-mono font-semibold text-sm mt-0.5">{currencyFormatter.format(dashboard.latest_calculated.total_inss)}</p>
+                    <p className="text-[10px] text-muted-foreground font-mono">
+                      {currencyFormatter.format(dashboard.latest_calculated.total_inss_employee)} / {currencyFormatter.format(dashboard.latest_calculated.total_inss_employer)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">IRT</p>
+                    <p className="font-mono font-semibold text-sm mt-0.5">{currencyFormatter.format(dashboard.latest_calculated.total_irt)}</p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Nenhum período calculado registado.</p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {isLoading && <LoadingState />}
       {isError && <ErrorState message="Não foi possível carregar os períodos." onRetry={refetch} />}
 
@@ -429,6 +541,8 @@ export function PayrollPeriodsPage() {
                     <th className="px-4 py-3 font-medium">{t('payrollReport.columnHeader', { defaultValue: 'Relatório' })}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('payroll.periodsPage.employees')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('payroll.periodsPage.grossTotal')}</th>
+                    <th className="px-6 py-3 font-medium text-right">INSS (3% / 8% / 11%)</th>
+                    <th className="px-6 py-3 font-medium text-right">Total IRT</th>
                     <th className="px-6 py-3 font-medium text-right">{t('payroll.periodsPage.netTotal')}</th>
                     <th className="px-6 py-3 text-right font-medium">{t('common.actions')}</th>
                   </tr>
@@ -438,9 +552,19 @@ export function PayrollPeriodsPage() {
                     const isReportable = p.is_reportable ?? ['approved', 'closed', 'paid'].includes(p.status)
                     const docsCount = p.report?.documents_count ?? 0
                     return (
-                    <tr key={p.id} className="transition-colors hover:bg-muted/30">
+                    <tr
+                      key={p.id}
+                      onClick={() => navigate(`/payroll/${p.id}`)}
+                      className="cursor-pointer transition-colors hover:bg-muted/30"
+                    >
                       <td className="px-6 py-3 font-medium">
-                        <span>{p.name}</span>
+                        <Link
+                          to={`/payroll/${p.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="hover:text-primary hover:underline"
+                        >
+                          {p.name}
+                        </Link>
                         {(p.is_external || p.totals_snapshot?.is_external) && (
                           <Badge variant="outline" className="ml-2 text-[10px]">
                             {t('payroll.periodsPage.historicalBadge', { defaultValue: 'Histórica' })}
@@ -456,7 +580,7 @@ export function PayrollPeriodsPage() {
                           {t(`payroll.periodStatuses.${p.status}`, { defaultValue: statusLabel[p.status] ?? p.status })}
                         </Badge>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                         {isReportable ? (
                           <button
                             type="button"
@@ -485,10 +609,23 @@ export function PayrollPeriodsPage() {
                       <td className="px-6 py-3 text-right font-mono">
                         {p.total_gross != null ? currencyFormatter.format(p.total_gross) : '—'}
                       </td>
+                      <td className="px-6 py-3 text-right font-mono text-xs">
+                        {p.total_inss != null ? (
+                          <div>
+                            <div className="font-semibold">{currencyFormatter.format(p.total_inss)}</div>
+                            <div className="text-[10px] text-muted-foreground">
+                              {currencyFormatter.format(p.total_inss_employee ?? 0)} / {currencyFormatter.format(p.total_inss_employer ?? 0)}
+                            </div>
+                          </div>
+                        ) : '—'}
+                      </td>
+                      <td className="px-6 py-3 text-right font-mono text-xs">
+                        {p.total_irt != null ? currencyFormatter.format(p.total_irt) : '—'}
+                      </td>
                       <td className="px-6 py-3 text-right font-mono">
                         {p.total_net != null ? currencyFormatter.format(p.total_net) : '—'}
                       </td>
-                      <td className="px-6 py-3 text-right">
+                      <td className="px-6 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
                           {(p.status === 'open' ||
                             p.status === 'failed' ||

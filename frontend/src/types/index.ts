@@ -1025,6 +1025,10 @@ export interface PayrollPeriod {
   employee_count?: number
   total_gross?: number
   total_net?: number
+  total_inss_employee?: number | null
+  total_inss_employer?: number | null
+  total_inss?: number | null
+  total_irt?: number | null
   is_reportable?: boolean
   can_attach_documents?: boolean
   has_attachment?: boolean

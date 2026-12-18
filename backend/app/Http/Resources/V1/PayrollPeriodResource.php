@@ -46,6 +46,31 @@ class PayrollPeriodResource extends JsonResource
             }
         }
 
+        $totalInssEmployee = null;
+        if ($this->records_sum_inss_employee !== null) {
+            $totalInssEmployee = round((float) $this->records_sum_inss_employee, 2);
+        }
+
+        $totalInssEmployer = null;
+        if ($this->records_sum_employer_inss !== null) {
+            $totalInssEmployer = round((float) $this->records_sum_employer_inss, 2);
+        } elseif ($this->relationLoaded('records') && $this->records->isNotEmpty()) {
+            $totalInssEmployer = round((float) $this->records->sum('employer_inss'), 2);
+        }
+
+        $totalInss = ($totalInssEmployee !== null || $totalInssEmployer !== null)
+            ? round((float) ($totalInssEmployee ?? 0) + (float) ($totalInssEmployer ?? 0), 2)
+            : ($isExternal && isset($snapshot['total_inss']) ? (float) $snapshot['total_inss'] : null);
+
+        $totalIrt = null;
+        if ($this->records_sum_total_taxes !== null) {
+            $totalIrt = round((float) $this->records_sum_total_taxes, 2);
+        } elseif ($this->relationLoaded('records') && $this->records->isNotEmpty()) {
+            $totalIrt = round((float) $this->records->sum('total_taxes'), 2);
+        } elseif ($isExternal && isset($snapshot['total_irt'])) {
+            $totalIrt = (float) $snapshot['total_irt'];
+        }
+
         return [
             'id' => $this->id,
             'tenant_id' => $this->tenant_id,
@@ -77,6 +102,10 @@ class PayrollPeriodResource extends JsonResource
             'employee_count' => $employeeCount,
             'total_gross' => $totalGross,
             'total_net' => $totalNet,
+            'total_inss_employee' => $totalInssEmployee,
+            'total_inss_employer' => $totalInssEmployer,
+            'total_inss' => $totalInss,
+            'total_irt' => $totalIrt,
             'records' => PayrollRecordResource::collection($this->whenLoaded('records')),
             'events' => $this->whenLoaded('events'),
             'is_reportable' => $this->isReportable(),
