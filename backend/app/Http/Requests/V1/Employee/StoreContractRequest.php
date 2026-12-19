@@ -60,6 +60,7 @@ class StoreContractRequest extends FormRequest
             'manager_id' => ['nullable', 'integer', $managerExists],
             'signed_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
+            'update_reason' => $isUpdate ? ['required', 'string', 'min:3', 'max:2000'] : ['nullable', 'string', 'max:2000'],
             'is_active' => ['sometimes', 'boolean'],
             'is_homologated' => ['sometimes', 'boolean'],
             'homologated_at' => ['nullable', 'date'],

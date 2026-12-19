@@ -19,6 +19,7 @@ class StorePeriodRequest extends FormRequest
     {
         return [
             'name' => ['nullable', 'string', 'max:255'],
+            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('tenant_id', tenant_id())],
             'period_type' => ['required', Rule::in(['monthly', 'quarterly', 'custom', 'biweekly', 'weekly'])],
             'period_start' => ['required', 'date'],
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],

@@ -38,6 +38,7 @@ class Employee extends Model
         'tenant_id',
         'user_id',
         'department_id',
+        'branch_id',
         'position_id',
         'manager_id',
         'employee_code',
@@ -116,6 +117,11 @@ class Employee extends Model
     public function department()
     {
         return $this->belongsTo(Department::class);
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function departments()

@@ -155,6 +155,7 @@ class FieldAndScopePermissionsTest extends TestCase
             'salary_frequency' => $contract->salary_frequency ?? 'monthly',
             'start_date' => '2026-01-01',
             'base_salary' => 500000,
+            'update_reason' => 'Tentativa de alteração salarial',
         ])->assertForbidden();
     }
 

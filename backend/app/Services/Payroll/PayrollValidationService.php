@@ -83,6 +83,7 @@ class PayrollValidationService
         $activeEmployees = Employee::query()
             ->where('tenant_id', $period->tenant_id)
             ->where('status', 'active')
+            ->when($period->branch_id !== null, fn ($q) => $q->where('branch_id', $period->branch_id))
             ->get();
 
         $duplicateReport = app(EmployeeDuplicateChecker::class)->detectDuplicatesInEmployees($activeEmployees);

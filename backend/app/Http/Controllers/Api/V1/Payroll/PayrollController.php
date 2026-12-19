@@ -37,7 +37,8 @@ class PayrollController extends BaseController
         $this->authorize('viewAny', PayrollPeriod::class);
 
         $periods = PayrollPeriod::query()
-            ->with(['report.documents'])
+            ->with(['branch:id,name,code,is_headquarter', 'report.documents'])
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->integer('branch_id')))
             ->withCount('records')
             ->withSum('records', 'gross_salary')
             ->withSum('records', 'net_salary')
@@ -385,6 +386,7 @@ class PayrollController extends BaseController
                     ->with(['employee.department', 'contract', 'items']);
             },
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -498,6 +500,7 @@ class PayrollController extends BaseController
                     ->with(['employee.department', 'contract', 'items']);
             },
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -518,6 +521,7 @@ class PayrollController extends BaseController
         }
 
         $data = $request->validate([
+            'branch_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('branches', 'id')->where('tenant_id', $period->tenant_id)],
             'employee_ids' => ['sometimes', 'array'],
             'employee_ids.*' => ['integer', 'exists:employees,id'],
             'tax_overrides' => ['sometimes', 'array'],
@@ -525,6 +529,10 @@ class PayrollController extends BaseController
             'tax_overrides.*.apply_inss' => ['sometimes', 'boolean'],
             'tax_overrides.*.apply_irt' => ['sometimes', 'boolean'],
         ]);
+
+        if (array_key_exists('branch_id', $data)) {
+            $period->update(['branch_id' => $data['branch_id']]);
+        }
 
         $employeeIds = $data['employee_ids'] ?? null;
         $taxOverrides = $data['tax_overrides'] ?? [];
@@ -534,6 +542,7 @@ class PayrollController extends BaseController
 
         $targetEmployees = Employee::query()
             ->where('tenant_id', $period->tenant_id)
+            ->when($period->branch_id !== null && ! is_array($employeeIds), fn ($q) => $q->where('branch_id', $period->branch_id))
             ->when(
                 is_array($employeeIds),
                 fn ($q) => $q->whereIn('id', $employeeIds),
@@ -662,6 +671,7 @@ class PayrollController extends BaseController
             'records.employee.position',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -699,10 +709,15 @@ class PayrollController extends BaseController
 
         $periodMonth = Carbon::parse($period->period_start)->format('Y-m');
 
+        $effectiveBranchId = $request->filled('branch_id')
+            ? $request->integer('branch_id')
+            : $period->branch_id;
+
         $employees = Employee::query()
             ->where('tenant_id', $period->tenant_id)
             ->where('status', 'active')
             ->where('approval_status', 'approved')
+            ->when($effectiveBranchId !== null, fn ($q) => $q->where('branch_id', $effectiveBranchId))
             ->when($allowedDeptIds !== null, fn ($q) => $q->whereIn('department_id', $allowedDeptIds))
             ->with([
                 'activeContract',
@@ -920,6 +935,7 @@ class PayrollController extends BaseController
             'records.employee.position',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -956,6 +972,7 @@ class PayrollController extends BaseController
             'records.employee.position',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -1029,6 +1046,7 @@ class PayrollController extends BaseController
                     ->with(['employee.department', 'contract', 'items']);
             },
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -1690,6 +1708,7 @@ class PayrollController extends BaseController
             'records.contract',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -1739,6 +1758,7 @@ class PayrollController extends BaseController
             'records.contract',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',

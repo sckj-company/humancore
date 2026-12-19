@@ -379,6 +379,7 @@ class PayrollEngineService
                 ],
                 [
                     'tenant_id' => $period->tenant_id,
+                    'branch_id' => $period->branch_id ?? $employee->branch_id,
                     'contract_id' => $contract->id,
                     'base_salary' => $effectiveBaseSalary,
                     'gross_salary' => $gross,
@@ -729,6 +730,9 @@ class PayrollEngineService
         EmployeeContract::deactivateExpired();
 
         $baseQuery = Employee::query()->where('status', 'active')->where('approval_status', 'approved');
+        if ($period->branch_id !== null && $employeeIds === null) {
+            $baseQuery->where('branch_id', $period->branch_id);
+        }
         if ($employeeIds !== null) {
             $baseQuery->whereIn('id', array_values(array_unique(array_map('intval', $employeeIds))));
         }
@@ -787,6 +791,7 @@ class PayrollEngineService
                         ],
                         [
                             'tenant_id' => $period->tenant_id,
+                            'branch_id' => $period->branch_id ?? $employee->branch_id,
                             'contract_id' => null,
                             'base_salary' => 0,
                             'gross_salary' => 0,
@@ -861,6 +866,7 @@ class PayrollEngineService
                         ],
                         [
                             'tenant_id' => $period->tenant_id,
+                            'branch_id' => $period->branch_id ?? $employee->branch_id,
                             'contract_id' => $contract->id,
                             'base_salary' => 0,
                             'gross_salary' => 0,

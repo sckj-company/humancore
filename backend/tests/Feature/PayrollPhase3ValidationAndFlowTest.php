@@ -735,6 +735,7 @@ class PayrollPhase3ValidationAndFlowTest extends TestCase
             'salary_frequency' => 'monthly',
             'start_date' => '2026-01-01',
             'end_date' => '2027-12-31',
+            'update_reason' => 'Extensão de prazo contratual',
         ])->assertOk();
 
         $afterValidations = $this->getJson("/api/v1/payroll/periods/{$period->id}/validations")

@@ -52,6 +52,6 @@ class Branch extends Model
 
     public function employees()
     {
-        return $this->hasManyThrough(Employee::class, Department::class);
+        return $this->hasMany(Employee::class);
     }
 }

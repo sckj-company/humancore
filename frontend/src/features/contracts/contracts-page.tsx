@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, CheckCircle2, ExternalLink, FileCheck, FileDown, FileText, FileUp, Loader2, MoreHorizontal, Pencil, Plus, Scale, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ExternalLink, FileCheck, FileDown, FileText, FileUp, History, Loader2, MoreHorizontal, Pencil, Plus, Scale, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -34,6 +34,7 @@ import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import { ContractTerminationDialog } from '@/features/employees/components/contract-termination-dialog'
+import { ContractHistoryDialog } from '@/features/contracts/contract-history-dialog'
 import type { ContractListSummary, Department, EmployeeContract, Paginated } from '@/types'
 
 interface ContractRow {
@@ -47,6 +48,8 @@ interface ContractRow {
   start_date: string
   end_date?: string | null
   notes?: string | null
+  current_version?: number
+  latest_update_reason?: string | null
   is_active: boolean
   is_homologated?: boolean
   homologated_at?: string | null
@@ -100,6 +103,8 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
   })
   const [homologateFile, setHomologateFile] = useState<File | null>(null)
   const [terminateTarget, setTerminateTarget] = useState<ContractRow | null>(null)
+  const [historyTarget, setHistoryTarget] = useState<ContractRow | null>(null)
+  const updateReasonRef = useRef<HTMLTextAreaElement | null>(null)
   const [closureUploadTarget, setClosureUploadTarget] = useState<ContractRow | null>(null)
   const [closureFile, setClosureFile] = useState<File | null>(null)
 
@@ -113,6 +118,7 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
     start_date: new Date().toISOString().slice(0, 10),
     end_date: '',
     notes: '',
+    update_reason: '',
   })
 
   useEffect(() => {
@@ -174,6 +180,7 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
       start_date: new Date().toISOString().slice(0, 10),
       end_date: '',
       notes: '',
+      update_reason: '',
     })
     setDialogOpen(true)
   }
@@ -190,13 +197,14 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
       start_date: contract.start_date ? String(contract.start_date).slice(0, 10) : '',
       end_date: contract.end_date ? String(contract.end_date).slice(0, 10) : '',
       notes: contract.notes ?? '',
+      update_reason: '',
     })
     setDialogOpen(true)
   }
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload = {
+      const payload: Record<string, unknown> = {
         contract_type: form.contract_type,
         base_salary: Number(form.base_salary),
         annual_bonus_target: form.annual_bonus_target !== '' ? Number(form.annual_bonus_target) : null,
@@ -207,16 +215,26 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
         notes: form.notes || null,
       }
       if (editingContract) {
+        payload.update_reason = form.update_reason.trim()
         return api.put(`contracts/${editingContract.id}`, payload)
       }
       return api.post(`employees/${form.employee_id}/contracts`, payload)
     },
     onSuccess: () => {
       toast.success(editingContract ? t('contractsPage.updatedToast') : t('contractsPage.createdToast'))
+      const editedId = editingContract?.id
       setDialogOpen(false)
       setEditingContract(null)
       qc.invalidateQueries({ queryKey: ['contracts-global'] })
+      qc.invalidateQueries({ queryKey: ['employee-contracts'] })
       qc.invalidateQueries({ queryKey: ['employees'] })
+      qc.invalidateQueries({ queryKey: ['employee-payroll-settings'] })
+      qc.invalidateQueries({ queryKey: ['payroll-period-validations'] })
+      qc.invalidateQueries({ queryKey: ['payroll-period'] })
+      qc.invalidateQueries({ queryKey: ['hr-dashboard'] })
+      if (editedId) {
+        qc.invalidateQueries({ queryKey: ['contract-versions', editedId] })
+      }
     },
     onError: (e) => toast.error(getApiErrorMessage(e, editingContract ? t('contractsPage.updateError') : t('contractsPage.createError'))),
   })
@@ -708,7 +726,14 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
                         </div>
                         <p className="text-xs text-muted-foreground">{r.employee?.employee_code}</p>
                       </td>
-                      <td className="px-4 py-3">{CONTRACT_TYPE_KEYS[r.contract_type] ? t(CONTRACT_TYPE_KEYS[r.contract_type]) : r.contract_type}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <span>{CONTRACT_TYPE_KEYS[r.contract_type] ? t(CONTRACT_TYPE_KEYS[r.contract_type]) : r.contract_type}</span>
+                          <Badge variant="outline" className="font-mono text-[10px]">
+                            v{r.current_version ?? 1}
+                          </Badge>
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {r.position?.title ?? '—'} {r.department?.name ? `· ${r.department.name}` : ''}
                       </td>
@@ -830,6 +855,10 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
                                   {t('contractsPage.editBtn')}
                                 </DropdownMenuItem>
                               )}
+                              <DropdownMenuItem onClick={() => setHistoryTarget(r)}>
+                                <History className="mr-2 h-3.5 w-3.5" />
+                                Histórico e Restauro
+                              </DropdownMenuItem>
                               {canManage && (
                                 <DropdownMenuItem onClick={() => openHomologate(r)}>
                                   <FileCheck className="mr-2 h-3.5 w-3.5" />
@@ -923,7 +952,7 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
       )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingContract ? t('contractsPage.editTitle') : t('contractsPage.createTitle')}</DialogTitle>
             <DialogDescription>
@@ -965,16 +994,29 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
                 />
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label>{t('contractsPage.annualBonusLabel')}</Label>
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder={t('contractsPage.annualBonusPlaceholder')}
-                value={form.annual_bonus_target}
-                onChange={(e) => setForm((p) => ({ ...p, annual_bonus_target: e.target.value }))}
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{t('contractsPage.annualBonusLabel')}</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder={t('contractsPage.annualBonusPlaceholder')}
+                  value={form.annual_bonus_target}
+                  onChange={(e) => setForm((p) => ({ ...p, annual_bonus_target: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Horas / Semana</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  max="168"
+                  step="0.01"
+                  value={form.work_hours_per_week}
+                  onChange={(e) => setForm((p) => ({ ...p, work_hours_per_week: e.target.value }))}
+                />
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -1003,12 +1045,40 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
                 onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
               />
             </div>
+            {editingContract && (
+              <div className="space-y-1.5">
+                <Label>Motivo da Atualização *</Label>
+                <Textarea
+                  ref={updateReasonRef}
+                  rows={2}
+                  placeholder="Explique obrigatoriamente o motivo desta atualização contratual..."
+                  value={form.update_reason}
+                  onChange={(e) => setForm((p) => ({ ...p, update_reason: e.target.value }))}
+                />
+                {form.update_reason.trim().length > 0 && form.update_reason.trim().length < 3 && (
+                  <p className="text-[11px] text-destructive">O motivo deve ter pelo menos 3 caracteres.</p>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>{t('contractsPage.cancel')}</Button>
             <Button
-              disabled={!form.employee_id || !form.base_salary || !form.start_date || saveMutation.isPending}
-              onClick={() => saveMutation.mutate()}
+              disabled={
+                (!editingContract && !form.employee_id)
+                || (!editingContract && !form.base_salary)
+                || (Boolean(editingContract) && editingContract?.base_salary != null && form.base_salary === '')
+                || !form.start_date
+                || saveMutation.isPending
+              }
+              onClick={() => {
+                if (editingContract && form.update_reason.trim().length < 3) {
+                  toast.error('Explique obrigatoriamente o motivo da atualização (mínimo 3 caracteres).')
+                  updateReasonRef.current?.focus()
+                  return
+                }
+                saveMutation.mutate()
+              }}
             >
               {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {editingContract ? t('contractsPage.update') : t('contractsPage.save')}
@@ -1165,6 +1235,16 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ContractHistoryDialog
+        contractId={historyTarget?.id ?? null}
+        employeeId={historyTarget?.employee_id}
+        employeeName={historyTarget?.employee?.full_name}
+        open={Boolean(historyTarget)}
+        canManage={canManage}
+        onOpenChange={(open) => {
+          if (!open) setHistoryTarget(null)
+        }}
+      />
     </div>
   )
 }

@@ -35,6 +35,8 @@ class ContractResource extends JsonResource
             'document_path' => $canDates ? $this->document_path : null,
             'document_url' => $canDates && $this->document_path ? (str_starts_with($this->document_path, 'http') ? $this->document_path : url($this->document_path)) : null,
             'notes' => $canDates ? $this->notes : null,
+            'current_version' => (int) ($this->current_version ?? 1),
+            'latest_update_reason' => $this->whenLoaded('latestVersion', fn () => $this->latestVersion?->reason),
             'termination_type' => $this->termination_type,
             'termination_reason' => $this->termination_reason,
             'termination_date' => $this->termination_date?->format('Y-m-d'),

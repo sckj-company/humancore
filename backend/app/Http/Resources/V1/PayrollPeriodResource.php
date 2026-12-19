@@ -74,6 +74,13 @@ class PayrollPeriodResource extends JsonResource
         return [
             'id' => $this->id,
             'tenant_id' => $this->tenant_id,
+            'branch_id' => $this->branch_id,
+            'branch' => $this->whenLoaded('branch', fn () => $this->branch ? [
+                'id' => $this->branch->id,
+                'name' => $this->branch->name,
+                'code' => $this->branch->code,
+                'is_headquarter' => (bool) $this->branch->is_headquarter,
+            ] : null),
             'name' => $this->displayName(),
             'period_type' => $this->period_type,
             'period_start' => $this->period_start?->format('Y-m-d'),

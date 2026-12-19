@@ -1037,6 +1037,7 @@ export function PayrollPeriodDetailPage({ section = 'summary' }: { section?: 'su
       {/* ── Dialog: Processamento ── */}
       <ProcessPeriodDialog
         periodId={Number(id)}
+        initialBranchId={data.branch_id ?? null}
         open={processOpen}
         onOpenChange={setProcessOpen}
         onFinished={() => invalidate()}

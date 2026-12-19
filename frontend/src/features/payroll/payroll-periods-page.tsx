@@ -565,6 +565,11 @@ export function PayrollPeriodsPage() {
                         >
                           {p.name}
                         </Link>
+                        {p.branch?.name && (
+                          <Badge variant="secondary" className="ml-2 text-[10px]">
+                            {p.branch.name}
+                          </Badge>
+                        )}
                         {(p.is_external || p.totals_snapshot?.is_external) && (
                           <Badge variant="outline" className="ml-2 text-[10px]">
                             {t('payroll.periodsPage.historicalBadge', { defaultValue: 'Histórica' })}
@@ -1071,6 +1076,13 @@ function CreatePeriodDialogBody({
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null)
   const attachmentInputRef = useRef<HTMLInputElement>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
+  const [branchId, setBranchId] = useState('')
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ['branches'],
+    queryFn: () => api.get<{ id: number; name: string; is_headquarter?: boolean; status?: string }[]>('branches'),
+  })
+  const activeBranches = branches.filter((b) => !b.status || b.status === 'active')
 
   const parsedYear = /^\d{4}$/.test(yearText.trim()) ? Number(yearText.trim()) : NaN
   const isYearValid = Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100
@@ -1152,6 +1164,7 @@ function CreatePeriodDialogBody({
       period_type: PeriodTypeOption
       period_start: string
       period_end: string
+      branch_id?: number | null
       year?: number
       is_external?: boolean
       status?: 'paid' | 'closed'
@@ -1182,8 +1195,22 @@ function CreatePeriodDialogBody({
   })
 
   const buildSubmissionExtras = () => {
-    if (!isExternal) return {}
+    const base: {
+      branch_id?: number | null
+      is_external?: boolean
+      status?: 'paid' | 'closed'
+      employees_count?: number
+      total_gross?: number
+      total_net?: number
+      total_inss?: number
+      total_irt?: number
+    } = {}
+    if (branchId) {
+      base.branch_id = Number(branchId)
+    }
+    if (!isExternal) return base
     const extras: {
+      branch_id?: number | null
       is_external: boolean
       status: 'paid' | 'closed'
       employees_count?: number
@@ -1192,6 +1219,7 @@ function CreatePeriodDialogBody({
       total_inss?: number
       total_irt?: number
     } = {
+      ...base,
       is_external: true,
       status: historicalStatus,
     }
@@ -1379,6 +1407,26 @@ function CreatePeriodDialogBody({
                 })}
               </div>
             </div>
+
+            {/* Branch Selector (when company has branches) */}
+            {activeBranches.length > 0 && (
+              <div className="space-y-1.5">
+                <Label htmlFor="period-branch">Filial</Label>
+                <Select value={branchId || 'all'} onValueChange={(v) => setBranchId(v === 'all' ? '' : v)}>
+                  <SelectTrigger id="period-branch" className="h-10 bg-background">
+                    <SelectValue placeholder="Todas as filiais" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todas as filiais</SelectItem>
+                    {activeBranches.map((b) => (
+                      <SelectItem key={b.id} value={String(b.id)}>
+                        {b.name}{b.is_headquarter ? ' (Sede)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             {/* Monthly: only Month select + Year input side-by-side */}
             {periodType === 'monthly' && (

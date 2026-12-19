@@ -4,20 +4,18 @@
     <meta charset="UTF-8">
     <title>Termo de Rescisão e Quitação de Contrato de Trabalho</title>
     <style>
-        @if(!empty($cjkFontPath))
         @font-face {
             font-family: 'Droid Sans Fallback';
             font-style: normal;
             font-weight: normal;
-            src: url('file://{{ $cjkFontPath }}') format('truetype');
+            src: url('{{ resource_path('fonts/DroidSansFallbackFull.ttf') }}') format('truetype');
         }
         @font-face {
             font-family: 'Droid Sans Fallback';
             font-style: normal;
             font-weight: bold;
-            src: url('file://{{ $cjkFontPath }}') format('truetype');
+            src: url('{{ resource_path('fonts/DroidSansFallbackFull.ttf') }}') format('truetype');
         }
-        @endif
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
             font-family: 'DejaVu Sans', 'Droid Sans Fallback', sans-serif;

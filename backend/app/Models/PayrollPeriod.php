@@ -36,6 +36,7 @@ class PayrollPeriod extends Model
 
     protected $fillable = [
         'tenant_id',
+        'branch_id',
         'name',
         'period_type',
         'period_start',
@@ -81,6 +82,11 @@ class PayrollPeriod extends Model
     public function tenant()
     {
         return $this->belongsTo(Tenant::class);
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function processedBy()

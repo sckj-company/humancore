@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, Search, Eye, EyeOff, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical, AlertTriangle, FileUp, ExternalLink, UploadCloud, FileText, Cloud } from 'lucide-react'
+import { Plus, Search, Eye, EyeOff, Filter, X, CalendarCheck2, FileWarning, UserCheck, Loader2, GripVertical, AlertTriangle, FileUp, ExternalLink, UploadCloud, FileText, Cloud, BookOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { hasFieldPermission, hasPermission, useAuthStore } from '@/stores/auth-store'
@@ -19,6 +19,7 @@ import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { EmployeeImportModal } from '@/features/employees/components/employee-import-modal'
 import { AttendanceReportDialog } from '@/features/employees/attendance-report-dialog'
+import { InternalRegulationDialog } from '@/features/employees/components/internal-regulation-dialog'
 import type { Department, Paginated, EmployeeSummary } from '@/types'
 
 const statusColor: Record<string, string> = {
@@ -100,6 +101,7 @@ export function EmployeesPage() {
   const departments = departmentsQuery.data?.data ?? []
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [reportEmployeeId, setReportEmployeeId] = useState<number | null>(null)
+  const [regulationDialogOpen, setRegulationDialogOpen] = useState(false)
   const [visibility, setVisibility] = useState<'visible' | 'hidden' | 'all'>('visible')
   const [reactivateTarget, setReactivateTarget] = useState<EmployeeSummary | null>(null)
   const [docDialogOpen, setDocDialogOpen] = useState(false)
@@ -351,6 +353,14 @@ export function EmployeesPage() {
             >
               <FileUp className="mr-2 h-4 w-4 shrink-0" />
               {t('employeesPage.addDocument', { defaultValue: 'Adicionar Documento' })}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRegulationDialogOpen(true)}
+            >
+              <BookOpen className="mr-2 h-4 w-4 shrink-0" />
+              {t('employeesPage.internalRegulation', { defaultValue: 'Regulamento Interno' })}
             </Button>
             <EmployeeImportModal onSuccess={() => refetch()} />
             <Button asChild className="h-auto min-h-9 max-w-full whitespace-normal text-center">
@@ -1261,6 +1271,11 @@ export function EmployeesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <InternalRegulationDialog
+        open={regulationDialogOpen}
+        onOpenChange={setRegulationDialogOpen}
+        canManage={hasPermission(user, 'update_employee') || hasPermission(user, 'update_setting') || hasPermission(user, 'configure_setting')}
+      />
     </div>
   )
 }

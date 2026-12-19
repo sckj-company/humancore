@@ -19,6 +19,13 @@ class EmployeeContract extends Model
 
     protected static function booted(): void
     {
+        static::created(function (self $contract): void {
+            app(\App\Services\Contract\ContractVersioningService::class)->recordInitialVersionIfMissing(
+                $contract,
+                auth()->id()
+            );
+        });
+
         static::saved(function (self $contract): void {
             if (
                 $contract->wasChanged(['base_salary', 'start_date', 'end_date', 'is_active'])
@@ -49,6 +56,7 @@ class EmployeeContract extends Model
         'signed_at',
         'document_path',
         'notes',
+        'current_version',
         'termination_type',
         'termination_reason',
         'termination_date',
@@ -81,6 +89,7 @@ class EmployeeContract extends Model
             'termination_document_uploaded_at' => 'datetime',
             'is_active' => 'boolean',
             'is_homologated' => 'boolean',
+            'current_version' => 'integer',
             'unused_vacation_days' => 'decimal:2',
             'settlement_breakdown' => 'array',
             'gross_settlement' => 'decimal:2',
@@ -117,6 +126,16 @@ class EmployeeContract extends Model
     public function salaryComponents()
     {
         return $this->hasMany(EmployeeSalaryComponent::class, 'contract_id');
+    }
+
+    public function versions()
+    {
+        return $this->hasMany(EmployeeContractVersion::class, 'contract_id')->orderByDesc('version_number');
+    }
+
+    public function latestVersion()
+    {
+        return $this->hasOne(EmployeeContractVersion::class, 'contract_id')->latestOfMany('version_number');
     }
 
     public function scopeActive(Builder $query): Builder

@@ -59,6 +59,7 @@ interface ContractFormState {
   end_date: string
   signed_at: string
   notes: string
+  update_reason: string
   is_homologated: boolean
   homologated_at: string
 }
@@ -214,6 +215,7 @@ export function EmployeeDetailPage() {
     end_date: '',
     signed_at: '',
     notes: '',
+    update_reason: '',
     is_homologated: false,
     homologated_at: '',
   })
@@ -450,6 +452,9 @@ export function EmployeeDetailPage() {
       }
       if (!editingContract || canEditContractSalary) {
         payload.annual_bonus_target = contractForm.annual_bonus_target !== '' ? Number(contractForm.annual_bonus_target) : null
+      }
+      if (editingContract) {
+        payload.update_reason = contractForm.update_reason.trim()
       }
 
       if (contractDocument || contractHomologationFile) {
@@ -743,6 +748,7 @@ export function EmployeeDetailPage() {
       end_date: renew ? '' : (contract?.end_date ? String(contract.end_date).slice(0, 10) : ''),
       signed_at: renew ? '' : (contract?.signed_at ? String(contract.signed_at).slice(0, 10) : ''),
       notes: renew ? '' : contract?.notes ?? '',
+      update_reason: '',
       is_homologated: renew ? false : Boolean(contract?.is_homologated),
       homologated_at: renew ? '' : (contract?.homologated_at ? String(contract.homologated_at).slice(0, 10) : ''),
     })
@@ -1996,15 +2002,35 @@ export function EmployeeDetailPage() {
               <Label>{t('common.notes')}</Label>
               <Textarea value={contractForm.notes} onChange={(event) => setContractForm((form) => ({ ...form, notes: event.target.value }))} rows={3} />
             </div>
+            {editingContract && (
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Motivo da Atualização *</Label>
+                <Textarea
+                  value={contractForm.update_reason}
+                  onChange={(event) => setContractForm((form) => ({ ...form, update_reason: event.target.value }))}
+                  placeholder="Explique obrigatoriamente o motivo desta atualização contratual..."
+                  rows={2}
+                />
+                {contractForm.update_reason.trim().length > 0 && contractForm.update_reason.trim().length < 3 && (
+                  <p className="text-[11px] text-destructive">O motivo deve ter pelo menos 3 caracteres.</p>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter className="shrink-0 flex-wrap gap-2">
             <Button variant="outline" onClick={() => setIsContractDialogOpen(false)} disabled={contractMutation.isPending}>{t('common.cancel')}</Button>
             <Button
-              onClick={() => contractMutation.mutate()}
+              onClick={() => {
+                if (editingContract && contractForm.update_reason.trim().length < 3) {
+                  toast.error('Explique obrigatoriamente o motivo da atualização (mínimo 3 caracteres).')
+                  return
+                }
+                contractMutation.mutate()
+              }}
               disabled={
                 contractMutation.isPending
                 || (!editingContract && (!contractForm.base_salary || !contractForm.start_date))
-                || (Boolean(editingContract) && canEditContractSalary && contractForm.base_salary === '')
+                || (Boolean(editingContract) && canEditContractSalary && editingContract?.base_salary != null && contractForm.base_salary === '')
               }
             >
               {contractMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FileText, ImageIcon, Loader2, Package, PackagePlus, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react'
+import { Car, Download, FileSearch, FileText, ImageIcon, Loader2, Package, PackagePlus, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -28,7 +28,7 @@ import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { AssetDocumentActions } from '@/features/assets/asset-document-actions'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import type { AssetCatalogItem, Paginated } from '@/types'
+import type { AssetCatalogItem, Paginated, VehicleDetails } from '@/types'
 
 interface AssetRow {
   id: number
@@ -371,6 +371,18 @@ export function AssetsPage() {
                 category: categoryFilter !== 'all' ? categoryFilter : undefined,
               }}
             />
+            <Button
+              variant="outline"
+              onClick={() =>
+                void api.downloadFile(
+                  'asset-catalog/vehicle-regulation-template.pdf',
+                  'regulamento-veiculo-modelo.pdf',
+                )
+              }
+            >
+              <Car className="mr-2 h-4 w-4 text-primary" />
+              Regulamento de Veículo (PDF)
+            </Button>
             {canManage && (
               <>
                 <Button
@@ -434,11 +446,36 @@ export function AssetsPage() {
                       </Badge>
                     </div>
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>{c.asset_code || c.serial_number || '—'}</span>
+                      <span>{c.vehicle_details?.license_plate || c.asset_code || c.serial_number || '—'}</span>
                       <span className="font-mono font-medium text-foreground">
                         {Number(c.estimated_value ?? 0).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
                       </span>
                     </div>
+                    {c.category === 'vehicle' && (c.vehicle_details?.year || c.vehicle_details?.fuel_type || c.has_title_document) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                        {c.vehicle_details?.year && (
+                          <Badge variant="outline" className="text-[10px]">Ano {c.vehicle_details.year}</Badge>
+                        )}
+                        {c.vehicle_details?.fuel_type && (
+                          <Badge variant="outline" className="text-[10px]">{c.vehicle_details.fuel_type}</Badge>
+                        )}
+                        {c.has_title_document && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void api.downloadFile(
+                                `asset-catalog/${c.id}/title-document?inline=0`,
+                                c.title_document_name || `titulo-veiculo-${c.id}.pdf`,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                          >
+                            <Download className="h-3 w-3" />
+                            Título
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {c.images && c.images.length > 1 && (
                       <div className="flex gap-1.5 pt-1 overflow-x-auto">
                         {c.images.map((img, i) => (
@@ -447,7 +484,23 @@ export function AssetsPage() {
                       </div>
                     )}
                     {canManage && (
-                      <div className="flex justify-end gap-1 pt-2 border-t">
+                      <div className="flex flex-wrap items-center justify-end gap-1 pt-2 border-t">
+                        {c.category === 'vehicle' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mr-auto h-7 px-2 text-[11px] gap-1"
+                            onClick={() =>
+                              void api.downloadFile(
+                                `asset-catalog/${c.id}/vehicle-regulation.pdf`,
+                                `regulamento-veiculo-${(c.vehicle_details?.license_plate || String(c.id)).replace(/[^A-Za-z0-9_-]+/g, '-')}.pdf`,
+                              )
+                            }
+                          >
+                            <FileText className="h-3.5 w-3.5 text-primary" />
+                            Regulamento (PDF)
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="ghost"
@@ -953,6 +1006,11 @@ function CatalogItemDialog({
   const [existingImages, setExistingImages] = useState<string[]>([])
   const [removeImages, setRemoveImages] = useState<string[]>([])
   const [isDragging, setIsDragging] = useState(false)
+  const [titleDocFile, setTitleDocFile] = useState<File | null>(null)
+  const [removeTitleDoc, setRemoveTitleDoc] = useState(false)
+  const [isExtractingTitle, setIsExtractingTitle] = useState(false)
+  const [isTitleDragging, setIsTitleDragging] = useState(false)
+  const [vehicleDetails, setVehicleDetails] = useState<VehicleDetails>({})
 
   useEffect(() => {
     if (open) {
@@ -973,8 +1031,70 @@ function CatalogItemDialog({
             : [],
       )
       setRemoveImages([])
+      setTitleDocFile(null)
+      setRemoveTitleDoc(false)
+      setVehicleDetails(editing?.vehicle_details ? { ...editing.vehicle_details } : {})
     }
   }, [open, editing])
+
+  const updateVehicleField = (key: keyof VehicleDetails, value: string) => {
+    setVehicleDetails((prev) => ({ ...prev, [key]: value }))
+  }
+
+  const handleTitleDocPick = (file: File | null) => {
+    if (!file) return
+    const okExt = /\.(pdf|jpe?g|png|webp)$/i.test(file.name)
+    if (!okExt) {
+      toast.error('Formato inválido para o Título do Veículo. Envie PDF, JPG, PNG ou WEBP.')
+      return
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error('O ficheiro do título não pode ultrapassar 15 MB.')
+      return
+    }
+    setTitleDocFile(file)
+    setRemoveTitleDoc(false)
+  }
+
+  const handleExtractVehicleTitle = async (fileToRead?: File | null) => {
+    const targetFile = fileToRead ?? titleDocFile
+    if (!targetFile) {
+      toast.error('Selecione primeiro o documento do Título do Veículo (imagem ou PDF).')
+      return
+    }
+    setIsExtractingTitle(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', targetFile)
+      const extracted = await api.upload<{
+        vehicle_details?: VehicleDetails
+        name?: string | null
+        brand_model?: string | null
+        asset_code?: string | null
+        serial_number?: string | null
+      }>('asset-catalog/ocr-vehicle-title', fd)
+
+      const details = extracted?.vehicle_details ?? {}
+      setVehicleDetails((prev) => {
+        const merged: VehicleDetails = { ...prev }
+        ;(Object.entries(details) as [keyof VehicleDetails, string | undefined][]).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && String(v).trim() !== '') {
+            merged[k] = String(v).trim()
+          }
+        })
+        return merged
+      })
+      if (extracted?.name && !name.trim()) setName(extracted.name)
+      if (extracted?.brand_model) setBrandModel(extracted.brand_model)
+      if (extracted?.asset_code) setAssetCode(extracted.asset_code)
+      if (extracted?.serial_number) setSerialNumber(extracted.serial_number)
+      toast.success('Dados extraídos do Título do Veículo e aplicados ao formulário. Verifique antes de guardar.')
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Não foi possível extrair automaticamente os dados do título.'))
+    } finally {
+      setIsExtractingTitle(false)
+    }
+  }
 
   useEffect(() => {
     const urls = files.map((f) => URL.createObjectURL(f))
@@ -1003,6 +1123,21 @@ function CatalogItemDialog({
       fd.append('default_condition', defaultCondition)
       if (estimatedValue !== '') fd.append('estimated_value', estimatedValue)
       if (notes.trim()) fd.append('notes', notes.trim())
+      if (category === 'vehicle') {
+        const cleanedVehicle: Record<string, string> = {}
+        Object.entries(vehicleDetails).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && String(v).trim() !== '') {
+            cleanedVehicle[k] = String(v).trim()
+          }
+        })
+        fd.append('vehicle_details', JSON.stringify(cleanedVehicle))
+        if (titleDocFile) {
+          fd.append('title_document', titleDocFile)
+        }
+        if (removeTitleDoc && !titleDocFile) {
+          fd.append('remove_title_document', '1')
+        }
+      }
       removeImages.forEach((url) => fd.append('remove_images[]', url))
       files.forEach((f) => fd.append('images[]', f))
 
@@ -1072,19 +1207,371 @@ function CatalogItemDialog({
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">{t('assetsPage.brandModelLabel')}</Label>
-                <Input value={brandModel} onChange={(e) => setBrandModel(e.target.value)} className="bg-background" placeholder="Ex: Dell Latitude 5540" />
+                <Label className="text-xs">
+                  {category === 'vehicle' ? 'Marca / Modelo' : t('assetsPage.brandModelLabel')}
+                </Label>
+                <Input
+                  value={brandModel}
+                  onChange={(e) => setBrandModel(e.target.value)}
+                  className="bg-background"
+                  placeholder={category === 'vehicle' ? 'Ex: Toyota Hilux' : 'Ex: Dell Latitude 5540'}
+                />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">{t('assetsPage.assetCodeLabel')}</Label>
-                <Input value={assetCode} onChange={(e) => setAssetCode(e.target.value)} className="bg-background font-mono" placeholder="Ex: PAT-001" />
+                <Label className="text-xs">
+                  {category === 'vehicle' ? 'Matrícula / Código' : t('assetsPage.assetCodeLabel')}
+                </Label>
+                <Input
+                  value={assetCode}
+                  onChange={(e) => setAssetCode(e.target.value)}
+                  className="bg-background font-mono"
+                  placeholder={category === 'vehicle' ? 'Ex: LD-12-34-AB' : 'Ex: PAT-001'}
+                />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">{t('assetsPage.serialNumberLabel')}</Label>
-                <Input value={serialNumber} onChange={(e) => setSerialNumber(e.target.value)} className="bg-background font-mono" placeholder="Ex: SN123456" />
+                <Label className="text-xs">
+                  {category === 'vehicle' ? 'N.º Chassis / VIN' : t('assetsPage.serialNumberLabel')}
+                </Label>
+                <Input
+                  value={serialNumber}
+                  onChange={(e) => setSerialNumber(e.target.value)}
+                  className="bg-background font-mono"
+                  placeholder={category === 'vehicle' ? 'Ex: JTMHU09J...' : 'Ex: SN123456'}
+                />
               </div>
             </div>
           </div>
+
+          {category === 'vehicle' && (
+            <div className="rounded-xl border border-primary/30 bg-primary/[0.03] p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Car className="h-4 w-4 text-primary" />
+                  <p className="text-xs font-bold uppercase tracking-wide text-primary">
+                    Título do Veículo & Dados da Viatura
+                  </p>
+                </div>
+                {titleDocFile && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 gap-1.5 text-xs"
+                    disabled={isExtractingTitle}
+                    onClick={() => void handleExtractVehicleTitle(titleDocFile)}
+                  >
+                    {isExtractingTitle ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FileSearch className="h-3.5 w-3.5" />
+                    )}
+                    {isExtractingTitle ? 'A extrair dados...' : 'Extrair Dados do Título'}
+                  </Button>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setIsTitleDragging(true)
+                  }}
+                  onDragLeave={() => setIsTitleDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setIsTitleDragging(false)
+                    handleTitleDocPick(e.dataTransfer.files?.[0] ?? null)
+                  }}
+                  className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-4 text-center transition-colors ${
+                    isTitleDragging ? 'border-primary bg-primary/10' : 'border-primary/30 bg-background hover:bg-muted/30'
+                  }`}
+                >
+                  <UploadCloud className="h-6 w-6 text-primary mb-1" />
+                  <p className="text-xs font-medium text-foreground">
+                    {titleDocFile
+                      ? `Selecionado: ${titleDocFile.name}`
+                      : 'Subir Título do Veículo / Livrete (Imagem ou PDF)'}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    O documento será guardado e pode extrair automaticamente os dados para preencher o formulário.
+                  </p>
+                  <input
+                    type="file"
+                    accept=".pdf,image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => handleTitleDocPick(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+
+                {editing?.has_title_document && !removeTitleDoc && !titleDocFile && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs">
+                    <span className="truncate font-medium text-emerald-700 dark:text-emerald-300">
+                      <FileText className="inline mr-1.5 h-3.5 w-3.5" />
+                      {editing.title_document_name || 'Título do Veículo guardado'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() =>
+                          void api.downloadFile(
+                            `asset-catalog/${editing.id}/title-document?inline=0`,
+                            editing.title_document_name || `titulo-veiculo-${editing.id}.pdf`,
+                          )
+                        }
+                      >
+                        <Download className="mr-1 h-3 w-3" />
+                        Descarregar
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px] text-destructive"
+                        onClick={() => setRemoveTitleDoc(true)}
+                      >
+                        Remover
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3 border-t border-border/60 pt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Identificação do Veículo
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Matrícula</Label>
+                    <Input
+                      value={vehicleDetails.license_plate ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase()
+                        updateVehicleField('license_plate', val)
+                        setAssetCode(val)
+                      }}
+                      placeholder="LD-12-34-AB"
+                      className="bg-background font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Marca</Label>
+                    <Input
+                      value={vehicleDetails.brand ?? ''}
+                      onChange={(e) => updateVehicleField('brand', e.target.value)}
+                      placeholder="Ex: Toyota"
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Modelo</Label>
+                    <Input
+                      value={vehicleDetails.model ?? ''}
+                      onChange={(e) => updateVehicleField('model', e.target.value)}
+                      placeholder="Ex: Hilux 2.4"
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Ano de Fabrico</Label>
+                    <Input
+                      value={vehicleDetails.year ?? ''}
+                      onChange={(e) => updateVehicleField('year', e.target.value)}
+                      placeholder="Ex: 2024"
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Cor</Label>
+                    <Input
+                      value={vehicleDetails.color ?? ''}
+                      onChange={(e) => updateVehicleField('color', e.target.value)}
+                      placeholder="Ex: Branco"
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">N.º do Título / Livrete</Label>
+                    <Input
+                      value={vehicleDetails.title_number ?? ''}
+                      onChange={(e) => updateVehicleField('title_number', e.target.value)}
+                      placeholder="N.º do documento"
+                      className="bg-background font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 border-t border-border/60 pt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Especificações Técnicas
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">N.º Quadro / Chassis (VIN)</Label>
+                    <Input
+                      value={vehicleDetails.chassis_number ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase()
+                        updateVehicleField('chassis_number', val)
+                        setSerialNumber(val)
+                      }}
+                      className="bg-background font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">N.º do Motor</Label>
+                    <Input
+                      value={vehicleDetails.engine_number ?? ''}
+                      onChange={(e) => updateVehicleField('engine_number', e.target.value.toUpperCase())}
+                      className="bg-background font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Combustível</Label>
+                    <Select
+                      value={vehicleDetails.fuel_type || '__none'}
+                      onValueChange={(v) => updateVehicleField('fuel_type', v === '__none' ? '' : v)}
+                    >
+                      <SelectTrigger className="bg-background"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none">—</SelectItem>
+                        <SelectItem value="Gasolina">Gasolina</SelectItem>
+                        <SelectItem value="Gasóleo">Gasóleo (Diesel)</SelectItem>
+                        <SelectItem value="Híbrido">Híbrido</SelectItem>
+                        <SelectItem value="Eléctrico">Eléctrico</SelectItem>
+                        <SelectItem value="GPL">GPL</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Cilindrada</Label>
+                    <Input
+                      value={vehicleDetails.engine_capacity ?? ''}
+                      onChange={(e) => updateVehicleField('engine_capacity', e.target.value)}
+                      placeholder="Ex: 2400 cc"
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Lotação (Lugares)</Label>
+                    <Input
+                      value={vehicleDetails.seats ?? ''}
+                      onChange={(e) => updateVehicleField('seats', e.target.value)}
+                      placeholder="Ex: 5"
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Peso Bruto</Label>
+                    <Input
+                      value={vehicleDetails.gross_weight ?? ''}
+                      onChange={(e) => updateVehicleField('gross_weight', e.target.value)}
+                      placeholder="Ex: 2800 kg"
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Espécie / Categoria</Label>
+                    <Input
+                      value={vehicleDetails.vehicle_category ?? ''}
+                      onChange={(e) => updateVehicleField('vehicle_category', e.target.value)}
+                      placeholder="Ex: Ligeiro Passageiros"
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Quilometragem (km)</Label>
+                    <Input
+                      value={vehicleDetails.mileage ?? ''}
+                      onChange={(e) => updateVehicleField('mileage', e.target.value)}
+                      placeholder="Ex: 45000"
+                      className="bg-background font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 border-t border-border/60 pt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Registo, Propriedade, Seguro & Inspeção
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label className="text-xs">Proprietário Registado</Label>
+                    <Input
+                      value={vehicleDetails.owner_name ?? ''}
+                      onChange={(e) => updateVehicleField('owner_name', e.target.value)}
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">NIF do Proprietário</Label>
+                    <Input
+                      value={vehicleDetails.owner_tax_id ?? ''}
+                      onChange={(e) => updateVehicleField('owner_tax_id', e.target.value)}
+                      className="bg-background font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Data da 1.ª Matrícula</Label>
+                    <Input
+                      type="date"
+                      value={vehicleDetails.first_registration_date ?? ''}
+                      onChange={(e) => updateVehicleField('first_registration_date', e.target.value)}
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Data de Emissão do Título</Label>
+                    <Input
+                      type="date"
+                      value={vehicleDetails.registration_date ?? ''}
+                      onChange={(e) => updateVehicleField('registration_date', e.target.value)}
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Validade da Inspeção</Label>
+                    <Input
+                      type="date"
+                      value={vehicleDetails.inspection_expiry ?? ''}
+                      onChange={(e) => updateVehicleField('inspection_expiry', e.target.value)}
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Seguradora</Label>
+                    <Input
+                      value={vehicleDetails.insurance_company ?? ''}
+                      onChange={(e) => updateVehicleField('insurance_company', e.target.value)}
+                      className="bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">N.º Apólice</Label>
+                    <Input
+                      value={vehicleDetails.insurance_policy ?? ''}
+                      onChange={(e) => updateVehicleField('insurance_policy', e.target.value)}
+                      className="bg-background font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Validade do Seguro</Label>
+                    <Input
+                      type="date"
+                      value={vehicleDetails.insurance_expiry ?? ''}
+                      onChange={(e) => updateVehicleField('insurance_expiry', e.target.value)}
+                      className="bg-background"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl border border-border bg-muted/10 p-4 space-y-3">
             <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">

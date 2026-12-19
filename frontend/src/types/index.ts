@@ -176,11 +176,13 @@ export interface Employee {
   termination_at?: string
   termination_reason?: string
   department_id?: number
+  branch_id?: number | null
   department_ids?: number[]
   departments?: Array<{ id: number; name: string }>
   position_id?: number
   manager_id?: number
   department?: Department
+  branch?: { id: number; name: string; code?: string | null; is_headquarter?: boolean } | null
   position?: Position
   manager?: EmployeeSummary
   active_contract?: EmployeeContract
@@ -278,6 +280,8 @@ export interface EmployeeContract {
   document_path?: string
   document_url?: string
   notes?: string
+  current_version?: number
+  latest_update_reason?: string | null
   termination_type?: string | null
   termination_reason?: string | null
   termination_date?: string | null
@@ -295,6 +299,29 @@ export interface EmployeeContract {
   termination_document_uploaded_at?: string | null
   position?: Position
   department?: Department
+}
+
+export interface ContractVersionChange {
+  from: string | number | boolean | null
+  to: string | number | boolean | null
+}
+
+export interface ContractVersion {
+  id: number
+  contract_id: number
+  version_number: number
+  action: 'created' | 'updated' | 'restored' | string
+  reason?: string | null
+  snapshot: Record<string, unknown>
+  changes?: Record<string, ContractVersionChange> | null
+  changed_by?: { id: number; name: string; email?: string } | null
+  restored_from_version_number?: number | null
+  created_at?: string | null
+}
+
+export interface ContractVersionsResponse {
+  current_version: number
+  versions: ContractVersion[]
 }
 
 export type EmployeeAssetCategory =
@@ -316,6 +343,31 @@ export type EmployeeAssetStatus =
   | 'lost_unreturned'
   | 'maintenance'
 
+export interface VehicleDetails {
+  license_plate?: string
+  brand?: string
+  model?: string
+  year?: string
+  first_registration_date?: string
+  color?: string
+  chassis_number?: string
+  engine_number?: string
+  fuel_type?: string
+  engine_capacity?: string
+  seats?: string
+  gross_weight?: string
+  vehicle_category?: string
+  title_number?: string
+  owner_name?: string
+  owner_tax_id?: string
+  registration_date?: string
+  insurance_company?: string
+  insurance_policy?: string
+  insurance_expiry?: string
+  inspection_expiry?: string
+  mileage?: string
+}
+
 export interface AssetCatalogItem {
   id: number
   tenant_id: number
@@ -330,6 +382,13 @@ export interface AssetCatalogItem {
   estimated_value: number
   image_url?: string | null
   images?: string[]
+  has_title_document?: boolean
+  title_document_url?: string | null
+  title_document_name?: string | null
+  title_document_mime?: string | null
+  title_document_size?: number | null
+  title_document_uploaded_at?: string | null
+  vehicle_details?: VehicleDetails | null
   notes?: string | null
   is_active: boolean
   created_at?: string | null
@@ -1006,6 +1065,8 @@ export interface CompanyDossierInspectResponse {
 export interface PayrollPeriod {
   id: number
   tenant_id: number
+  branch_id?: number | null
+  branch?: { id: number; name: string; code?: string | null; is_headquarter?: boolean } | null
   name: string
   period_type: 'monthly' | 'quarterly' | 'custom' | 'biweekly' | 'weekly'
   period_start: string
