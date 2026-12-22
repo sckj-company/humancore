@@ -5,10 +5,12 @@ import {
   Ban,
   CheckCircle2,
   CreditCard,
+  FileDown,
   FileSignature,
   Loader2,
   Send,
   Settings2,
+  Upload,
   UserCheck,
   UserPlus,
   UserMinus,
@@ -62,6 +64,7 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
   const [showRegulation, setShowRegulation] = useState(false)
   const [enrollOpen, setEnrollOpen] = useState(false)
   const [enrollEmployeeId, setEnrollEmployeeId] = useState('')
+  const [uploadTargetEmpId, setUploadTargetEmpId] = useState<number | null>(null)
   const [dgTarget, setDgTarget] = useState<CaminhamosJuntosOverviewRow | null>(null)
   const [companyEff, setCompanyEff] = useState('1.0')
   const [employeeAnnual, setEmployeeAnnual] = useState('1.0')
@@ -109,6 +112,20 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
       invalidateAll()
     },
     onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao remover funcionário.')),
+  })
+
+  const uploadEnrollmentDoc = useMutation({
+    mutationFn: ({ empId, file }: { empId: number; file: File }) => {
+      const fd = new FormData()
+      fd.append('file', file)
+      return api.upload(`performance/caminhamos-juntos/enroll/${empId}/signed-document`, fd)
+    },
+    onSuccess: () => {
+      toast.success('Termo de adesão assinado carregado com sucesso.')
+      setUploadTargetEmpId(null)
+      invalidateAll()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao carregar documento assinado.')),
   })
 
   const preEvalMutation = useMutation({
@@ -354,7 +371,65 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
                         )}
                       </td>
                       {canCreate && (
-                        <td className="px-3 py-2.5 text-right space-x-1">
+                        <td className="px-3 py-2.5 text-right space-x-1 whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            title="Baixar Termo de Adesão (PDF para assinatura)"
+                            onClick={() =>
+                              void api.downloadFile(
+                                `performance/caminhamos-juntos/enroll/${row.employee_id}/pdf?year=${year}`,
+                                `termo-caminhamos-juntos-${row.employee_code || row.employee_id}-${year}.pdf`
+                              )
+                            }
+                          >
+                            <FileDown className="mr-1 h-3.5 w-3.5" />
+                            Termo PDF
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={uploadEnrollmentDoc.isPending && uploadTargetEmpId === row.employee_id}
+                            title="Carregar Termo de Adesão assinado"
+                            onClick={() => {
+                              setUploadTargetEmpId(row.employee_id)
+                              const input = document.getElementById(`cj-upload-${row.employee_id}`) as HTMLInputElement | null
+                              input?.click()
+                            }}
+                          >
+                            <Upload className="mr-1 h-3.5 w-3.5" />
+                            {(row as unknown as { has_enrollment_document?: boolean }).has_enrollment_document ? 'Substituir Assinado' : 'Enviar Assinado'}
+                          </Button>
+                          <input
+                            id={`cj-upload-${row.employee_id}`}
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png,.webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0]
+                              e.target.value = ''
+                              if (file) {
+                                uploadEnrollmentDoc.mutate({ empId: row.employee_id, file })
+                              }
+                            }}
+                          />
+                          {(row as unknown as { has_enrollment_document?: boolean }).has_enrollment_document && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="text-emerald-700"
+                              title="Baixar Termo assinado"
+                              onClick={() =>
+                                void api.downloadFile(
+                                  `performance/caminhamos-juntos/enroll/${row.employee_id}/signed-document`,
+                                  (row as unknown as { enrollment_document_name?: string | null }).enrollment_document_name || `termo-assinado-${row.employee_id}.pdf`
+                                )
+                              }
+                            >
+                              <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                              Assinado
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="ghost"

@@ -1168,6 +1168,31 @@ export function EmployeeDetailPage() {
         <Card>
           <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
             <div>
+              <CardTitle className="text-base flex items-center gap-2">
+                <FileText className="h-4 w-4 text-primary" />
+                Documentos do Funcionário
+              </CardTitle>
+              <CardDescription>Listagem direta com pré-visualização dos documentos anexados a este funcionário.</CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => setActiveModulePanel({ label: 'Documentos', href: `/documents?employee_id=${data.id}` })}
+            >
+              <PanelRightOpen className="h-3.5 w-3.5" />
+              Abrir no Painel Lateral
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <EmployeeDocumentsPanel employeeId={data.id} canManage={hasPermission(user, 'update_employee')} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
+            <div>
               <CardTitle className="text-base">Registos e Módulos do Funcionário</CardTitle>
               <CardDescription>Abra qualquer módulo já filtrado para este funcionário num painel lateral para consultar registos ou gerar relatórios.</CardDescription>
             </div>
@@ -1213,31 +1238,6 @@ export function EmployeeDetailPage() {
                 <PanelRightOpen className="h-3.5 w-3.5 shrink-0 opacity-60" />
               </Button>
             ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-base flex items-center gap-2">
-                <FileText className="h-4 w-4 text-primary" />
-                Documentos do Funcionário
-              </CardTitle>
-              <CardDescription>Listagem direta com pré-visualização dos documentos anexados a este funcionário.</CardDescription>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              onClick={() => setActiveModulePanel({ label: 'Documentos', href: `/documents?employee_id=${data.id}` })}
-            >
-              <PanelRightOpen className="h-3.5 w-3.5" />
-              Abrir no Painel Lateral
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <EmployeeDocumentsPanel employeeId={data.id} canManage={hasPermission(user, 'update_employee')} />
           </CardContent>
         </Card>
       </div>

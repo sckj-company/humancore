@@ -75,6 +75,99 @@ class CaminhamosJuntosController extends BaseController
         return $this->success(null, 'Funcionário removido do Bónus Caminhamos Juntos.');
     }
 
+    public function enrollmentPdf(Request $request, \App\Models\Employee $employee): \Symfony\Component\HttpFoundation\Response
+    {
+        $this->authorize('viewAny', PerformanceEvaluation::class);
+
+        if ((int) $employee->tenant_id !== (int) tenant_id()) {
+            abort(404);
+        }
+
+        $year = $request->integer('year', (int) now()->format('Y'));
+        $regulation = LoyaltyBonusRegulation::defaultForTenant(tenant_id(), $year);
+        $employee->load(['department:id,name', 'position:id,title']);
+
+        $pdf = \App\Support\PdfDocument::make(
+            view: 'pdf.caminhamos-juntos-enrollment',
+            data: [
+                'employee' => $employee,
+                'regulation' => $regulation,
+                'year' => $year,
+                'tenant' => tenant(),
+                'operatorName' => $request->user()?->name ?: 'Sistema',
+            ],
+            paper: 'a4',
+            orientation: 'portrait',
+            lang: $request->input('lang'),
+        );
+
+        $empCode = $employee->employee_code ?: $employee->id;
+        $filename = "termo-caminhamos-juntos-{$empCode}-{$year}.pdf";
+
+        if ($request->input('disposition') === 'inline') {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
+    }
+
+    public function uploadEnrollmentDocument(
+        Request $request,
+        \App\Models\Employee $employee,
+        \App\Services\DocumentStorageService $storage
+    ): JsonResponse {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        if ((int) $employee->tenant_id !== (int) tenant_id()) {
+            abort(404);
+        }
+
+        $tenantId = (int) $employee->tenant_id;
+        $stored = $storage->storeFromRequest(
+            $request,
+            'file',
+            "caminhamos-juntos/{$tenantId}",
+            "humancore/caminhamos-juntos/{$tenantId}",
+            "cj_{$employee->id}_",
+            'pdf,jpg,jpeg,png,webp',
+            10240
+        );
+
+        if (! $stored) {
+            return $this->error('Selecione um ficheiro válido (PDF ou imagem).', 422);
+        }
+
+        $employee->update([
+            'caminhamos_juntos_document_path' => $stored['path'],
+            'caminhamos_juntos_document_name' => $stored['name'] ?? $request->file('file')?->getClientOriginalName() ?? 'termo-assinado.pdf',
+            'caminhamos_juntos_document_uploaded_at' => now(),
+        ]);
+
+        return $this->success([
+            'has_enrollment_document' => true,
+            'enrollment_document_name' => $employee->caminhamos_juntos_document_name,
+            'enrollment_document_url' => $employee->caminhamos_juntos_document_path,
+        ], 'Termo de adesão assinado carregado com sucesso.');
+    }
+
+    public function downloadEnrollmentDocument(
+        \App\Models\Employee $employee,
+        \App\Services\DocumentStorageService $storage
+    ): \Symfony\Component\HttpFoundation\Response {
+        $this->authorize('viewAny', PerformanceEvaluation::class);
+
+        if ((int) $employee->tenant_id !== (int) tenant_id() || empty($employee->caminhamos_juntos_document_path)) {
+            abort(404);
+        }
+
+        $path = $employee->caminhamos_juntos_document_path;
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return redirect()->away($path);
+        }
+
+        return $storage->download($path, $employee->caminhamos_juntos_document_name ?: "termo-assinado-{$employee->id}.pdf");
+    }
+
     public function regulationsIndex(Request $request): JsonResponse
     {
         $this->authorize('viewAny', PerformanceEvaluation::class);

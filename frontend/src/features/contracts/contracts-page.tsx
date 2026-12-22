@@ -86,7 +86,7 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
   const [search, setSearch] = useState('')
   const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [departmentId, setDepartmentId] = useState('all')
-  const [statusFilter, setStatusFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('active')
   const [typeFilter, setTypeFilter] = useState('all')
   const [homologationFilter, setHomologationFilter] = useState('all')
   const [nationalityFilter, setNationalityFilter] = useState('all')

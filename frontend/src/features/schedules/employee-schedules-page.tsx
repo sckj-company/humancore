@@ -70,10 +70,12 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
 
   const departmentsQuery = useQuery({
     queryKey: ['departments-list'],
-    queryFn: () => api.get<Paginated<{ id: number; name: string }>>('departments', { per_page: 100 }),
+    queryFn: () => api.get<{ id: number; name: string }[] | Paginated<{ id: number; name: string }>>('departments', { per_page: 100 }),
     enabled: deptDialogOpen,
   })
-  const departments = departmentsQuery.data?.data ?? []
+  const departments = Array.isArray(departmentsQuery.data)
+    ? departmentsQuery.data
+    : (departmentsQuery.data?.data ?? [])
 
   const bulkDeptMutation = useMutation({
     mutationFn: () =>

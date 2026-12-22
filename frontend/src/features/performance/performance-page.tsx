@@ -179,7 +179,7 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
                     disabled={autoGenerate.isPending}
                   >
                     {autoGenerate.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-                    Lançar Automáticas
+                    Lançar ({monthFilter || currentMonth})
                   </Button>
                   <BulkMonthlyDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
                   <NewEvaluationDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
@@ -303,7 +303,20 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
       ) : evaluations.isError ? (
         <ErrorState message={t('performance.error')} onRetry={evaluations.refetch} />
       ) : rows.length === 0 ? (
-        <EmptyState title={t('performance.empty')} />
+        <Card className="border-dashed">
+          <CardContent className="py-10 text-center space-y-3">
+            <EmptyState title={monthFilter ? `Nenhuma avaliação lançada para ${monthFilter}` : t('performance.empty')} />
+            {canCreate && (
+              <Button
+                onClick={() => autoGenerate.mutate(monthFilter || currentMonth)}
+                disabled={autoGenerate.isPending}
+              >
+                {autoGenerate.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                Lançar Avaliações de {monthFilter || currentMonth}
+              </Button>
+            )}
+          </CardContent>
+        </Card>
       ) : (
         <Card>
           <CardContent className="p-0">
@@ -321,6 +334,7 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
                     <th className="px-4 py-3 font-medium">{t('performance.colMonth')}</th>
                     <th className="px-4 py-3 font-medium">{t('performance.colTarget', { defaultValue: 'Avaliado (Func. / Dept. / Cargo)' })}</th>
                     <th className="px-4 py-3 font-medium">{t('performance.colPerformancePct')}</th>
+                    <th className="px-3 py-3 font-medium text-center">Qualitativas (Res. / Qual. / Atit.)</th>
                     <th className="px-4 py-3 font-medium">{t('performance.colStatus')}</th>
                     <th className="px-4 py-3 text-right font-medium">{t('common.actions')}</th>
                   </tr>
@@ -484,7 +498,7 @@ function EvaluationDetailDialog({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-xl flex flex-col gap-0 p-0">
+      <SheetContent side="right" className="flex w-[88vw] max-w-[88vw] flex-col gap-0 p-0 sm:max-w-[88vw]">
         <SheetHeader className="px-6 py-4 border-b shrink-0">
           <SheetTitle className="flex flex-wrap items-center gap-2 pr-6">
             <span>{targetName}</span>
@@ -626,6 +640,42 @@ function EvaluationRow({
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const supInit = (ev as unknown as { supervisor_scores?: Record<string, number> | null }).supervisor_scores
+  const [qRes, setQRes] = useState(String(supInit?.results ?? 100))
+  const [qQual, setQQual] = useState(String(supInit?.quality ?? 100))
+  const [qAtit, setQAtit] = useState(String(supInit?.attitude ?? 100))
+
+  useEffect(() => {
+    const s = (ev as unknown as { supervisor_scores?: Record<string, number> | null }).supervisor_scores
+    setQRes(String(s?.results ?? 100))
+    setQQual(String(s?.quality ?? 100))
+    setQAtit(String(s?.attitude ?? 100))
+  }, [ev])
+
+  const saveQuickQual = useMutation({
+    mutationFn: () => {
+      const qual = {
+        results: Number(qRes || 0),
+        quality: Number(qQual || 0),
+        attitude: Number(qAtit || 0),
+      }
+      return api.put<PerformanceEvaluation>(`performance/${ev.id}`, {
+        attendance_score: Number(ev.attendance_score ?? 100),
+        has_disciplinary_veto: Boolean(ev.has_disciplinary_veto),
+        supervisor_scores: qual,
+        manager_scores: qual,
+      })
+    },
+    onSuccess: () => {
+      toast.success('Avaliação qualitativa recalculada.')
+      qc.invalidateQueries({ queryKey: ['performance'] })
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
+      onChange()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao guardar qualitativas.')),
+  })
+
+  const canQuickEdit = canUpdate && ev.status !== 'approved'
 
   const submit = useMutation({
     mutationFn: () => api.put<PerformanceEvaluation>(`performance/${ev.id}`, { status: 'submitted' }),
@@ -708,6 +758,52 @@ function EvaluationRow({
             Assid.: {Number(ev.attendance_score).toFixed(0)} · Sup: {ev.supervisor_monthly_score != null ? Number(ev.supervisor_monthly_score).toFixed(1) : '—'} · Ger: {ev.manager_monthly_score != null ? Number(ev.manager_monthly_score).toFixed(1) : '—'}
           </div>
         )}
+      </td>
+      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-center gap-1">
+          <Input
+            type="number"
+            min="0"
+            max="100"
+            title="Resultados (0-100)"
+            disabled={!canQuickEdit}
+            value={qRes}
+            onChange={(e) => setQRes(e.target.value)}
+            className="h-7 w-14 px-1.5 text-center text-xs"
+          />
+          <Input
+            type="number"
+            min="0"
+            max="100"
+            title="Qualidade (0-100)"
+            disabled={!canQuickEdit}
+            value={qQual}
+            onChange={(e) => setQQual(e.target.value)}
+            className="h-7 w-14 px-1.5 text-center text-xs"
+          />
+          <Input
+            type="number"
+            min="0"
+            max="100"
+            title="Atitude (0-100)"
+            disabled={!canQuickEdit}
+            value={qAtit}
+            onChange={(e) => setQAtit(e.target.value)}
+            className="h-7 w-14 px-1.5 text-center text-xs"
+          />
+          {canQuickEdit && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              title="Recalcular e guardar notas qualitativas"
+              disabled={saveQuickQual.isPending}
+              onClick={() => saveQuickQual.mutate()}
+            >
+              {saveQuickQual.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+            </Button>
+          )}
+        </div>
       </td>
       <td className="px-4 py-3"><Badge variant={ev.status_variant}>{ev.status_label}</Badge></td>
       <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>

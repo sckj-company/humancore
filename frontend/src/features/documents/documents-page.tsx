@@ -85,7 +85,7 @@ export function DocumentsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
                   document_type: docTypeFilter !== 'all' ? docTypeFilter : undefined,
                 }}
               />
-              {isHr ? <UploadDialog refetch={refetch} /> : undefined}
+              {isHr ? <UploadDialog refetch={refetch} defaultEmployeeId={employeeFilter ? Number(employeeFilter) : undefined} /> : undefined}
             </div>
           }
         />
@@ -516,15 +516,23 @@ function DeleteButton({ doc }: { doc: EmployeeDocument }) {
 
 function UploadDialog({
   refetch,
+  defaultEmployeeId,
   children,
 }: {
   refetch?: () => void
+  defaultEmployeeId?: number
   children?: React.ReactNode
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [employeeId, setEmployeeId] = useState('')
+  const [employeeId, setEmployeeId] = useState(defaultEmployeeId ? String(defaultEmployeeId) : '')
+
+  useEffect(() => {
+    if (defaultEmployeeId) {
+      setEmployeeId(String(defaultEmployeeId))
+    }
+  }, [defaultEmployeeId, open])
   const [name, setName] = useState('')
   const [docType, setDocType] = useState('certification')
   const [expiryDate, setExpiryDate] = useState('')

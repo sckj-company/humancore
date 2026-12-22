@@ -213,6 +213,9 @@ class CaminhamosJuntosBonusService
                 'annual_performance_factor' => $annualPerfFactor,
                 'projected_monthly_amount' => $projectedMonthly,
                 'projected_annual_amount' => $projectedAnnual,
+                'has_enrollment_document' => ! empty($employee->caminhamos_juntos_document_path),
+                'enrollment_document_name' => $employee->caminhamos_juntos_document_name,
+                'enrollment_document_url' => $employee->caminhamos_juntos_document_path,
                 'annual_bonus' => $saved ? $this->serializeBonus($saved) : null,
             ];
         })->values();

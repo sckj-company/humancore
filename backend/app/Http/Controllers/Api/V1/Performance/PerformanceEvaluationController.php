@@ -452,7 +452,7 @@ class PerformanceEvaluationController extends BaseController
             view: 'pdf.performance-evaluation',
             data: [
                 'evaluation' => $evaluation,
-                'tenant' => current_tenant(),
+                'tenant' => tenant(),
                 'operatorName' => $request->user()?->name ?: 'Sistema',
             ],
             paper: 'a4',
@@ -534,7 +534,7 @@ class PerformanceEvaluationController extends BaseController
             view: 'pdf.performance-evaluations-list',
             data: [
                 'evaluations' => $evaluations,
-                'tenant' => current_tenant(),
+                'tenant' => tenant(),
                 'operatorName' => $request->user()?->name ?: 'Sistema',
                 'filterSummary' => implode(' · ', $parts),
             ],

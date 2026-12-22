@@ -600,6 +600,9 @@ Route::prefix('v1')->group(function () {
                 Route::get('performance/caminhamos-juntos/overview', [CaminhamosJuntosController::class, 'overview']);
                 Route::post('performance/caminhamos-juntos/enroll', [CaminhamosJuntosController::class, 'enroll']);
                 Route::delete('performance/caminhamos-juntos/enroll/{employee}', [CaminhamosJuntosController::class, 'unenroll']);
+                Route::get('performance/caminhamos-juntos/enroll/{employee}/pdf', [CaminhamosJuntosController::class, 'enrollmentPdf']);
+                Route::post('performance/caminhamos-juntos/enroll/{employee}/signed-document', [CaminhamosJuntosController::class, 'uploadEnrollmentDocument']);
+                Route::get('performance/caminhamos-juntos/enroll/{employee}/signed-document', [CaminhamosJuntosController::class, 'downloadEnrollmentDocument']);
                 Route::post('performance/caminhamos-juntos/pre-evaluate', [CaminhamosJuntosController::class, 'preEvaluate']);
                 Route::post('performance/caminhamos-juntos/{annualBonus}/director-review', [CaminhamosJuntosController::class, 'directorReview']);
                 Route::post('performance/caminhamos-juntos/{annualBonus}/publish', [CaminhamosJuntosController::class, 'publish']);
