@@ -575,6 +575,7 @@ Route::prefix('v1')->group(function () {
             // Horários e Turnos
             Route::middleware('plan.feature:schedules_shifts')->group(function () {
                 Route::apiResource('shifts', ShiftController::class);
+                Route::post('employee-schedules/bulk-department', [EmployeeScheduleController::class, 'bulkByDepartment']);
                 Route::apiResource('employee-schedules', EmployeeScheduleController::class);
                 Route::post('employee-schedules/report.pdf', [EmployeeScheduleController::class, 'reportPdf']);
                 Route::get('my-schedule', [EmployeeScheduleController::class, 'mySchedule']);
@@ -588,11 +589,17 @@ Route::prefix('v1')->group(function () {
                 Route::get('performance/annual-summary', [PerformanceEvaluationController::class, 'annualSummary']);
                 Route::get('performance/monthly-attendance-score', [PerformanceEvaluationController::class, 'monthlyAttendanceScore']);
                 Route::post('performance/monthly-bulk', [PerformanceEvaluationController::class, 'monthlyBulk']);
+                Route::post('performance/monthly-auto-generate', [PerformanceEvaluationController::class, 'autoGenerateMonthly']);
+                Route::post('performance/bulk-approve', [PerformanceEvaluationController::class, 'bulkApprove']);
+                Route::post('performance/bulk-reject', [PerformanceEvaluationController::class, 'bulkReject']);
+                Route::get('performance/report.pdf', [PerformanceEvaluationController::class, 'listPdf']);
                 Route::post('performance/annual-bonus/calculate', [PerformanceEvaluationController::class, 'calculateAnnualBonus']);
                 Route::post('performance/annual-bonus/{annualBonus}/approve', [PerformanceEvaluationController::class, 'approveAnnualBonus']);
 
                 // Prémio Caminhamos Juntos
                 Route::get('performance/caminhamos-juntos/overview', [CaminhamosJuntosController::class, 'overview']);
+                Route::post('performance/caminhamos-juntos/enroll', [CaminhamosJuntosController::class, 'enroll']);
+                Route::delete('performance/caminhamos-juntos/enroll/{employee}', [CaminhamosJuntosController::class, 'unenroll']);
                 Route::post('performance/caminhamos-juntos/pre-evaluate', [CaminhamosJuntosController::class, 'preEvaluate']);
                 Route::post('performance/caminhamos-juntos/{annualBonus}/director-review', [CaminhamosJuntosController::class, 'directorReview']);
                 Route::post('performance/caminhamos-juntos/{annualBonus}/publish', [CaminhamosJuntosController::class, 'publish']);
@@ -605,6 +612,7 @@ Route::prefix('v1')->group(function () {
                 Route::post('performance/loyalty-regulations/{regulation}/publish', [CaminhamosJuntosController::class, 'regulationsPublish']);
 
                 Route::apiResource('performance', PerformanceEvaluationController::class);
+                Route::get('performance/{evaluation}/pdf', [PerformanceEvaluationController::class, 'pdf']);
                 Route::post('performance/{evaluation}/approve', [PerformanceEvaluationController::class, 'approve']);
                 Route::post('performance/{evaluation}/reject', [PerformanceEvaluationController::class, 'reject']);
             });

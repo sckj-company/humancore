@@ -281,7 +281,20 @@
                             {{ $entry['status_label'] }}@if($isBilingual) / {{ $statusZh($entry['status']) }}@endif
                         </span>
                     </td>
-                    <td>{{ $entry['notes'] ?? '—' }}</td>
+                    <td>
+                        {{ $entry['notes'] ?? '—' }}
+                        @if(in_array($entry['status'], ['late', 'absent'], true) || (int) ($entry['late_minutes'] ?? 0) > 0)
+                            @if(! empty($entry['deduct_from_salary']))
+                                <div style="font-size: 7px; color: #991b1b; font-weight: bold; margin-top: 2px;">
+                                    {!! $bi('Ressalva: Com desconto (salário, avaliação mensal e bónus anual)', '备注：扣薪（影响工资、月度考核及年度奖金）') !!}
+                                </div>
+                            @else
+                                <div style="font-size: 7px; color: #065f46; font-weight: bold; margin-top: 2px;">
+                                    {!! $bi('Sem desconto (não será descontado)', '不扣薪') !!}
+                                </div>
+                            @endif
+                        @endif
+                    </td>
                 </tr>
             @empty
                 <tr>

@@ -124,6 +124,71 @@ class EmployeeScheduleController extends BaseController
         );
     }
 
+    public function bulkByDepartment(Request $request): JsonResponse
+    {
+        $this->authorize('create', EmployeeSchedule::class);
+
+        $data = $request->validate([
+            'department_id' => ['required', 'integer', 'exists:departments,id'],
+            'shift_id' => ['required', 'integer', 'exists:shifts,id'],
+            'effective_from' => ['required', 'date'],
+            'effective_to' => ['nullable', 'date', 'after_or_equal:effective_from'],
+            'replace_previous' => ['nullable', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $employees = Employee::query()
+            ->where('tenant_id', tenant_id())
+            ->where('department_id', $data['department_id'])
+            ->whereIn('status', ['active', 'probation', 'on_leave'])
+            ->get();
+
+        if ($employees->isEmpty()) {
+            return $this->error('Nenhum funcionário ativo encontrado neste departamento.', 422);
+        }
+
+        $replacePrevious = (bool) ($data['replace_previous'] ?? true);
+        $newStart = \Carbon\Carbon::parse($data['effective_from']);
+        $assigned = 0;
+
+        foreach ($employees as $employee) {
+            if ($replacePrevious) {
+                EmployeeSchedule::query()
+                    ->where('employee_id', $employee->id)
+                    ->where('is_active', true)
+                    ->where(function ($q) use ($newStart): void {
+                        $q->whereNull('effective_to')
+                            ->orWhereDate('effective_to', '>=', $newStart->toDateString());
+                    })
+                    ->get()
+                    ->each(function (EmployeeSchedule $existing) use ($newStart): void {
+                        if ($existing->effective_from && $existing->effective_from->lt($newStart)) {
+                            $existing->update(['effective_to' => $newStart->copy()->subDay()->toDateString()]);
+                        } else {
+                            $existing->update(['is_active' => false]);
+                        }
+                    });
+            }
+
+            EmployeeSchedule::query()->create([
+                'tenant_id' => tenant_id(),
+                'employee_id' => $employee->id,
+                'shift_id' => $data['shift_id'],
+                'effective_from' => $data['effective_from'],
+                'effective_to' => $data['effective_to'] ?? null,
+                'is_active' => true,
+                'assigned_by' => $request->user()->id,
+                'notes' => $data['notes'] ?? 'Atribuído por departamento.',
+            ]);
+            $assigned++;
+        }
+
+        return $this->success(
+            ['assigned_count' => $assigned],
+            "Turno atribuído a {$assigned} funcionário(s) do departamento."
+        );
+    }
+
     public function show(EmployeeSchedule $employeeSchedule): JsonResponse
     {
         $this->authorize('view', $employeeSchedule);

@@ -53,6 +53,10 @@ export function EmployeeContractsPanel({
   const [form, setForm] = useState({
     contract_type: 'permanent',
     base_salary: '',
+    meal_allowance: '',
+    transport_allowance: '',
+    service_allowance: '',
+    attendance_bonus: '',
     work_hours_per_week: '40',
     start_date: new Date().toISOString().slice(0, 10),
     end_date: '',
@@ -73,6 +77,10 @@ export function EmployeeContractsPanel({
     setForm({
       contract_type: 'permanent',
       base_salary: '',
+      meal_allowance: '',
+      transport_allowance: '',
+      service_allowance: '',
+      attendance_bonus: '',
       work_hours_per_week: '40',
       start_date: new Date().toISOString().slice(0, 10),
       end_date: '',
@@ -87,6 +95,10 @@ export function EmployeeContractsPanel({
     setForm({
       contract_type: contract.contract_type,
       base_salary: contract.base_salary != null ? String(contract.base_salary) : '',
+      meal_allowance: contract.meal_allowance != null ? String(contract.meal_allowance) : '',
+      transport_allowance: contract.transport_allowance != null ? String(contract.transport_allowance) : '',
+      service_allowance: contract.service_allowance != null ? String(contract.service_allowance) : '',
+      attendance_bonus: contract.attendance_bonus != null ? String(contract.attendance_bonus) : '',
       work_hours_per_week: contract.work_hours_per_week != null ? String(contract.work_hours_per_week) : '40',
       start_date: contract.start_date ? String(contract.start_date).slice(0, 10) : '',
       end_date: contract.end_date ? String(contract.end_date).slice(0, 10) : '',
@@ -101,6 +113,10 @@ export function EmployeeContractsPanel({
       const payload: Record<string, unknown> = {
         contract_type: form.contract_type,
         base_salary: Number(form.base_salary || 0),
+        meal_allowance: Number(form.meal_allowance),
+        transport_allowance: Number(form.transport_allowance),
+        service_allowance: Number(form.service_allowance),
+        attendance_bonus: Number(form.attendance_bonus),
         salary_frequency: editingContract?.salary_frequency ?? 'monthly',
         work_hours_per_week: Number(form.work_hours_per_week || 40),
         start_date: form.start_date,
@@ -192,6 +208,12 @@ export function EmployeeContractsPanel({
                   <span>Fim: {c.end_date || 'Indeterminado'}</span>
                   {c.work_hours_per_week && <span>Carga: {c.work_hours_per_week}h/sem</span>}
                 </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-muted/20 rounded-md p-2">
+                  <div><span className="text-muted-foreground block">Alimentação</span><span className="font-medium">{fmtMoney(Number(c.meal_allowance || 0), currency)}</span></div>
+                  <div><span className="text-muted-foreground block">Transporte</span><span className="font-medium">{fmtMoney(Number(c.transport_allowance || 0), currency)}</span></div>
+                  <div><span className="text-muted-foreground block">Atendimento</span><span className="font-medium">{fmtMoney(Number(c.service_allowance || 0), currency)}</span></div>
+                  <div><span className="text-muted-foreground block">Bónus Presença</span><span className="font-medium">{fmtMoney(Number(c.attendance_bonus || 0), currency)}</span></div>
+                </div>
                 {c.notes && <p className="text-xs text-muted-foreground border-t border-border/50 pt-2">{c.notes}</p>}
                 <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2">
                   <Button
@@ -261,6 +283,27 @@ export function EmployeeContractsPanel({
                 <Input type="number" min="0" step="0.01" value={form.base_salary} onChange={(e) => setForm((p) => ({ ...p, base_salary: e.target.value }))} />
               </div>
             </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Subsídio de Alimentação ({currency}) *</Label>
+                <Input type="number" min="0" step="0.01" required placeholder="0.00" value={form.meal_allowance} onChange={(e) => setForm((p) => ({ ...p, meal_allowance: e.target.value }))} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Subsídio de Transporte ({currency}) *</Label>
+                <Input type="number" min="0" step="0.01" required placeholder="0.00" value={form.transport_allowance} onChange={(e) => setForm((p) => ({ ...p, transport_allowance: e.target.value }))} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Subsídio de Atendimento ({currency}) *</Label>
+                <Input type="number" min="0" step="0.01" required placeholder="0.00" value={form.service_allowance} onChange={(e) => setForm((p) => ({ ...p, service_allowance: e.target.value }))} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Bónus de Presença ({currency}) *</Label>
+                <Input type="number" min="0" step="0.01" required placeholder="0.00" value={form.attendance_bonus} onChange={(e) => setForm((p) => ({ ...p, attendance_bonus: e.target.value }))} />
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Estes subsídios e bónus de presença são obrigatórios e contabilizados automaticamente na folha de salário.
+            </p>
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <Label>Data de Início *</Label>
@@ -301,9 +344,22 @@ export function EmployeeContractsPanel({
               disabled={
                 (!editingContract && !form.base_salary)
                 || (Boolean(editingContract) && editingContract?.base_salary != null && form.base_salary === '')
+                || form.meal_allowance === ''
+                || form.transport_allowance === ''
+                || form.service_allowance === ''
+                || form.attendance_bonus === ''
                 || saveMutation.isPending
               }
               onClick={() => {
+                if (
+                  form.meal_allowance === ''
+                  || form.transport_allowance === ''
+                  || form.service_allowance === ''
+                  || form.attendance_bonus === ''
+                ) {
+                  toast.error('Preencha obrigatoriamente os subsídios de alimentação, transporte, atendimento e bónus de presença.')
+                  return
+                }
                 if (editingContract && form.update_reason.trim().length < 3) {
                   toast.error('Explique obrigatoriamente o motivo da atualização (mínimo 3 caracteres).')
                   return

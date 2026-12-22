@@ -78,6 +78,7 @@ class CaminhamosJuntosBonusService
         $employees = Employee::query()
             ->where('tenant_id', $tenantId)
             ->where('status', 'active')
+            ->where('caminhamos_juntos_enrolled', true)
             ->with([
                 'department:id,name',
                 'position:id,title,bonus_category,bonus_factor',

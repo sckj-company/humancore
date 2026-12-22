@@ -113,6 +113,7 @@ class AttendanceController extends BaseController
         $validated = $request->validate([
             'employee_id' => ['required', 'integer', 'exists:employees,id'],
             'shift_id' => ['nullable', 'integer', 'exists:shifts,id'],
+            'assign_shift' => ['sometimes', 'boolean'],
             'date' => ['required', 'date', 'before_or_equal:today'],
             'clock_in' => ['nullable', 'date_format:H:i'],
             'clock_out' => ['nullable', 'date_format:H:i'],
@@ -131,6 +132,24 @@ class AttendanceController extends BaseController
         if (! $employee->isApproved()) {
             return $this->error('Funcionário aguarda aprovação e verificação dos documentos.', 422);
         }
+
+        if (! empty($validated['assign_shift']) && ! empty($validated['shift_id'])) {
+            EmployeeSchedule::query()->firstOrCreate(
+                [
+                    'tenant_id' => $employee->tenant_id,
+                    'employee_id' => $employee->id,
+                    'shift_id' => (int) $validated['shift_id'],
+                    'is_active' => true,
+                ],
+                [
+                    'effective_from' => $employee->activeContract?->start_date?->toDateString() ?? $validated['date'],
+                    'effective_to' => $employee->activeContract?->end_date?->toDateString(),
+                    'assigned_by' => $request->user()?->id,
+                    'notes' => 'Vinculado ao registar presença manual.',
+                ]
+            );
+        }
+
         $schedule = $this->scheduleForDate($employee, $validated['date'], $validated['shift_id'] ?? null);
         $shiftId = $schedule->shift_id;
         $existing = $this->recordForShift($employee->id, $validated['date'], $shiftId)->first();

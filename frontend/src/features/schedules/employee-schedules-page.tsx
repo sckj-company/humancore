@@ -58,6 +58,48 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
   const [shiftFilter, setShiftFilter] = useState('all')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [deptDialogOpen, setDeptDialogOpen] = useState(false)
+  const [deptForm, setDeptForm] = useState({
+    department_id: '',
+    shift_id: '',
+    effective_from: new Date().toISOString().slice(0, 10),
+    effective_to: '',
+    replace_previous: true,
+    notes: '',
+  })
+
+  const departmentsQuery = useQuery({
+    queryKey: ['departments-list'],
+    queryFn: () => api.get<Paginated<{ id: number; name: string }>>('departments', { per_page: 100 }),
+    enabled: deptDialogOpen,
+  })
+  const departments = departmentsQuery.data?.data ?? []
+
+  const bulkDeptMutation = useMutation({
+    mutationFn: () =>
+      api.post<{ assigned_count: number }>('employee-schedules/bulk-department', {
+        department_id: Number(deptForm.department_id),
+        shift_id: Number(deptForm.shift_id),
+        effective_from: deptForm.effective_from,
+        effective_to: deptForm.effective_to || null,
+        replace_previous: deptForm.replace_previous,
+        notes: deptForm.notes.trim() || null,
+      }),
+    onSuccess: (res) => {
+      toast.success(`Turno atribuído a ${res?.assigned_count ?? 0} funcionário(s) do departamento.`)
+      setDeptDialogOpen(false)
+      setDeptForm({
+        department_id: '',
+        shift_id: '',
+        effective_from: new Date().toISOString().slice(0, 10),
+        effective_to: '',
+        replace_previous: true,
+        notes: '',
+      })
+      qc.invalidateQueries({ queryKey: ['employee-schedules'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao atribuir turno ao departamento.')),
+  })
 
   const [form, setForm] = useState({
     employee_id: embeddedEmployee ? String(embeddedEmployee.id) : '',
@@ -182,10 +224,16 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
                 }}
               />
               {canManage && (
-                <Button onClick={() => setDialogOpen(true)}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  {t('employeeSchedulesPage.assignSchedule')}
-                </Button>
+                <>
+                  <Button variant="outline" onClick={() => setDeptDialogOpen(true)}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Turno por Departamento
+                  </Button>
+                  <Button onClick={() => setDialogOpen(true)}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    {t('employeeSchedulesPage.assignSchedule')}
+                  </Button>
+                </>
               )}
             </div>
           }
@@ -388,6 +436,87 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
             >
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {t('employeeSchedulesPage.save')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deptDialogOpen} onOpenChange={setDeptDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Definir Turno por Departamento</DialogTitle>
+            <DialogDescription>
+              Atribui o turno selecionado a todos os funcionários ativos do departamento.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>Departamento *</Label>
+              <Select value={deptForm.department_id} onValueChange={(v) => setDeptForm((p) => ({ ...p, department_id: v }))}>
+                <SelectTrigger><SelectValue placeholder="Selecionar departamento" /></SelectTrigger>
+                <SelectContent>
+                  {departments.map((d) => (
+                    <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Turno *</Label>
+              <Select value={deptForm.shift_id} onValueChange={(v) => setDeptForm((p) => ({ ...p, shift_id: v }))}>
+                <SelectTrigger><SelectValue placeholder="Selecionar turno" /></SelectTrigger>
+                <SelectContent>
+                  {shifts.map((s) => (
+                    <SelectItem key={s.id} value={String(s.id)}>
+                      {s.name} ({s.start_time}–{s.end_time})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Vigência Início *</Label>
+                <Input
+                  type="date"
+                  value={deptForm.effective_from}
+                  onChange={(e) => setDeptForm((p) => ({ ...p, effective_from: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Vigência Fim (opcional)</Label>
+                <Input
+                  type="date"
+                  min={deptForm.effective_from}
+                  value={deptForm.effective_to}
+                  onChange={(e) => setDeptForm((p) => ({ ...p, effective_to: e.target.value }))}
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+              <Checkbox
+                checked={deptForm.replace_previous}
+                onCheckedChange={(v) => setDeptForm((p) => ({ ...p, replace_previous: Boolean(v) }))}
+              />
+              Substituir turnos ativos anteriores dos funcionários
+            </label>
+            <div className="space-y-1.5">
+              <Label>Observações</Label>
+              <Textarea
+                rows={2}
+                value={deptForm.notes}
+                onChange={(e) => setDeptForm((p) => ({ ...p, notes: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeptDialogOpen(false)}>Cancelar</Button>
+            <Button
+              disabled={!deptForm.department_id || !deptForm.shift_id || !deptForm.effective_from || bulkDeptMutation.isPending}
+              onClick={() => bulkDeptMutation.mutate()}
+            >
+              {bulkDeptMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Aplicar ao Departamento
             </Button>
           </DialogFooter>
         </DialogContent>

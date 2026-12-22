@@ -250,7 +250,7 @@ class PerformanceEvaluationController extends BaseController
 
     public function approve(Request $request, PerformanceEvaluation $evaluation): JsonResponse
     {
-        $this->authorize('update', $evaluation);
+        $this->authorize('approve', $evaluation);
 
         if ($evaluation->status !== 'submitted') {
             return $this->error('Só avaliações submetidas podem ser aprovadas.', 422);
@@ -270,7 +270,7 @@ class PerformanceEvaluationController extends BaseController
 
     public function reject(Request $request, PerformanceEvaluation $evaluation): JsonResponse
     {
-        $this->authorize('update', $evaluation);
+        $this->authorize('approve', $evaluation);
 
         $evaluation->update([
             'status' => 'rejected',
@@ -282,6 +282,274 @@ class PerformanceEvaluationController extends BaseController
             new PerformanceEvaluationResource($evaluation->fresh()->load('employee', 'department', 'position', 'evaluator', 'approver')),
             'Avaliação rejeitada.'
         );
+    }
+
+    public function autoGenerateMonthly(
+        Request $request,
+        MonthlyAttendanceScoringService $attendanceService,
+        PerformanceBonusService $bonusService
+    ): JsonResponse {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        $data = $request->validate([
+            'reference_month' => ['nullable', 'date_format:Y-m'],
+        ]);
+
+        $refMonth = $data['reference_month'] ?? now()->format('Y-m');
+        $refYear = (int) substr($refMonth, 0, 4);
+        $tenantId = (int) tenant_id();
+        $evaluatorId = $request->user()->id;
+
+        $employees = \App\Models\Employee::query()
+            ->where('tenant_id', $tenantId)
+            ->where('status', 'active')
+            ->get(['id', 'first_name', 'last_name']);
+
+        $createdCount = 0;
+        $skippedCount = 0;
+
+        foreach ($employees as $employee) {
+            $exists = PerformanceEvaluation::query()
+                ->where('tenant_id', $tenantId)
+                ->where('target_type', 'employee')
+                ->where('employee_id', $employee->id)
+                ->where('cycle', 'monthly')
+                ->where('reference_month', $refMonth)
+                ->where('status', '!=', 'rejected')
+                ->exists();
+
+            if ($exists) {
+                $skippedCount++;
+
+                continue;
+            }
+
+            $att = $attendanceService->calculateForEmployeeMonth($tenantId, (int) $employee->id, $refMonth);
+            $suggested = $att['suggested_scores'] ?? [];
+            $defaultQual = [
+                'results' => (float) ($suggested['results'] ?? 100),
+                'quality' => (float) ($suggested['quality'] ?? 100),
+                'attitude' => (float) ($suggested['attitude'] ?? 100),
+            ];
+
+            $cj = $bonusService->calculateMonthlyCaminhamosJuntosScores(
+                (float) ($att['attendance_score'] ?? 100),
+                $defaultQual,
+                $defaultQual,
+                (bool) ($att['has_disciplinary_veto'] ?? false)
+            );
+
+            PerformanceEvaluation::query()->create([
+                'tenant_id' => $tenantId,
+                'target_type' => 'employee',
+                'employee_id' => $employee->id,
+                'evaluator_id' => $evaluatorId,
+                'period' => $refMonth,
+                'reference_month' => $refMonth,
+                'reference_year' => $refYear,
+                'cycle' => 'monthly',
+                'attendance_score' => $cj['attendance_score'],
+                'attendance_breakdown' => $att['breakdown'] ?? [],
+                'has_disciplinary_veto' => (bool) ($att['has_disciplinary_veto'] ?? false),
+                'veto_reason' => $att['veto_reason'] ?? null,
+                'supervisor_scores' => $defaultQual,
+                'manager_scores' => $defaultQual,
+                'supervisor_monthly_score' => $cj['supervisor_monthly_score'],
+                'manager_monthly_score' => $cj['manager_monthly_score'],
+                'score' => $cj['score'],
+                'max_score' => $cj['max_score'],
+                'percentage' => $cj['percentage'],
+                'grade' => $cj['grade'],
+                'status' => 'draft',
+            ]);
+
+            $createdCount++;
+        }
+
+        return $this->success(
+            [
+                'reference_month' => $refMonth,
+                'created_count' => $createdCount,
+                'skipped_count' => $skippedCount,
+            ],
+            "{$createdCount} avaliação(ões) mensal(is) lançada(s) automaticamente ({$skippedCount} já existente(s))."
+        );
+    }
+
+    public function bulkApprove(Request $request): JsonResponse
+    {
+        $this->authorize('approve', PerformanceEvaluation::class);
+
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', Rule::exists('performance_evaluations', 'id')->where('tenant_id', tenant_id())],
+        ]);
+
+        $userId = $request->user()->id;
+        $updated = PerformanceEvaluation::query()
+            ->where('tenant_id', tenant_id())
+            ->whereIn('id', $data['ids'])
+            ->where('status', 'submitted')
+            ->update([
+                'status' => 'approved',
+                'approved_at' => now(),
+                'approved_by' => $userId,
+            ]);
+
+        return $this->success(
+            ['updated_count' => $updated],
+            "{$updated} avaliação(ões) aprovada(s) com sucesso."
+        );
+    }
+
+    public function bulkReject(Request $request): JsonResponse
+    {
+        $this->authorize('approve', PerformanceEvaluation::class);
+
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', Rule::exists('performance_evaluations', 'id')->where('tenant_id', tenant_id())],
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $userId = $request->user()->id;
+        $query = PerformanceEvaluation::query()
+            ->where('tenant_id', tenant_id())
+            ->whereIn('id', $data['ids'])
+            ->whereIn('status', ['draft', 'submitted']);
+
+        $records = $query->get();
+        $updated = 0;
+        foreach ($records as $record) {
+            $payload = [
+                'status' => 'rejected',
+                'approved_at' => now(),
+                'approved_by' => $userId,
+            ];
+            if (! empty($data['reason'])) {
+                $existing = trim((string) ($record->comments ?? ''));
+                $payload['comments'] = $existing !== ''
+                    ? $existing."\n[Motivo da rejeição]: ".$data['reason']
+                    : '[Motivo da rejeição]: '.$data['reason'];
+            }
+            $record->update($payload);
+            $updated++;
+        }
+
+        return $this->success(
+            ['updated_count' => $updated],
+            "{$updated} avaliação(ões) rejeitada(s)."
+        );
+    }
+
+    public function pdf(Request $request, PerformanceEvaluation $evaluation): \Symfony\Component\HttpFoundation\Response
+    {
+        $this->authorize('view', $evaluation);
+
+        $evaluation->load(['employee:id,first_name,last_name,employee_code', 'department:id,name', 'position:id,title', 'evaluator:id,name', 'approver:id,name']);
+
+        $pdf = \App\Support\PdfDocument::make(
+            view: 'pdf.performance-evaluation',
+            data: [
+                'evaluation' => $evaluation,
+                'tenant' => current_tenant(),
+                'operatorName' => $request->user()?->name ?: 'Sistema',
+            ],
+            paper: 'a4',
+            orientation: 'portrait',
+            lang: $request->input('lang'),
+        );
+
+        $period = $evaluation->reference_month ?? $evaluation->period ?? 'periodo';
+        $filename = "avaliacao-{$evaluation->id}-{$period}.pdf";
+
+        if ($request->input('disposition') === 'inline') {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
+    }
+
+    public function listPdf(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $this->authorize('viewAny', PerformanceEvaluation::class);
+
+        $query = PerformanceEvaluation::query()
+            ->with([
+                'employee:id,first_name,last_name,employee_code',
+                'department:id,name',
+                'position:id,title',
+                'evaluator:id,name',
+                'approver:id,name',
+            ])
+            ->when($request->filled('ids'), function ($q) use ($request) {
+                $ids = is_array($request->input('ids'))
+                    ? $request->input('ids')
+                    : array_filter(explode(',', (string) $request->input('ids')));
+                if (! empty($ids)) {
+                    $q->whereIn('id', array_map('intval', $ids));
+                }
+            })
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = $request->string('search');
+                $q->where(function ($qq) use ($term) {
+                    $qq->where('period', 'like', "%{$term}%")
+                        ->orWhere('comments', 'like', "%{$term}%")
+                        ->orWhereHas('employee', function ($eq) use ($term) {
+                            $eq->where('first_name', 'like', "%{$term}%")
+                                ->orWhere('last_name', 'like', "%{$term}%")
+                                ->orWhere('employee_code', 'like', "%{$term}%");
+                        })
+                        ->orWhereHas('department', fn ($dq) => $dq->where('name', 'like', "%{$term}%"))
+                        ->orWhereHas('position', fn ($pq) => $pq->where('title', 'like', "%{$term}%"));
+                });
+            })
+            ->when($request->filled('target_type'), fn ($q) => $q->where('target_type', $request->string('target_type')))
+            ->when($request->filled('department_id'), fn ($q) => $q->where('department_id', $request->integer('department_id')))
+            ->when($request->filled('position_id'), fn ($q) => $q->where('position_id', $request->integer('position_id')))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
+            ->when($request->filled('cycle'), fn ($q) => $q->where('cycle', $request->string('cycle')))
+            ->when($request->filled('reference_year'), fn ($q) => $q->where('reference_year', $request->integer('reference_year')))
+            ->when($request->filled('reference_month'), fn ($q) => $q->where('reference_month', $request->string('reference_month')))
+            ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
+            ->orderByDesc('period_end');
+
+        $evaluations = $query->get();
+
+        $parts = [];
+        if ($request->filled('reference_month')) {
+            $parts[] = 'Mês: '.$request->string('reference_month');
+        }
+        if ($request->filled('status')) {
+            $parts[] = 'Estado: '.$request->string('status');
+        }
+        if ($request->filled('target_type')) {
+            $parts[] = 'Tipo: '.$request->string('target_type');
+        }
+        if ($request->filled('ids')) {
+            $parts[] = 'Seleção manual ('.$evaluations->count().')';
+        }
+
+        $pdf = \App\Support\PdfDocument::make(
+            view: 'pdf.performance-evaluations-list',
+            data: [
+                'evaluations' => $evaluations,
+                'tenant' => current_tenant(),
+                'operatorName' => $request->user()?->name ?: 'Sistema',
+                'filterSummary' => implode(' · ', $parts),
+            ],
+            paper: 'a4',
+            orientation: 'landscape',
+            lang: $request->input('lang'),
+        );
+
+        $filename = 'avaliacoes-'.($request->filled('reference_month') ? $request->string('reference_month') : now()->format('Y-m-d')).'.pdf';
+
+        if ($request->input('disposition') === 'inline') {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
     }
 
     public function monthlyBulk(Request $request, PerformanceBonusService $service): JsonResponse

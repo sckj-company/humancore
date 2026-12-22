@@ -36,6 +36,45 @@ class CaminhamosJuntosController extends BaseController
         ]);
     }
 
+    public function enroll(Request $request): JsonResponse
+    {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        $validated = $request->validate([
+            'employee_ids' => ['required', 'array', 'min:1'],
+            'employee_ids.*' => ['integer', \Illuminate\Validation\Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
+        ]);
+
+        $count = \App\Models\Employee::query()
+            ->where('tenant_id', tenant_id())
+            ->whereIn('id', $validated['employee_ids'])
+            ->update([
+                'caminhamos_juntos_enrolled' => true,
+                'caminhamos_juntos_enrolled_at' => now(),
+            ]);
+
+        return $this->success(
+            ['enrolled_count' => $count],
+            "{$count} funcionário(s) adicionado(s) ao Bónus Caminhamos Juntos."
+        );
+    }
+
+    public function unenroll(Request $request, \App\Models\Employee $employee): JsonResponse
+    {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        if ((int) $employee->tenant_id !== (int) tenant_id()) {
+            abort(404);
+        }
+
+        $employee->update([
+            'caminhamos_juntos_enrolled' => false,
+            'caminhamos_juntos_enrolled_at' => null,
+        ]);
+
+        return $this->success(null, 'Funcionário removido do Bónus Caminhamos Juntos.');
+    }
+
     public function regulationsIndex(Request $request): JsonResponse
     {
         $this->authorize('viewAny', PerformanceEvaluation::class);

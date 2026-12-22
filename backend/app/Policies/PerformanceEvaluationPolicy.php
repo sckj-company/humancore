@@ -56,6 +56,19 @@ class PerformanceEvaluationPolicy
         return true;
     }
 
+    public function approve(User $user, ?PerformanceEvaluation $evaluation = null): bool
+    {
+        if (! $user->can('approve_performance')) {
+            return false;
+        }
+
+        if ($evaluation !== null && ! $user->canAccessTenant($evaluation->tenant_id)) {
+            return false;
+        }
+
+        return true;
+    }
+
     public function delete(User $user, PerformanceEvaluation $evaluation): bool
     {
         return $user->can('delete_performance') && $user->canAccessTenant($evaluation->tenant_id);

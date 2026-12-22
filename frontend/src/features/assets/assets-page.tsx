@@ -109,11 +109,16 @@ const CONDITION_KEYS: Record<string, string> = {
 }
 
 const STATUS_KEYS: Record<string, string> = {
+  requested: 'assetsPage.statuses.requested',
   assigned: 'assetsPage.statuses.assigned',
   returned: 'assetsPage.statuses.returned',
   damaged_pending: 'assetsPage.statuses.damaged_pending',
   lost_unreturned: 'assetsPage.statuses.lost_unreturned',
   maintenance: 'assetsPage.statuses.maintenance',
+}
+
+const STATUS_FALLBACKS: Record<string, string> = {
+  requested: 'Solicitado (Pendente assinatura)',
 }
 
 export function AssetsPage() {
@@ -197,6 +202,26 @@ export function AssetsPage() {
     setDialogOpen(true)
   }
 
+  const openRequest = () => {
+    setEditing(null)
+    setForm({
+      employee_id: employeeId || '',
+      name: '',
+      category: 'computer',
+      brand_model: '',
+      asset_code: '',
+      serial_number: '',
+      condition: 'good',
+      status: 'requested',
+      estimated_value: '',
+      assigned_at: new Date().toISOString().slice(0, 10),
+      deduct_on_termination: true,
+      notes: '',
+    })
+    setItems([{ ...createEmptyItem(), status: 'requested' }])
+    setDialogOpen(true)
+  }
+
   const openEdit = (item: AssetRow) => {
     setEditing(item)
     setForm({
@@ -221,7 +246,7 @@ export function AssetsPage() {
   }
 
   const addItem = () => {
-    setItems((prev) => [...prev, createEmptyItem()])
+    setItems((prev) => [...prev, { ...createEmptyItem(), status: form.status }])
   }
 
   const removeItem = (index: number) => {
@@ -262,7 +287,7 @@ export function AssetsPage() {
           serial_number: item.serial_number.trim() || null,
           image_url: item.image_url || null,
           condition: item.condition,
-          status: 'assigned',
+          status: form.status === 'requested' ? 'requested' : (item.status || 'assigned'),
           estimated_value: item.estimated_value ? Number(item.estimated_value) : 0,
           notes: item.notes.trim() || null,
         })),
@@ -394,6 +419,10 @@ export function AssetsPage() {
                 >
                   <PackagePlus className="mr-2 h-4 w-4" />
                   {t('assetsPage.newCatalogItem', { defaultValue: 'Cadastrar Artigo / Bem' })}
+                </Button>
+                <Button variant="outline" onClick={openRequest}>
+                  <FileDown className="mr-2 h-4 w-4" />
+                  {t('assetsPage.requestAsset', { defaultValue: 'Solicitar Artigo / Bem' })}
                 </Button>
                 <Button onClick={openCreate}>
                   <Plus className="mr-2 h-4 w-4" />
@@ -578,7 +607,7 @@ export function AssetsPage() {
               <SelectContent>
                 <SelectItem value="all">{t('assetsPage.all')}</SelectItem>
                 {Object.entries(STATUS_KEYS).map(([k, key]) => (
-                  <SelectItem key={k} value={k}>{t(key)}</SelectItem>
+                  <SelectItem key={k} value={k}>{t(key, { defaultValue: STATUS_FALLBACKS[k] ?? k })}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -641,7 +670,9 @@ export function AssetsPage() {
                         {Number(r.estimated_value).toLocaleString('pt-AO', { minimumFractionDigits: 2 })} AOA
                       </td>
                       <td className="px-4 py-3">
-                        <Badge variant="outline">{STATUS_KEYS[r.status] ? t(STATUS_KEYS[r.status]) : r.status_label}</Badge>
+                        <Badge variant={r.status === 'requested' ? 'secondary' : 'outline'}>
+                          {STATUS_KEYS[r.status] ? t(STATUS_KEYS[r.status], { defaultValue: STATUS_FALLBACKS[r.status] ?? r.status_label }) : r.status_label}
+                        </Badge>
                       </td>
                       <td className="px-4 py-3">
                         <AssetDocumentActions

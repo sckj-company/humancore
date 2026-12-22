@@ -1531,11 +1531,131 @@ class PayrollEngineService
             $componentAmounts['gross_salary'] += $extraAmount;
         }
 
+        $this->appendMandatoryContractAllowances(
+            $context,
+            $breakdown,
+            $inssBase,
+            $employerInssBase,
+            $irtBase,
+            $componentAmounts,
+        );
+
         $context->inssBase = $inssBase;
         $context->employerInssBase = $employerInssBase;
         $context->irtBase = $irtBase;
 
         return $breakdown;
+    }
+
+    protected function appendMandatoryContractAllowances(
+        PayrollContext $context,
+        array &$breakdown,
+        float &$inssBase,
+        float &$employerInssBase,
+        float &$irtBase,
+        array &$componentAmounts,
+    ): void {
+        $contract = $context->contract;
+        if (! $contract) {
+            return;
+        }
+
+        $existingCodes = array_values(array_unique(array_filter(array_column($breakdown, 'code'))));
+        $manualComponents = $context->manualAdjustments['components'] ?? [];
+
+        $mandatory = [
+            [
+                'code' => 'meal_allowance',
+                'field' => 'meal_allowance',
+                'name' => 'Subsídio de Alimentação',
+                'type' => 'benefit',
+                'priority' => 20,
+            ],
+            [
+                'code' => 'transport_allowance',
+                'field' => 'transport_allowance',
+                'name' => 'Subsídio de Transporte',
+                'type' => 'benefit',
+                'priority' => 21,
+            ],
+            [
+                'code' => 'service_allowance',
+                'field' => 'service_allowance',
+                'name' => 'Subsídio de Atendimento',
+                'type' => 'benefit',
+                'priority' => 24,
+            ],
+            [
+                'code' => 'attendance_bonus',
+                'field' => 'attendance_bonus',
+                'name' => 'Bónus de Presença',
+                'type' => 'earning',
+                'priority' => 25,
+            ],
+        ];
+
+        foreach ($mandatory as $item) {
+            $code = $item['code'];
+            if (in_array($code, $existingCodes, true)) {
+                continue;
+            }
+            if (array_key_exists($code, $manualComponents) && $manualComponents[$code] !== null) {
+                continue;
+            }
+
+            $amount = round(max(0.0, (float) ($contract->{$item['field']} ?? 0)), 2);
+            if ($amount <= 0) {
+                continue;
+            }
+
+            $component = SalaryComponent::query()
+                ->where('tenant_id', $context->period->tenant_id)
+                ->where('code', $code)
+                ->with(['regulations' => function ($query) use ($context): void {
+                    $query->where('status', 'active')
+                        ->where('country_code', 'AO')
+                        ->where('regime_code', 'standard')
+                        ->whereDate('effective_from', '<=', $context->period->period_start)
+                        ->where(fn ($regulations) => $regulations->whereNull('effective_to')->orWhereDate('effective_to', '>=', $context->period->period_end))
+                        ->whereNotNull('validated_at')
+                        ->whereNotNull('validated_by')
+                        ->orderByDesc('version');
+                }])
+                ->first();
+
+            $regulation = $component?->regulations->first();
+            $defaultInssApplicable = ! in_array($code, self::DEFAULT_INSS_EXEMPT_CODES, true);
+            $employeeInssApplicable = (bool) ($regulation?->employee_inss_applicable ?? $defaultInssApplicable);
+            $employerInssApplicable = (bool) ($regulation?->employer_inss_applicable ?? $defaultInssApplicable);
+            $irtApplicable = (bool) ($regulation?->irt_applicable ?? ($component?->is_taxable ?? ($item['type'] === 'earning')));
+
+            if ($employeeInssApplicable) {
+                $inssBase += $amount;
+            }
+            if ($employerInssApplicable) {
+                $employerInssBase += $amount;
+            }
+            if ($irtApplicable) {
+                $irtBase += $amount;
+            }
+
+            $breakdown[] = [
+                'code' => $code,
+                'name' => $component?->name ?? $item['name'],
+                'type' => $component?->type ?? $item['type'],
+                'priority' => (int) ($component?->priority ?? $item['priority']),
+                'amount' => $amount,
+                'salary_component_id' => $component?->id,
+                'regulation_id' => $regulation?->id,
+                'base_amount' => null,
+                'quantity' => null,
+                'rate' => null,
+            ];
+
+            $componentAmounts[$code] = $amount;
+            $componentAmounts['gross_salary'] += $amount;
+            $existingCodes[] = $code;
+        }
     }
 
     protected function calculateSalaryComponentsFromConfig(
@@ -1796,6 +1916,15 @@ class PayrollEngineService
             $irtBase += $extraAmount;
             $componentAmounts['gross_salary'] += $extraAmount;
         }
+
+        $this->appendMandatoryContractAllowances(
+            $context,
+            $breakdown,
+            $inssBase,
+            $employerInssBase,
+            $irtBase,
+            $componentAmounts,
+        );
 
         $context->inssBase = $inssBase;
         $context->employerInssBase = $employerInssBase;

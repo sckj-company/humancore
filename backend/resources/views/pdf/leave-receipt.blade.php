@@ -301,7 +301,39 @@
             </tr>
         </table>
 
-        <div class="section-title">{!! $bi('3. Motivo / Observações', '3. 事由及备注') !!}</div>
+        <div class="section-title">{!! $bi('3. Enquadramento Salarial e Impacto em Avaliações', '3. 薪资处理及绩效考核影响') !!}</div>
+        @if($leave->deduct_from_salary)
+            <div style="border: 1.5px solid #dc2626; background: #fef2f2; padding: 8px 10px; border-radius: 3px; margin-bottom: 8px;">
+                <div style="font-size: 9px; font-weight: bold; color: #991b1b; text-transform: uppercase; margin-bottom: 3px;">
+                    {!! $bi('OCORRÊNCIA COM DESCONTO — IMPACTO SALARIAL E EM AVALIAÇÕES', '扣薪记录 — 薪资及绩效影响') !!}
+                </div>
+                <div style="font-size: 8.4px; color: #7f1d1d; line-height: 1.4;">
+                    {!! $bi(
+                        'Esta ocorrência está marcada para DESCONTO. Os efeitos aplicam-se nos seguintes componentes:',
+                        '本记录已标记为扣薪，将在以下项目中体现相应影响：'
+                    ) !!}
+                </div>
+                <ul style="margin: 4px 0 2px 16px; padding: 0; font-size: 8.3px; color: #7f1d1d; line-height: 1.45;">
+                    <li><strong>{!! $bi('Folha de Salário:', '工资单：') !!}</strong> {!! $bi('O valor proporcional ao período de ausência/ocorrência será descontado no processamento salarial.', '相应缺勤/记录期间的金额将在工资核算中扣除。') !!}</li>
+                    <li><strong>{!! $bi('Avaliação Mensal:', '月度考核：') !!}</strong> {!! $bi('Esta ocorrência será espelhada e penalizada na pontuação mensal de assiduidade/desempenho do colaborador.', '该记录将计入月度考勤/绩效评分并产生相应扣分。') !!}</li>
+                    <li><strong>{!! $bi('Bónus Anual:', '年度奖金：') !!}</strong> {!! $bi('O impacto negativo na avaliação mensal refletir-se-á diretamente no cálculo e elegibilidade do bónus anual (ex.: Caminhamos Juntos).', '月度评分影响将直接反映在年度奖金（如 Caminhamos Juntos）的计算与资格评定中。') !!}</li>
+                </ul>
+            </div>
+        @else
+            <div style="border: 1.5px solid #059669; background: #ecfdf5; padding: 8px 10px; border-radius: 3px; margin-bottom: 8px;">
+                <div style="font-size: 9px; font-weight: bold; color: #065f46; text-transform: uppercase; margin-bottom: 3px;">
+                    {!! $bi('OCORRÊNCIA SEM DESCONTO — NÃO SERÁ DESCONTADA', '不扣薪记录 — 不进行工资扣除') !!}
+                </div>
+                <div style="font-size: 8.4px; color: #064e3b; line-height: 1.4;">
+                    {!! $bi(
+                        'Esta ocorrência NÃO SERÁ DESCONTADA da remuneração do trabalhador. Não haverá redução na folha de salário, nem penalização de desconto na avaliação mensal ou no bónus anual a título de desconto por esta ocorrência.',
+                        '本记录不从员工薪酬中扣除，不会在工资单中产生扣款，也不因本记录在月度考核或年度奖金中计入扣薪处罚。'
+                    ) !!}
+                </div>
+            </div>
+        @endif
+
+        <div class="section-title">{!! $bi('4. Motivo / Observações', '4. 事由及备注') !!}</div>
         <div class="reason-box">
             @if(filled($leave->reason))
                 {!! nl2br(e($leave->reason)) !!}

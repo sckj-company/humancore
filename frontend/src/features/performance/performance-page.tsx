@@ -1,23 +1,34 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Plus, Percent, CheckCircle2, XCircle, Send, Loader2, Users, RefreshCw } from 'lucide-react'
+import { Plus, Percent, CheckCircle2, XCircle, Send, Loader2, Users, RefreshCw, Eye, FileDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasPermission } from '@/stores/auth-store'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import {
   Select,
   SelectContent,
@@ -31,15 +42,22 @@ import type { Department, Employee, MonthlyAttendanceScoreResult, PerformanceEva
 
 export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id: number; full_name: string } } = {}) {
   const { t } = useTranslation()
+  const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const canCreate = hasPermission(user, 'create_performance')
   const canUpdate = hasPermission(user, 'update_performance')
+  const canApprove = hasPermission(user, 'approve_performance')
 
   const currentMonth = new Date().toISOString().slice(0, 7)
   const [search, setSearch] = useState('')
   const [targetTypeFilter, setTargetTypeFilter] = useState<'all' | PerformanceTargetType>('all')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [monthFilter, setMonthFilter] = useState<string>('')
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [detailEval, setDetailEval] = useState<PerformanceEvaluation | null>(null)
+  const [bulkRejectOpen, setBulkRejectOpen] = useState(false)
+  const [bulkRejectReason, setBulkRejectReason] = useState('')
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
 
   const evaluations = useQuery({
     queryKey: ['performance', 'monthly', embeddedEmployee?.id ?? null, search, targetTypeFilter, statusFilter, monthFilter],
@@ -55,6 +73,92 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
       }),
   })
 
+  const rows = evaluations.data?.data ?? []
+  const allSelected = rows.length > 0 && rows.every((ev) => selectedIds.includes(ev.id))
+  const someSelected = selectedIds.length > 0
+
+  const toggleSelectAll = (checked: boolean) => {
+    setSelectedIds(checked ? rows.map((ev) => ev.id) : [])
+  }
+
+  const toggleSelect = (id: number, checked: boolean) => {
+    setSelectedIds((prev) => (checked ? Array.from(new Set([...prev, id])) : prev.filter((x) => x !== id)))
+  }
+
+  const buildPdfParams = (ids?: number[]) => {
+    const params: Record<string, string | number | undefined> = {
+      cycle: 'monthly',
+      employee_id: embeddedEmployee?.id || undefined,
+      search: embeddedEmployee ? undefined : (search || undefined),
+      target_type: embeddedEmployee ? 'employee' : (targetTypeFilter !== 'all' ? targetTypeFilter : undefined),
+      status: statusFilter !== 'all' ? statusFilter : undefined,
+      reference_month: monthFilter || undefined,
+    }
+    if (ids && ids.length > 0) {
+      params.ids = ids.join(',')
+    }
+    const qs = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v))
+    })
+    return qs.toString()
+  }
+
+  const downloadListPdf = async (ids?: number[]) => {
+    setIsDownloadingPdf(true)
+    try {
+      const qs = buildPdfParams(ids)
+      const url = qs ? `performance/report.pdf?${qs}` : 'performance/report.pdf'
+      const filename = `avaliacoes-${monthFilter || new Date().toISOString().slice(0, 10)}.pdf`
+      await api.downloadFile(url, filename)
+    } catch (e) {
+      toast.error(getApiErrorMessage(e, 'Erro ao baixar PDF das avaliações.'))
+    } finally {
+      setIsDownloadingPdf(false)
+    }
+  }
+
+  const bulkApprove = useMutation({
+    mutationFn: (ids: number[]) => api.post<{ updated_count: number }>('performance/bulk-approve', { ids }),
+    onSuccess: (res) => {
+      toast.success(`${res?.updated_count ?? 0} avaliação(ões) aprovada(s) com sucesso.`)
+      setSelectedIds([])
+      qc.invalidateQueries({ queryKey: ['performance'] })
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
+      evaluations.refetch()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
+  })
+
+  const bulkReject = useMutation({
+    mutationFn: ({ ids, reason }: { ids: number[]; reason?: string }) =>
+      api.post<{ updated_count: number }>('performance/bulk-reject', { ids, reason: reason || null }),
+    onSuccess: (res) => {
+      toast.success(`${res?.updated_count ?? 0} avaliação(ões) rejeitada(s).`)
+      setSelectedIds([])
+      setBulkRejectOpen(false)
+      setBulkRejectReason('')
+      qc.invalidateQueries({ queryKey: ['performance'] })
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
+      evaluations.refetch()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('performance.error'))),
+  })
+
+  const autoGenerate = useMutation({
+    mutationFn: (refMonth: string) =>
+      api.post<{ created_count: number; skipped_count: number }>('performance/monthly-auto-generate', {
+        reference_month: refMonth,
+      }),
+    onSuccess: (res) => {
+      toast.success(`${res?.created_count ?? 0} avaliação(ões) lançada(s) automaticamente (${res?.skipped_count ?? 0} já existente(s)).`)
+      qc.invalidateQueries({ queryKey: ['performance'] })
+      qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
+      evaluations.refetch()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao lançar avaliações automaticamente.')),
+  })
+
   return (
     <div className="space-y-6">
       {!embeddedEmployee ? (
@@ -62,24 +166,42 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
           title={t('performance.monthlyTitle')}
           description={t('performance.monthlyDescription')}
           actions={
-            canCreate ? (
-              <div className="flex flex-wrap gap-2">
-                <BulkMonthlyDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
-                <NewEvaluationDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
-              </div>
-            ) : undefined
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => downloadListPdf()} disabled={isDownloadingPdf || rows.length === 0}>
+                {isDownloadingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileDown className="mr-2 h-4 w-4" />}
+                PDF (Todas)
+              </Button>
+              {canCreate && (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => autoGenerate.mutate(monthFilter || currentMonth)}
+                    disabled={autoGenerate.isPending}
+                  >
+                    {autoGenerate.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                    Lançar Automáticas
+                  </Button>
+                  <BulkMonthlyDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
+                  <NewEvaluationDialog defaultMonth={monthFilter || currentMonth} onCreated={() => evaluations.refetch()} />
+                </>
+              )}
+            </div>
           }
         />
       ) : (
-        canCreate && (
-          <div className="flex justify-end">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={() => downloadListPdf()} disabled={isDownloadingPdf || rows.length === 0}>
+            {isDownloadingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileDown className="mr-2 h-4 w-4" />}
+            PDF (Todas)
+          </Button>
+          {canCreate && (
             <NewEvaluationDialog
               defaultMonth={monthFilter || currentMonth}
               embeddedEmployee={embeddedEmployee}
               onCreated={() => evaluations.refetch()}
             />
-          </div>
-        )
+          )}
+        </div>
       )}
 
       <Card>
@@ -138,11 +260,49 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
         </CardContent>
       </Card>
 
+      {someSelected && (
+        <Card className="border-primary/40 bg-primary/5">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <span className="text-sm font-medium">{selectedIds.length} avaliação(ões) selecionada(s)</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => downloadListPdf(selectedIds)} disabled={isDownloadingPdf}>
+                <FileDown className="mr-1.5 h-3.5 w-3.5" />
+                PDF Selecionadas
+              </Button>
+              {canApprove && (
+                <>
+                  <Button
+                    size="sm"
+                    onClick={() => bulkApprove.mutate(selectedIds)}
+                    disabled={bulkApprove.isPending}
+                  >
+                    {bulkApprove.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />}
+                    Aprovar em Massa
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => setBulkRejectOpen(true)}
+                    disabled={bulkReject.isPending}
+                  >
+                    <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                    Rejeitar em Massa
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>
+                Limpar seleção
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {evaluations.isLoading ? (
         <LoadingState />
       ) : evaluations.isError ? (
         <ErrorState message={t('performance.error')} onRetry={evaluations.refetch} />
-      ) : (evaluations.data?.data?.length ?? 0) === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyState title={t('performance.empty')} />
       ) : (
         <Card>
@@ -151,6 +311,13 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-muted-foreground">
+                    <th className="w-10 px-4 py-3">
+                      <Checkbox
+                        checked={allSelected}
+                        onCheckedChange={(v) => toggleSelectAll(Boolean(v))}
+                        aria-label="Selecionar todas"
+                      />
+                    </th>
                     <th className="px-4 py-3 font-medium">{t('performance.colMonth')}</th>
                     <th className="px-4 py-3 font-medium">{t('performance.colTarget', { defaultValue: 'Avaliado (Func. / Dept. / Cargo)' })}</th>
                     <th className="px-4 py-3 font-medium">{t('performance.colPerformancePct')}</th>
@@ -159,8 +326,17 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
                   </tr>
                 </thead>
                 <tbody>
-                  {evaluations.data?.data?.map((ev) => (
-                    <EvaluationRow key={ev.id} ev={ev} canUpdate={canUpdate} onChange={() => evaluations.refetch()} />
+                  {rows.map((ev) => (
+                    <EvaluationRow
+                      key={ev.id}
+                      ev={ev}
+                      selected={selectedIds.includes(ev.id)}
+                      onToggleSelect={(checked) => toggleSelect(ev.id, checked)}
+                      onViewDetails={() => setDetailEval(ev)}
+                      canUpdate={canUpdate}
+                      canApprove={canApprove}
+                      onChange={() => evaluations.refetch()}
+                    />
                   ))}
                 </tbody>
               </table>
@@ -168,11 +344,286 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
           </CardContent>
         </Card>
       )}
+
+      <EvaluationDetailDialog
+        evaluation={detailEval}
+        open={detailEval !== null}
+        canEdit={canUpdate}
+        onOpenChange={(open) => { if (!open) setDetailEval(null) }}
+        onSaved={() => {
+          evaluations.refetch()
+          qc.invalidateQueries({ queryKey: ['performance'] })
+          qc.invalidateQueries({ queryKey: ['performance-annual-summary'] })
+        }}
+      />
+
+      <Dialog open={bulkRejectOpen} onOpenChange={setBulkRejectOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Rejeitar avaliações selecionadas</DialogTitle>
+            <DialogDescription>
+              Serão rejeitadas as avaliações em rascunho ou submetidas entre as {selectedIds.length} selecionadas.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label>Motivo da rejeição (opcional)</Label>
+            <Textarea
+              rows={3}
+              value={bulkRejectReason}
+              onChange={(e) => setBulkRejectReason(e.target.value)}
+              placeholder="Indique o motivo da rejeição..."
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkRejectOpen(false)}>Cancelar</Button>
+            <Button
+              variant="destructive"
+              disabled={bulkReject.isPending}
+              onClick={() => bulkReject.mutate({ ids: selectedIds, reason: bulkRejectReason.trim() })}
+            >
+              {bulkReject.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Confirmar Rejeição
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
-function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation; canUpdate: boolean; onChange: () => void }) {
+function EvaluationDetailDialog({
+  evaluation,
+  open,
+  canEdit,
+  onOpenChange,
+  onSaved,
+}: {
+  evaluation: PerformanceEvaluation | null
+  open: boolean
+  canEdit: boolean
+  onOpenChange: (open: boolean) => void
+  onSaved: () => void
+}) {
+  const [supResults, setSupResults] = useState('100')
+  const [supQuality, setSupQuality] = useState('100')
+  const [supAttitude, setSupAttitude] = useState('100')
+  const [mgrResults, setMgrResults] = useState('100')
+  const [mgrQuality, setMgrQuality] = useState('100')
+  const [mgrAttitude, setMgrAttitude] = useState('100')
+  const [strengths, setStrengths] = useState('')
+  const [improvements, setImprovements] = useState('')
+  const [comments, setComments] = useState('')
+
+  useEffect(() => {
+    if (!evaluation) return
+    const sup = (evaluation as unknown as { supervisor_scores?: Record<string, number> | null }).supervisor_scores
+    const mgr = (evaluation as unknown as { manager_scores?: Record<string, number> | null }).manager_scores
+    setSupResults(String(sup?.results ?? 100))
+    setSupQuality(String(sup?.quality ?? 100))
+    setSupAttitude(String(sup?.attitude ?? 100))
+    setMgrResults(String(mgr?.results ?? 100))
+    setMgrQuality(String(mgr?.quality ?? 100))
+    setMgrAttitude(String(mgr?.attitude ?? 100))
+    setStrengths(evaluation.strengths ?? '')
+    setImprovements(evaluation.improvements ?? '')
+    setComments(evaluation.comments ?? '')
+  }, [evaluation])
+
+  const attScore = Number(evaluation?.attendance_score ?? 100)
+  const hasVeto = Boolean(evaluation?.has_disciplinary_veto)
+  const previewScore = hasVeto
+    ? 0
+    : Math.min(
+        100,
+        Math.max(
+          0,
+          attScore * 0.7
+            + (Number(supResults || 0) * 0.6 + Number(mgrResults || 0) * 0.4) * 0.1
+            + (Number(supQuality || 0) * 0.6 + Number(mgrQuality || 0) * 0.4) * 0.1
+            + (Number(supAttitude || 0) * 0.6 + Number(mgrAttitude || 0) * 0.4) * 0.1
+        )
+      )
+  const previewGrade = previewScore >= 85 ? 'A' : previewScore >= 70 ? 'B' : 'C'
+
+  const saveQualitative = useMutation({
+    mutationFn: () =>
+      api.put<PerformanceEvaluation>(`performance/${evaluation!.id}`, {
+        attendance_score: attScore,
+        has_disciplinary_veto: hasVeto,
+        supervisor_scores: {
+          results: Number(supResults || 0),
+          quality: Number(supQuality || 0),
+          attitude: Number(supAttitude || 0),
+        },
+        manager_scores: {
+          results: Number(mgrResults || 0),
+          quality: Number(mgrQuality || 0),
+          attitude: Number(mgrAttitude || 0),
+        },
+        strengths: strengths.trim() || null,
+        improvements: improvements.trim() || null,
+        comments: comments.trim() || null,
+      }),
+    onSuccess: () => {
+      toast.success('Avaliação qualitativa atualizada e pontuação recalculada.')
+      onSaved()
+      onOpenChange(false)
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao atualizar avaliação qualitativa.')),
+  })
+
+  if (!evaluation) return null
+  const targetType = evaluation.target_type ?? 'employee'
+  const targetName = targetType === 'department'
+    ? (evaluation.department?.name ?? '—')
+    : targetType === 'position'
+      ? (evaluation.position?.title ?? '—')
+      : (evaluation.employee?.full_name ?? '—')
+  const breakdown = (evaluation as unknown as { attendance_breakdown?: Array<{ date?: string; label?: string; penalty?: number }> | null }).attendance_breakdown ?? []
+  const canEditQual = canEdit && evaluation.status !== 'approved'
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full sm:max-w-xl flex flex-col gap-0 p-0">
+        <SheetHeader className="px-6 py-4 border-b shrink-0">
+          <SheetTitle className="flex flex-wrap items-center gap-2 pr-6">
+            <span>{targetName}</span>
+            <Badge variant={evaluation.status_variant}>{evaluation.status_label}</Badge>
+          </SheetTitle>
+          <SheetDescription>
+            Período: {evaluation.reference_month ?? evaluation.period}
+            {evaluation.evaluator?.name ? ` · Avaliador: ${evaluation.evaluator.name}` : ''}
+            {evaluation.approver?.name ? ` · Aprovador: ${evaluation.approver.name}` : ''}
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+          {evaluation.has_disciplinary_veto && (
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <strong>Veto disciplinar ativo:</strong> {evaluation.veto_reason || 'Aplicado conforme regulamento interno.'}
+            </div>
+          )}
+
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-md border bg-muted/20 p-2.5">
+              <div className="text-[11px] uppercase text-muted-foreground">Pontuação Recalculada</div>
+              <div className="text-lg font-bold text-primary">{previewScore.toFixed(2)}%</div>
+            </div>
+            <div className="rounded-md border bg-muted/20 p-2.5">
+              <div className="text-[11px] uppercase text-muted-foreground">Nível</div>
+              <div className="text-lg font-bold">Nível {previewGrade}</div>
+            </div>
+            <div className="rounded-md border bg-muted/20 p-2.5">
+              <div className="text-[11px] uppercase text-muted-foreground">Assiduidade (70%)</div>
+              <div className="text-lg font-bold">{attScore.toFixed(1)}%</div>
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-md border p-3.5 bg-muted/10">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-semibold">Avaliação Qualitativa (30%)</div>
+              {!canEditQual && (
+                <span className="text-[11px] text-muted-foreground">Somente leitura</span>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs font-medium text-muted-foreground pt-1">
+              <span>Dimensão</span>
+              <span className="text-center">Supervisor (60%)</span>
+              <span className="text-center">Gerente (40%)</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 items-center text-xs">
+              <Label className="text-xs">Resultados</Label>
+              <Input type="number" min="0" max="100" disabled={!canEditQual} value={supResults} onChange={(e) => setSupResults(e.target.value)} />
+              <Input type="number" min="0" max="100" disabled={!canEditQual} value={mgrResults} onChange={(e) => setMgrResults(e.target.value)} />
+            </div>
+            <div className="grid grid-cols-3 gap-2 items-center text-xs">
+              <Label className="text-xs">Qualidade</Label>
+              <Input type="number" min="0" max="100" disabled={!canEditQual} value={supQuality} onChange={(e) => setSupQuality(e.target.value)} />
+              <Input type="number" min="0" max="100" disabled={!canEditQual} value={mgrQuality} onChange={(e) => setMgrQuality(e.target.value)} />
+            </div>
+            <div className="grid grid-cols-3 gap-2 items-center text-xs">
+              <Label className="text-xs">Atitude</Label>
+              <Input type="number" min="0" max="100" disabled={!canEditQual} value={supAttitude} onChange={(e) => setSupAttitude(e.target.value)} />
+              <Input type="number" min="0" max="100" disabled={!canEditQual} value={mgrAttitude} onChange={(e) => setMgrAttitude(e.target.value)} />
+            </div>
+          </div>
+
+          {breakdown.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold">Ocorrências e Penalizações de Assiduidade</div>
+              <div className="max-h-40 overflow-y-auto rounded-md border divide-y text-xs">
+                {breakdown.map((b, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[11px] text-muted-foreground mr-2">{b.date ?? '—'}</span>
+                      <span>{b.label ?? '—'}</span>
+                    </div>
+                    <Badge variant={(b.penalty ?? 0) < 0 ? 'destructive' : 'secondary'} className="shrink-0 text-[10px]">
+                      {b.penalty ?? 0}%
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2.5 text-xs">
+            <div className="space-y-1">
+              <Label className="text-xs">Pontos Fortes</Label>
+              <Textarea rows={2} disabled={!canEditQual} value={strengths} onChange={(e) => setStrengths(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Pontos a Melhorar</Label>
+              <Textarea rows={2} disabled={!canEditQual} value={improvements} onChange={(e) => setImprovements(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Comentários</Label>
+              <Textarea rows={2} disabled={!canEditQual} value={comments} onChange={(e) => setComments(e.target.value)} />
+            </div>
+          </div>
+        </div>
+
+        <SheetFooter className="px-6 py-4 border-t shrink-0 flex flex-row flex-wrap items-center justify-between gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => api.downloadFile(`performance/${evaluation.id}/pdf`, `avaliacao-${evaluation.id}-${evaluation.reference_month ?? evaluation.period}.pdf`)}
+          >
+            <FileDown className="mr-1.5 h-4 w-4" />
+            PDF
+          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Fechar</Button>
+            {canEditQual && (
+              <Button size="sm" disabled={saveQualitative.isPending} onClick={() => saveQualitative.mutate()}>
+                {saveQualitative.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                Recalcular & Guardar
+              </Button>
+            )}
+          </div>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function EvaluationRow({
+  ev,
+  selected,
+  onToggleSelect,
+  onViewDetails,
+  canUpdate,
+  canApprove,
+  onChange,
+}: {
+  ev: PerformanceEvaluation
+  selected: boolean
+  onToggleSelect: (checked: boolean) => void
+  onViewDetails: () => void
+  canUpdate: boolean
+  canApprove: boolean
+  onChange: () => void
+}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -217,7 +668,14 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
   const targetSub = targetType === 'employee' ? ev.employee?.employee_code : (ev.target_type_label ?? targetType)
 
   return (
-    <tr className="border-b last:border-0">
+    <tr className="border-b last:border-0 hover:bg-muted/30 cursor-pointer" onClick={onViewDetails}>
+      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          checked={selected}
+          onCheckedChange={(v) => onToggleSelect(Boolean(v))}
+          aria-label={`Selecionar avaliação ${ev.id}`}
+        />
+      </td>
       <td className="px-4 py-3 font-medium">{ev.reference_month ?? ev.period}</td>
       <td className="px-4 py-3">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -252,26 +710,35 @@ function EvaluationRow({ ev, canUpdate, onChange }: { ev: PerformanceEvaluation;
         )}
       </td>
       <td className="px-4 py-3"><Badge variant={ev.status_variant}>{ev.status_label}</Badge></td>
-      <td className="px-4 py-3 text-right">
-        {canUpdate && (
-          <div className="flex justify-end gap-1">
-            {ev.status === 'draft' && (
-              <Button size="sm" variant="ghost" onClick={() => submit.mutate()} disabled={submit.isPending}>
-                <Send className="mr-1 h-3.5 w-3.5" /> {t('performance.actions.submit')}
+      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+        <div className="flex justify-end gap-1">
+          <Button size="sm" variant="ghost" onClick={onViewDetails} title="Ver detalhes">
+            <Eye className="mr-1 h-3.5 w-3.5" /> Detalhes
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Baixar PDF"
+            onClick={() => api.downloadFile(`performance/${ev.id}/pdf`, `avaliacao-${ev.id}-${ev.reference_month ?? ev.period}.pdf`)}
+          >
+            <FileDown className="h-3.5 w-3.5" />
+          </Button>
+          {canUpdate && ev.status === 'draft' && (
+            <Button size="sm" variant="ghost" onClick={() => submit.mutate()} disabled={submit.isPending}>
+              <Send className="mr-1 h-3.5 w-3.5" /> {t('performance.actions.submit')}
+            </Button>
+          )}
+          {canApprove && ev.status === 'submitted' && (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => approve.mutate()} disabled={approve.isPending}>
+                <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> {t('performance.actions.approve')}
               </Button>
-            )}
-            {ev.status === 'submitted' && (
-              <>
-                <Button size="sm" variant="ghost" onClick={() => approve.mutate()} disabled={approve.isPending}>
-                  <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> {t('performance.actions.approve')}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => reject.mutate()} disabled={reject.isPending}>
-                  <XCircle className="mr-1 h-3.5 w-3.5" /> {t('performance.actions.reject')}
-                </Button>
-              </>
-            )}
-          </div>
-        )}
+              <Button size="sm" variant="ghost" onClick={() => reject.mutate()} disabled={reject.isPending}>
+                <XCircle className="mr-1 h-3.5 w-3.5" /> {t('performance.actions.reject')}
+              </Button>
+            </>
+          )}
+        </div>
       </td>
     </tr>
   )

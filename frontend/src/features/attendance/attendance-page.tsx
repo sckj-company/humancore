@@ -463,7 +463,18 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
     }
   }, [createShifts.length, createForm.employee_id, createForm.date])
 
-  const selectedCreateShift = createShifts.find((s) => String(s.shift_id) === createForm.shift_id)?.shift ?? createShifts[0]?.shift ?? null
+  const allShiftsQuery = useQuery({
+    queryKey: ['shifts-options-attendance'],
+    queryFn: () => api.get<Paginated<{ id: number; name: string; start_time: string; end_time: string }>>('shifts', { per_page: 100 }),
+    enabled: createOpen,
+  })
+  const allShifts = allShiftsQuery.data?.data ?? []
+
+  const selectedCreateShift =
+    createShifts.find((s) => String(s.shift_id) === createForm.shift_id)?.shift
+    ?? allShifts.find((s) => String(s.id) === createForm.shift_id)
+    ?? createShifts[0]?.shift
+    ?? null
   const estimatedLateMinutes = (() => {
     if (!createForm.clock_in || !selectedCreateShift?.start_time) return 0
     const [ih, im] = createForm.clock_in.split(':').map(Number)
@@ -478,6 +489,7 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
         employee_id: Number(createForm.employee_id),
         date: createForm.date,
         shift_id: createForm.shift_id ? Number(createForm.shift_id) : undefined,
+        assign_shift: createShifts.length === 0 && Boolean(createForm.shift_id),
         clock_in: createForm.clock_in || null,
         clock_out: createForm.clock_out || null,
         status: estimatedLateMinutes > 0 && createForm.status === 'present' ? 'late' : createForm.status,
@@ -758,9 +770,24 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
                   </Select>
                 </div>
               ) : !isLoadingCreateSchedules && (
-                <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>Este funcionário não possui turno ativo atribuído para esta data. Atribua um turno antes de registar presença.</span>
+                <div className="space-y-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+                  <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>Este funcionário não possui turno vinculado. Selecione um turno abaixo para vinculá-lo automaticamente ao guardar esta presença.</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Vincular Turno *</Label>
+                    <Select value={createForm.shift_id} onValueChange={(v) => setCreateForm((p) => ({ ...p, shift_id: v }))}>
+                      <SelectTrigger className="bg-background"><SelectValue placeholder="Selecione um turno para vincular" /></SelectTrigger>
+                      <SelectContent>
+                        {allShifts.map((s) => (
+                          <SelectItem key={s.id} value={String(s.id)}>
+                            {s.name} ({s.start_time}–{s.end_time})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
               )
             )}
@@ -818,8 +845,7 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
                 !createForm.employee_id
                 || !createForm.date
                 || isLoadingCreateSchedules
-                || createShifts.length === 0
-                || (createShifts.length > 1 && !createForm.shift_id)
+                || !createForm.shift_id
                 || createMutation.isPending
               }
               onClick={() => createMutation.mutate()}

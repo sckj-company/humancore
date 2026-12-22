@@ -2,7 +2,7 @@
 <html lang="pt">
 <head>
     <meta charset="UTF-8">
-    <title>Termo de Recebimento de Activos - {{ $employee?->full_name ?? 'Funcionário' }}</title>
+    <title>{{ $docHeaderTitle }} - {{ $employee?->full_name ?? 'Funcionário' }}</title>
     @php
         $isBilingual = $isBilingual ?? (($lang ?? 'bilingual') !== 'pt');
         $bi = static fn (string $pt, string $zh): string => $isBilingual
@@ -16,6 +16,9 @@
         $currency = $tenant->currency ?? 'AOA';
         $assets = collect($assets ?? []);
         $firstAsset = $assets->first();
+        $isRequest = $assets->isNotEmpty() && $assets->every(fn ($a) => $a->status === 'requested');
+        $docHeaderTitle = $isRequest ? 'Termo de Solicitação de Artigos / Bens' : 'Termo de Recebimento de Activos';
+        $docHeaderTitleZh = $isRequest ? '资产 / 物品申请单' : '资产接收确认单';
         $deliveryDate = $firstAsset?->assigned_at
             ? \Carbon\Carbon::parse($firstAsset->assigned_at)->format('d/m/Y')
             : now()->format('d/m/Y');
@@ -231,8 +234,8 @@
 </head>
 <body>
     @include('pdf.partials.company-header', [
-        'docTitle' => 'TERMO DE RECEBIMENTO DE ACTIVOS',
-        'docTitleZh' => $isBilingual ? '资产领用确认书' : null,
+        'docTitle' => mb_strtoupper($docHeaderTitle),
+        'docTitleZh' => $isBilingual ? $docHeaderTitleZh : null,
         'docMeta' => ['Ref.: '.$documentCode, ($isBilingual ? 'Emissão / 签发日期: ' : 'Emissão: ').now()->format('d/m/Y H:i')],
         'rightWidth' => '46%',
     ])

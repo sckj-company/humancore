@@ -268,6 +268,10 @@ export interface EmployeeContract {
   manager_id?: number
   base_salary: number
   annual_bonus_target?: number | null
+  meal_allowance?: number | null
+  transport_allowance?: number | null
+  service_allowance?: number | null
+  attendance_bonus?: number | null
   salary_frequency: 'monthly' | 'biweekly' | 'weekly' | 'hourly'
   work_hours_per_week?: number
   start_date: string

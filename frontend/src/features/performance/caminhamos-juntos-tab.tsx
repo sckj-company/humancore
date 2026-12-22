@@ -10,6 +10,8 @@ import {
   Send,
   Settings2,
   UserCheck,
+  UserPlus,
+  UserMinus,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -35,6 +37,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import type { CaminhamosJuntosOverviewRow, LoyaltyBonusRegulation } from '@/types'
 
 function fmtMoney(val: number) {
@@ -57,6 +60,8 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
   const canCreate = hasPermission(user, 'create_performance')
 
   const [showRegulation, setShowRegulation] = useState(false)
+  const [enrollOpen, setEnrollOpen] = useState(false)
+  const [enrollEmployeeId, setEnrollEmployeeId] = useState('')
   const [dgTarget, setDgTarget] = useState<CaminhamosJuntosOverviewRow | null>(null)
   const [companyEff, setCompanyEff] = useState('1.0')
   const [employeeAnnual, setEmployeeAnnual] = useState('1.0')
@@ -83,6 +88,28 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
     qc.invalidateQueries({ queryKey: ['caminhamos-juntos-overview'] })
     qc.invalidateQueries({ queryKey: ['bonuses'] })
   }
+
+  const enrollMutation = useMutation({
+    mutationFn: (empId: number) =>
+      api.post('performance/caminhamos-juntos/enroll', { employee_ids: [empId] }),
+    onSuccess: () => {
+      toast.success('Funcionário adicionado ao Bónus Caminhamos Juntos.')
+      setEnrollOpen(false)
+      setEnrollEmployeeId('')
+      invalidateAll()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao adicionar funcionário.')),
+  })
+
+  const unenrollMutation = useMutation({
+    mutationFn: (empId: number) =>
+      api.delete(`performance/caminhamos-juntos/enroll/${empId}`),
+    onSuccess: () => {
+      toast.success('Funcionário removido do Bónus Caminhamos Juntos.')
+      invalidateAll()
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao remover funcionário.')),
+  })
 
   const preEvalMutation = useMutation({
     mutationFn: (employeeIds?: number[]) =>
@@ -193,15 +220,21 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
               {showRegulation ? 'Ocultar Regulamento' : 'Ver Regulamento'}
             </Button>
             {canCreate && (
-              <Button
-                size="sm"
-                onClick={() => preEvalMutation.mutate(embeddedEmployeeId ? [embeddedEmployeeId] : undefined)}
-                disabled={preEvalMutation.isPending || rows.filter((r) => r.is_eligible).length === 0}
-              >
-                {preEvalMutation.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-                <Send className="mr-1.5 h-4 w-4" />
-                {embeddedEmployeeId ? '1. Pré-avaliar Funcionário' : '1. Pré-avaliar Elegíveis (Lote)'}
-              </Button>
+              <>
+                <Button size="sm" variant="outline" onClick={() => setEnrollOpen(true)}>
+                  <UserPlus className="mr-1.5 h-4 w-4" />
+                  Adicionar Funcionário
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => preEvalMutation.mutate(embeddedEmployeeId ? [embeddedEmployeeId] : undefined)}
+                  disabled={preEvalMutation.isPending || rows.filter((r) => r.is_eligible).length === 0}
+                >
+                  {preEvalMutation.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                  <Send className="mr-1.5 h-4 w-4" />
+                  {embeddedEmployeeId ? '1. Pré-avaliar Funcionário' : '1. Pré-avaliar Elegíveis (Lote)'}
+                </Button>
+              </>
             )}
           </div>
         </CardContent>
@@ -246,7 +279,11 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
       ) : overviewQuery.isError ? (
         <ErrorState message="Erro ao carregar dados do Prémio Caminhamos Juntos." onRetry={() => overviewQuery.refetch()} />
       ) : rows.length === 0 ? (
-        <EmptyState icon={<Award className="h-8 w-8 text-muted-foreground" />} title="Sem colaboradores" description="Nenhum colaborador ativo encontrado." />
+        <EmptyState
+          icon={<Award className="h-8 w-8 text-muted-foreground" />}
+          title="Nenhum funcionário adicionado ao Bónus Caminhamos Juntos"
+          description="Nem todos os colaboradores participam neste bónus. Clique em 'Adicionar Funcionário' para incluir quem faz parte."
+        />
       ) : (
         <Card>
           <CardContent className="p-0 overflow-x-auto">
@@ -318,6 +355,16 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
                       </td>
                       {canCreate && (
                         <td className="px-3 py-2.5 text-right space-x-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-muted-foreground hover:text-destructive"
+                            title="Remover do Bónus Caminhamos Juntos"
+                            disabled={unenrollMutation.isPending}
+                            onClick={() => unenrollMutation.mutate(row.employee_id)}
+                          >
+                            <UserMinus className="h-3.5 w-3.5" />
+                          </Button>
                           {row.is_eligible && !b && (
                             <Button size="sm" variant="outline" onClick={() => preEvalMutation.mutate([row.employee_id])}>
                               Pré-avaliar
@@ -458,6 +505,37 @@ export function CaminhamosJuntosTab({ year, search, embeddedEmployeeId }: { year
           <DialogFooter>
             <Button variant="outline" onClick={() => setPayTarget(null)}>Cancelar</Button>
             <Button onClick={() => payMutation.mutate()} disabled={payMutation.isPending}>Confirmar Pagamento</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={enrollOpen} onOpenChange={setEnrollOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Adicionar Funcionário ao Bónus Caminhamos Juntos</DialogTitle>
+            <DialogDescription>
+              Selecione o colaborador que deve participar neste programa de bónus anual.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label>Funcionário *</Label>
+              <EmployeeCombobox
+                value={enrollEmployeeId}
+                onChange={setEnrollEmployeeId}
+                placeholder="Pesquisar funcionário..."
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEnrollOpen(false)}>Cancelar</Button>
+            <Button
+              disabled={!enrollEmployeeId || enrollMutation.isPending}
+              onClick={() => enrollMutation.mutate(Number(enrollEmployeeId))}
+            >
+              {enrollMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Adicionar ao Programa
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

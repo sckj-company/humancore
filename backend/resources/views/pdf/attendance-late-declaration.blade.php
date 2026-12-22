@@ -90,7 +90,46 @@
                 <td><strong style="color: #b91c1c;">{{ $lateFormatted }} ({{ $lateMin }} minutos)</strong></td>
             </tr>
         @endif
+        <tr>
+            <td class="info-label">Situação de Desconto</td>
+            <td>
+                @if($record->deduct_from_salary)
+                    <strong style="color: #b91c1c;">COM DESCONTO (Sujeito a desconto salarial, avaliação mensal e bónus anual)</strong>
+                @else
+                    <strong style="color: #047857;">SEM DESCONTO (Esta ocorrência NÃO será descontada)</strong>
+                @endif
+            </td>
+        </tr>
     </table>
+
+    @if($record->deduct_from_salary)
+        <div style="border: 1.5px solid #dc2626; background: #fef2f2; padding: 9px 12px; border-radius: 4px; margin-bottom: 14px; page-break-inside: avoid;">
+            <div style="font-size: 9.2px; font-weight: bold; color: #991b1b; text-transform: uppercase; margin-bottom: 4px;">
+                Ressalva de {{ $isAbsence ? 'Ausência' : 'Atraso' }} — Ocorrência com Desconto
+            </div>
+            <div style="font-size: 8.8px; color: #7f1d1d; line-height: 1.45; margin-bottom: 4px;">
+                Fica expressamente registado que esta ocorrência de <strong>{{ $isAbsence ? 'ausência' : 'atraso' }}</strong>
+                está marcada <strong>COM DESCONTO</strong>, com reflexo direto nos seguintes pontos:
+            </div>
+            <ul style="margin: 2px 0 0 16px; padding: 0; font-size: 8.6px; color: #7f1d1d; line-height: 1.5;">
+                <li><strong>Comprovativo de Presença (Ressalva):</strong> O registo de presença do dia {{ $dateFormatted }} fica assinalado com ressalva de {{ $isAbsence ? 'ausência' : 'atraso de '.$lateFormatted }}.</li>
+                <li><strong>Folha de Salário:</strong> Sujeito ao desconto salarial correspondente ao {{ $isAbsence ? 'dia de ausência' : 'tempo de atraso ('.$lateMin.' min)' }}.</li>
+                <li><strong>Avaliação Mensal:</strong> Esta ocorrência reflete-se como penalização na pontuação mensal de assiduidade e desempenho do trabalhador.</li>
+                <li><strong>Bónus Anual:</strong> O impacto na avaliação mensal será espelhado no cálculo do bónus anual (ex.: Caminhamos Juntos).</li>
+            </ul>
+        </div>
+    @else
+        <div style="border: 1.5px solid #059669; background: #ecfdf5; padding: 9px 12px; border-radius: 4px; margin-bottom: 14px; page-break-inside: avoid;">
+            <div style="font-size: 9.2px; font-weight: bold; color: #065f46; text-transform: uppercase; margin-bottom: 4px;">
+                Enquadramento — Ocorrência SEM Desconto
+            </div>
+            <div style="font-size: 8.8px; color: #064e3b; line-height: 1.45;">
+                Fica expressamente claro que esta ocorrência de <strong>{{ $isAbsence ? 'ausência' : 'atraso' }}</strong>
+                no dia {{ $dateFormatted }} <strong>NÃO SERÁ DESCONTADA</strong> da remuneração do trabalhador,
+                nem gerará desconto na avaliação mensal ou no bónus anual a título de desconto por esta ocorrência.
+            </div>
+        </div>
+    @endif
 
     <div class="declaration-box">
         @if($isAbsence)

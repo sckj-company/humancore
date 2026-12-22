@@ -35,6 +35,7 @@ import { EmployeeEducationTab } from '@/features/employees/components/employee-e
 import { EmployeeAssetsTab } from '@/features/employees/components/employee-assets-tab'
 import { ContractTerminationDialog } from '@/features/employees/components/contract-termination-dialog'
 import { EmployeeModuleSheet, type EmployeeModuleTarget } from '@/features/employees/components/employee-module-sheet'
+import { EmployeeDocumentsPanel } from '@/features/employees/components/panels/employee-documents-panel'
 import { EmployeeSalaryConfigSheet } from '@/features/employees/components/employee-salary-config-sheet'
 import { ContextualChatButton } from '@/features/chat/components/contextual-chat-button'
 
@@ -1212,6 +1213,31 @@ export function EmployeeDetailPage() {
                 <PanelRightOpen className="h-3.5 w-3.5 shrink-0 opacity-60" />
               </Button>
             ))}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base flex items-center gap-2">
+                <FileText className="h-4 w-4 text-primary" />
+                Documentos do Funcionário
+              </CardTitle>
+              <CardDescription>Listagem direta com pré-visualização dos documentos anexados a este funcionário.</CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => setActiveModulePanel({ label: 'Documentos', href: `/documents?employee_id=${data.id}` })}
+            >
+              <PanelRightOpen className="h-3.5 w-3.5" />
+              Abrir no Painel Lateral
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <EmployeeDocumentsPanel employeeId={data.id} canManage={canEdit} />
           </CardContent>
         </Card>
       </div>

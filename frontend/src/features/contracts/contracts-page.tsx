@@ -43,6 +43,10 @@ interface ContractRow {
   contract_type: string
   base_salary: number
   annual_bonus_target?: number | null
+  meal_allowance?: number | null
+  transport_allowance?: number | null
+  service_allowance?: number | null
+  attendance_bonus?: number | null
   salary_frequency: string
   work_hours_per_week: number
   start_date: string
@@ -113,6 +117,10 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
     contract_type: 'permanent',
     base_salary: '',
     annual_bonus_target: '',
+    meal_allowance: '',
+    transport_allowance: '',
+    service_allowance: '',
+    attendance_bonus: '',
     salary_frequency: 'monthly',
     work_hours_per_week: '40',
     start_date: new Date().toISOString().slice(0, 10),
@@ -175,6 +183,10 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
       contract_type: 'permanent',
       base_salary: '',
       annual_bonus_target: '',
+      meal_allowance: '',
+      transport_allowance: '',
+      service_allowance: '',
+      attendance_bonus: '',
       salary_frequency: 'monthly',
       work_hours_per_week: '40',
       start_date: new Date().toISOString().slice(0, 10),
@@ -192,6 +204,10 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
       contract_type: contract.contract_type,
       base_salary: contract.base_salary != null ? String(contract.base_salary) : '',
       annual_bonus_target: contract.annual_bonus_target != null ? String(contract.annual_bonus_target) : '',
+      meal_allowance: contract.meal_allowance != null ? String(contract.meal_allowance) : '',
+      transport_allowance: contract.transport_allowance != null ? String(contract.transport_allowance) : '',
+      service_allowance: contract.service_allowance != null ? String(contract.service_allowance) : '',
+      attendance_bonus: contract.attendance_bonus != null ? String(contract.attendance_bonus) : '',
       salary_frequency: contract.salary_frequency ?? 'monthly',
       work_hours_per_week: contract.work_hours_per_week != null ? String(contract.work_hours_per_week) : '40',
       start_date: contract.start_date ? String(contract.start_date).slice(0, 10) : '',
@@ -208,6 +224,10 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
         contract_type: form.contract_type,
         base_salary: Number(form.base_salary),
         annual_bonus_target: form.annual_bonus_target !== '' ? Number(form.annual_bonus_target) : null,
+        meal_allowance: Number(form.meal_allowance),
+        transport_allowance: Number(form.transport_allowance),
+        service_allowance: Number(form.service_allowance),
+        attendance_bonus: Number(form.attendance_bonus),
         salary_frequency: form.salary_frequency,
         work_hours_per_week: Number(form.work_hours_per_week || 40),
         start_date: form.start_date,
@@ -635,6 +655,22 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
             </Select>
           </div>
           <div className="space-y-1.5">
+            <Label className="text-xs opacity-0 select-none">Filtro rápido</Label>
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant={statusFilter === 'active' ? 'default' : 'outline'}
+                onClick={() => {
+                  setStatusFilter(statusFilter === 'active' ? 'all' : 'active')
+                  setPage(1)
+                }}
+              >
+                {statusFilter === 'active' ? 'A mostrar: Apenas Ativos' : 'Apenas Ativos'}
+              </Button>
+            </div>
+          </div>
+          <div className="space-y-1.5">
             <Label className="text-xs">{t('contractsPage.homologation')}</Label>
             <Select
               value={homologationFilter}
@@ -1020,6 +1056,59 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
+                <Label>Subsídio de Alimentação (AOA) *</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  placeholder="0.00"
+                  value={form.meal_allowance}
+                  onChange={(e) => setForm((p) => ({ ...p, meal_allowance: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Subsídio de Transporte (AOA) *</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  placeholder="0.00"
+                  value={form.transport_allowance}
+                  onChange={(e) => setForm((p) => ({ ...p, transport_allowance: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Subsídio de Atendimento (AOA) *</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  placeholder="0.00"
+                  value={form.service_allowance}
+                  onChange={(e) => setForm((p) => ({ ...p, service_allowance: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Bónus de Presença (AOA) *</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  placeholder="0.00"
+                  value={form.attendance_bonus}
+                  onChange={(e) => setForm((p) => ({ ...p, attendance_bonus: e.target.value }))}
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Os subsídios de alimentação, transporte, atendimento e o bónus de presença são obrigatórios e contabilizados automaticamente na folha de salário.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
                 <Label>{t('contractsPage.startDateRequired')}</Label>
                 <Input
                   type="date"
@@ -1068,10 +1157,23 @@ export function ContractsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
                 (!editingContract && !form.employee_id)
                 || (!editingContract && !form.base_salary)
                 || (Boolean(editingContract) && editingContract?.base_salary != null && form.base_salary === '')
+                || form.meal_allowance === ''
+                || form.transport_allowance === ''
+                || form.service_allowance === ''
+                || form.attendance_bonus === ''
                 || !form.start_date
                 || saveMutation.isPending
               }
               onClick={() => {
+                if (
+                  form.meal_allowance === ''
+                  || form.transport_allowance === ''
+                  || form.service_allowance === ''
+                  || form.attendance_bonus === ''
+                ) {
+                  toast.error('Preencha obrigatoriamente os subsídios de alimentação, transporte, atendimento e bónus de presença.')
+                  return
+                }
                 if (editingContract && form.update_reason.trim().length < 3) {
                   toast.error('Explique obrigatoriamente o motivo da atualização (mínimo 3 caracteres).')
                   updateReasonRef.current?.focus()

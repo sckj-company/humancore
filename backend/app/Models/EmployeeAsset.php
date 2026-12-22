@@ -33,6 +33,7 @@ class EmployeeAsset extends Model
     ];
 
     public const STATUSES = [
+        'requested' => 'Solicitado (Pendente assinatura)',
         'assigned' => 'Atribuído / Em posse',
         'returned' => 'Devolvido',
         'damaged_pending' => 'Danificado (Pendente imputação)',

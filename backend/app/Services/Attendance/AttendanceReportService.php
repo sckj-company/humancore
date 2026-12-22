@@ -210,6 +210,7 @@ class AttendanceReportService
                 'overtime_hours' => $canViewOvertime ? round(((int) ($record->overtime_minutes ?? 0)) / 60, 2) : 0.0,
                 'status' => $record->status,
                 'status_label' => self::STATUS_LABELS[$record->status] ?? $record->status,
+                'deduct_from_salary' => (bool) ($record->deduct_from_salary ?? false),
                 'notes' => $record->justification ?? $record->notes ?? null,
             ];
         }
