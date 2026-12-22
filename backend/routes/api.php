@@ -190,6 +190,8 @@ Route::prefix('v1')->group(function () {
             // Relatórios, Dossiês Completos & Resumos Salariais Multi-empresa
             Route::get('payroll-reports/overview', [CompanyPayrollReportController::class, 'overview']);
             Route::get('payroll-reports/payroll-sheet-by-nif', [CompanyPayrollReportController::class, 'payrollSheetByNif']);
+            Route::get('payroll-reports/period-documents-by-nif', [CompanyPayrollReportController::class, 'periodDocumentsByNif']);
+            Route::get('payroll-reports/period-documents/{document}/download', [CompanyPayrollReportController::class, 'downloadPeriodDocument'])->whereNumber('document');
             Route::get('payroll-reports/tenants/{tenant}/payroll-sheet', [CompanyPayrollReportController::class, 'payrollSheet']);
             Route::get('payroll-reports/tenants/{tenant}/inspect', [CompanyPayrollReportController::class, 'inspectTenant']);
             Route::post('payroll-reports/tenants/{tenant}/dossier.pdf', [CompanyPayrollReportController::class, 'downloadCompanyDossier']);

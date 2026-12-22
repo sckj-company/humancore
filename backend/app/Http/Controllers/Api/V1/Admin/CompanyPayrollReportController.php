@@ -4,8 +4,12 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Models\CompanyMonthlyReport;
+use App\Models\PayrollPeriod;
+use App\Models\PayrollPeriodReport;
+use App\Models\PayrollPeriodReportDocument;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\DocumentStorageService;
 use App\Services\Payroll\CompanyPayrollDossierService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -476,4 +480,99 @@ class CompanyPayrollReportController extends BaseController
 
         return null;
     }
+
+    /**
+     * Documentos que o RH carregou no relatório de período (folha, recibos, guia e
+     * comprovativo do INSS...) de uma empresa num mês, para a contabilidade os juntar
+     * ao relatório mensal do cliente.
+     */
+    public function periodDocumentsByNif(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Tenant::class);
+
+        $validated = $request->validate([
+            'nif' => ['nullable', 'string', 'max:40'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'year' => ['required', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['required', 'integer', 'min:1', 'max:12'],
+        ]);
+
+        $tenant = $this->dossierService->findTenantByTaxIdOrName(
+            $validated['nif'] ?? null,
+            $validated['name'] ?? null,
+        );
+
+        if (! $tenant || ! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Empresa não encontrada no HumanCore para o NIF/nome indicado.', 404);
+        }
+
+        $periods = PayrollPeriod::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->id)
+            ->whereYear('period_start', (int) $validated['year'])
+            ->whereMonth('period_start', (int) $validated['month'])
+            ->orderBy('period_start')
+            ->orderBy('id')
+            ->get();
+
+        $reports = PayrollPeriodReport::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('payroll_period_id', $periods->pluck('id'))
+            ->get()
+            ->keyBy('payroll_period_id');
+
+        $documents = PayrollPeriodReportDocument::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->id)
+            ->whereIn('payroll_period_report_id', $reports->pluck('id'))
+            ->orderBy('id')
+            ->get()
+            ->groupBy('payroll_period_report_id');
+
+        return $this->success([
+            'tenant' => ['id' => $tenant->id, 'name' => $tenant->name, 'tax_id' => $tenant->tax_id],
+            'periods' => $periods->map(function (PayrollPeriod $period) use ($reports, $documents) {
+                $report = $reports->get($period->id);
+
+                return [
+                    'id' => $period->id,
+                    'name' => $period->name,
+                    'period_type' => $period->period_type,
+                    'period_start' => $period->period_start?->format('Y-m-d'),
+                    'period_end' => $period->period_end?->format('Y-m-d'),
+                    'report' => $report ? [
+                        'id' => $report->id,
+                        'is_summary_complete' => (bool) $report->is_summary_complete,
+                        'submitted_at' => $report->submitted_at?->toIso8601String(),
+                    ] : null,
+                    'documents' => $report ? $documents->get($report->id, collect())->map(fn (PayrollPeriodReportDocument $d) => [
+                        'id' => $d->id,
+                        'document_type' => $d->document_type,
+                        'title' => $d->title,
+                        'file_name' => $d->file_name,
+                        'mime_type' => $d->mime_type,
+                        'file_size' => $d->file_size,
+                        'updated_at' => $d->updated_at?->toIso8601String(),
+                    ])->values() : [],
+                ];
+            })->values(),
+        ]);
+    }
+
+    public function downloadPeriodDocument(Request $request, DocumentStorageService $storage, int $document): SymfonyResponse
+    {
+        $this->authorize('viewAny', Tenant::class);
+
+        $doc = PayrollPeriodReportDocument::withoutGlobalScopes()->find($document);
+        if (! $doc) {
+            abort(404, 'Documento não encontrado.');
+        }
+
+        $tenant = Tenant::find($doc->tenant_id);
+        if (! $tenant) {
+            abort(404, 'Documento não encontrado.');
+        }
+        $this->authorizeTenantAccess($request->user(), $tenant);
+
+        return $storage->download($doc->file_path, $doc->file_name ?: 'documento', false);
+    }
+
 }
