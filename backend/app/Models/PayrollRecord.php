@@ -17,6 +17,7 @@ class PayrollRecord extends Model
         'tenant_id',
         'payroll_period_id',
         'employee_id',
+        'branch_id',
         'sort_order',
         'contract_id',
         'base_salary',

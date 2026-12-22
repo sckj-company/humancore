@@ -611,6 +611,7 @@ class SuperAdminTest extends TestCase
                 'salary_frequency' => 'monthly',
                 'start_date' => $contractA->start_date->toDateString(),
                 'notes' => 'Atualizado por super-admin limitado',
+                'update_reason' => 'Ajuste salarial aprovado',
             ])
             ->assertOk()
             ->assertJsonPath('data.base_salary', 450000);

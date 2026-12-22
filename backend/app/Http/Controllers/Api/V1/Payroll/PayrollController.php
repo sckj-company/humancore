@@ -37,10 +37,13 @@ class PayrollController extends BaseController
         $this->authorize('viewAny', PayrollPeriod::class);
 
         $periods = PayrollPeriod::query()
-            ->with(['report.documents'])
+            ->with(['branch:id,name,code,is_headquarter', 'report.documents'])
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->integer('branch_id')))
             ->withCount('records')
             ->withSum('records', 'gross_salary')
             ->withSum('records', 'net_salary')
+            ->withSum('records', 'employer_inss')
+            ->withSum('records', 'total_taxes')
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', '%'.trim((string) $request->input('search')).'%'))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('period_type'), fn ($q) => $q->where('period_type', $request->string('period_type')))
@@ -64,8 +67,118 @@ class PayrollController extends BaseController
             ->orderByDesc('period_start')
             ->paginate($request->integer('per_page', 15));
 
+        $periodIds = $periods->getCollection()->pluck('id')->all();
+        $inssEmployeeByPeriod = [];
+        if ($periodIds !== []) {
+            $inssEmployeeByPeriod = DB::table('payroll_record_items')
+                ->join('payroll_records', 'payroll_records.id', '=', 'payroll_record_items.payroll_record_id')
+                ->whereIn('payroll_records.payroll_period_id', $periodIds)
+                ->where('payroll_record_items.code', 'inss')
+                ->groupBy('payroll_records.payroll_period_id')
+                ->selectRaw('payroll_records.payroll_period_id as period_id, SUM(ABS(payroll_record_items.amount)) as total_inss_employee')
+                ->pluck('total_inss_employee', 'period_id')
+                ->all();
+        }
+
+        $periods->getCollection()->each(function (PayrollPeriod $period) use ($inssEmployeeByPeriod): void {
+            $period->setAttribute('records_sum_inss_employee', (float) ($inssEmployeeByPeriod[$period->id] ?? 0.0));
+        });
+
+        $dashboardYear = $request->filled('year') && $request->integer('year') >= 2000 && $request->integer('year') <= 2100
+            ? $request->integer('year')
+            : (int) now()->year;
+
+        $calculatedStatuses = ['calculated', 'submitted', 'approved', 'paid', 'closed'];
+        $yearPeriods = PayrollPeriod::query()
+            ->whereDate('period_start', '>=', "{$dashboardYear}-01-01")
+            ->whereDate('period_start', '<=', "{$dashboardYear}-12-31")
+            ->whereIn('status', $calculatedStatuses)
+            ->withCount('records')
+            ->withSum('records', 'gross_salary')
+            ->withSum('records', 'net_salary')
+            ->withSum('records', 'employer_inss')
+            ->withSum('records', 'total_taxes')
+            ->orderByDesc('period_start')
+            ->get();
+
+        $yearPeriodIds = $yearPeriods->pluck('id')->all();
+        $yearInssByPeriod = [];
+        if ($yearPeriodIds !== []) {
+            $yearInssByPeriod = DB::table('payroll_record_items')
+                ->join('payroll_records', 'payroll_records.id', '=', 'payroll_record_items.payroll_record_id')
+                ->whereIn('payroll_records.payroll_period_id', $yearPeriodIds)
+                ->where('payroll_record_items.code', 'inss')
+                ->groupBy('payroll_records.payroll_period_id')
+                ->selectRaw('payroll_records.payroll_period_id as period_id, SUM(ABS(payroll_record_items.amount)) as total_inss_employee')
+                ->pluck('total_inss_employee', 'period_id')
+                ->all();
+        }
+
+        $annualGross = 0.0;
+        $annualNet = 0.0;
+        $annualInssEmp = 0.0;
+        $annualInssEmpr = 0.0;
+        $annualIrt = 0.0;
+        foreach ($yearPeriods as $yp) {
+            $annualGross += (float) ($yp->records_sum_gross_salary ?? 0);
+            $annualNet += (float) ($yp->records_sum_net_salary ?? 0);
+            $annualInssEmp += (float) ($yearInssByPeriod[$yp->id] ?? 0);
+            $annualInssEmpr += (float) ($yp->records_sum_employer_inss ?? 0);
+            $annualIrt += (float) ($yp->records_sum_total_taxes ?? 0);
+        }
+
+        $latestPeriod = $yearPeriods->first() ?? PayrollPeriod::query()
+            ->whereIn('status', $calculatedStatuses)
+            ->withCount('records')
+            ->withSum('records', 'gross_salary')
+            ->withSum('records', 'net_salary')
+            ->withSum('records', 'employer_inss')
+            ->withSum('records', 'total_taxes')
+            ->orderByDesc('period_start')
+            ->first();
+
+        $latestSummary = null;
+        if ($latestPeriod) {
+            $latestInssEmp = isset($yearInssByPeriod[$latestPeriod->id])
+                ? (float) $yearInssByPeriod[$latestPeriod->id]
+                : (float) DB::table('payroll_record_items')
+                    ->join('payroll_records', 'payroll_records.id', '=', 'payroll_record_items.payroll_record_id')
+                    ->where('payroll_records.payroll_period_id', $latestPeriod->id)
+                    ->where('payroll_record_items.code', 'inss')
+                    ->sum(DB::raw('ABS(payroll_record_items.amount)'));
+            $latestInssEmpr = (float) ($latestPeriod->records_sum_employer_inss ?? 0);
+
+            $latestSummary = [
+                'id' => $latestPeriod->id,
+                'name' => $latestPeriod->displayName(),
+                'status' => $latestPeriod->status,
+                'period_start' => $latestPeriod->period_start?->format('Y-m-d'),
+                'period_end' => $latestPeriod->period_end?->format('Y-m-d'),
+                'employee_count' => (int) ($latestPeriod->records_count ?? 0),
+                'total_gross' => round((float) ($latestPeriod->records_sum_gross_salary ?? 0), 2),
+                'total_net' => round((float) ($latestPeriod->records_sum_net_salary ?? 0), 2),
+                'total_inss_employee' => round($latestInssEmp, 2),
+                'total_inss_employer' => round($latestInssEmpr, 2),
+                'total_inss' => round($latestInssEmp + $latestInssEmpr, 2),
+                'total_irt' => round((float) ($latestPeriod->records_sum_total_taxes ?? 0), 2),
+            ];
+        }
+
         return $this->paginated(PayrollPeriodResource::collection($periods), 'Operação realizada com sucesso', [
             'require_payroll_documents' => $this->requiresPayrollDocumentsForTenant(tenant_id()),
+            'dashboard' => [
+                'year' => $dashboardYear,
+                'annual_totals' => [
+                    'periods_count' => $yearPeriods->count(),
+                    'total_gross' => round($annualGross, 2),
+                    'total_net' => round($annualNet, 2),
+                    'total_inss_employee' => round($annualInssEmp, 2),
+                    'total_inss_employer' => round($annualInssEmpr, 2),
+                    'total_inss' => round($annualInssEmp + $annualInssEmpr, 2),
+                    'total_irt' => round($annualIrt, 2),
+                ],
+                'latest_calculated' => $latestSummary,
+            ],
         ]);
     }
 
@@ -273,6 +386,7 @@ class PayrollController extends BaseController
                     ->with(['employee.department', 'contract', 'items']);
             },
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -386,6 +500,7 @@ class PayrollController extends BaseController
                     ->with(['employee.department', 'contract', 'items']);
             },
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -406,6 +521,7 @@ class PayrollController extends BaseController
         }
 
         $data = $request->validate([
+            'branch_id' => ['nullable', 'integer', \Illuminate\Validation\Rule::exists('branches', 'id')->where('tenant_id', $period->tenant_id)],
             'employee_ids' => ['sometimes', 'array'],
             'employee_ids.*' => ['integer', 'exists:employees,id'],
             'tax_overrides' => ['sometimes', 'array'],
@@ -413,6 +529,10 @@ class PayrollController extends BaseController
             'tax_overrides.*.apply_inss' => ['sometimes', 'boolean'],
             'tax_overrides.*.apply_irt' => ['sometimes', 'boolean'],
         ]);
+
+        if (array_key_exists('branch_id', $data)) {
+            $period->update(['branch_id' => $data['branch_id']]);
+        }
 
         $employeeIds = $data['employee_ids'] ?? null;
         $taxOverrides = $data['tax_overrides'] ?? [];
@@ -422,6 +542,7 @@ class PayrollController extends BaseController
 
         $targetEmployees = Employee::query()
             ->where('tenant_id', $period->tenant_id)
+            ->when($period->branch_id !== null && ! is_array($employeeIds), fn ($q) => $q->where('branch_id', $period->branch_id))
             ->when(
                 is_array($employeeIds),
                 fn ($q) => $q->whereIn('id', $employeeIds),
@@ -550,6 +671,7 @@ class PayrollController extends BaseController
             'records.employee.position',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -587,10 +709,15 @@ class PayrollController extends BaseController
 
         $periodMonth = Carbon::parse($period->period_start)->format('Y-m');
 
+        $effectiveBranchId = $request->filled('branch_id')
+            ? $request->integer('branch_id')
+            : $period->branch_id;
+
         $employees = Employee::query()
             ->where('tenant_id', $period->tenant_id)
             ->where('status', 'active')
             ->where('approval_status', 'approved')
+            ->when($effectiveBranchId !== null, fn ($q) => $q->where('branch_id', $effectiveBranchId))
             ->when($allowedDeptIds !== null, fn ($q) => $q->whereIn('department_id', $allowedDeptIds))
             ->with([
                 'activeContract',
@@ -808,6 +935,7 @@ class PayrollController extends BaseController
             'records.employee.position',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -844,6 +972,7 @@ class PayrollController extends BaseController
             'records.employee.position',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -917,6 +1046,7 @@ class PayrollController extends BaseController
                     ->with(['employee.department', 'contract', 'items']);
             },
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -1578,6 +1708,7 @@ class PayrollController extends BaseController
             'records.contract',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',
@@ -1627,6 +1758,7 @@ class PayrollController extends BaseController
             'records.contract',
             'records.items',
             'events.actor:id,name',
+            'branch:id,name,code,is_headquarter',
             'processedBy:id,name',
             'approvedBy:id,name',
             'attachmentUploadedBy:id,name',

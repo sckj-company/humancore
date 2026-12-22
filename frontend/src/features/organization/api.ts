@@ -90,10 +90,15 @@ export interface Branch {
   tenant_id?: number
   name: string
   code?: string | null
+  logo_path?: string | null
   address?: string | null
   city?: string | null
+  province?: string | null
+  country?: string | null
+  postal_code?: string | null
   phone?: string | null
   email?: string | null
+  website?: string | null
   manager_id?: number | null
   is_headquarter: boolean
   status: 'active' | 'inactive'
@@ -104,10 +109,15 @@ export interface Branch {
 export interface BranchPayload {
   name: string
   code?: string | null
+  logo_path?: string | null
   address?: string | null
   city?: string | null
+  province?: string | null
+  country?: string | null
+  postal_code?: string | null
   phone?: string | null
   email?: string | null
+  website?: string | null
   manager_id?: number | null
   is_headquarter?: boolean
   status?: 'active' | 'inactive'

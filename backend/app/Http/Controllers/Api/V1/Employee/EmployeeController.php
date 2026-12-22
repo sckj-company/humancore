@@ -41,7 +41,8 @@ class EmployeeController extends BaseController
                         ->orWhereHas('departments', fn ($dq) => $dq->where('departments.id', $deptId));
                 });
             })
-            ->when($request->filled('position_id'), fn ($q) => $q->where('position_id', $request->integer('position_id')));
+            ->when($request->filled('position_id'), fn ($q) => $q->where('position_id', $request->integer('position_id')))
+            ->when($request->filled('branch_id'), fn ($q) => $q->where('branch_id', $request->integer('branch_id')));
 
         $hiddenCount = (clone $baseQuery)->where('hide_from_listing', true)->count();
 
@@ -92,6 +93,7 @@ class EmployeeController extends BaseController
         $employees = (clone $baseQuery)
             ->with([
                 'department',
+                'branch:id,name,code,is_headquarter',
                 'departments:id,name',
                 'position',
                 'activeContract',
@@ -326,7 +328,7 @@ class EmployeeController extends BaseController
         });
 
         return $this->success(
-            new EmployeeResource($employee->load('department', 'position', 'manager', 'activeContract', 'documents')),
+            new EmployeeResource($employee->load('department', 'branch', 'position', 'manager', 'activeContract', 'documents')),
             'Funcionário criado com sucesso.',
             201,
         );
@@ -336,7 +338,7 @@ class EmployeeController extends BaseController
     {
         $this->authorize('view', $employee);
 
-        return $this->success(new EmployeeResource($employee->load('department', 'departments:id,name', 'position', 'manager', 'activeContract', 'latestContract', 'activeSchedule.shift')));
+        return $this->success(new EmployeeResource($employee->load('department', 'branch', 'departments:id,name', 'position', 'manager', 'activeContract', 'latestContract', 'activeSchedule.shift')));
     }
 
     public function update(UpdateEmployeeRequest $request, Employee $employee): JsonResponse
@@ -349,7 +351,7 @@ class EmployeeController extends BaseController
             'personal_identity' => ['first_name', 'last_name', 'birth_date', 'gender', 'marital_status', 'nationality', 'foreign_residency_type', 'id_document_type', 'id_document_number', 'id_document_expiry'],
             'fiscal_ids' => ['tax_id', 'social_security_id'],
             'contact_address' => ['email', 'phone', 'alternative_phone', 'address', 'city', 'state', 'country', 'postal_code'],
-            'organization' => ['department_id', 'position_id', 'manager_id', 'hired_at', 'probation_end', 'status', 'is_in_rent', 'termination_at', 'termination_reason'],
+            'organization' => ['department_id', 'branch_id', 'position_id', 'manager_id', 'hired_at', 'probation_end', 'status', 'is_in_rent', 'termination_at', 'termination_reason'],
             'salary' => ['overtime_hourly_rate'],
         ];
 

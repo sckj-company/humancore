@@ -44,7 +44,7 @@ class StoreEmployeeRequest extends FormRequest
             'id_document_type' => ['nullable', 'string', 'max:50'],
             'id_document_number' => ['nullable', 'string', 'max:100'],
             'id_document_expiry' => ['nullable', 'date'],
-            'tax_id' => ['nullable', 'string', 'max:100'],
+            'tax_id' => ['required', 'string', 'max:100'],
             'social_security_id' => ['nullable', 'string', 'max:100'],
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'status' => ['required', Rule::in(['active', 'inactive', 'suspended', 'terminated'])],
@@ -52,6 +52,7 @@ class StoreEmployeeRequest extends FormRequest
             'hired_at' => ['nullable', 'date'],
             'probation_end' => ['nullable', 'date', 'after_or_equal:hired_at'],
             'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->where('tenant_id', tenant_id())],
+            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('tenant_id', tenant_id())],
             'position_id' => ['nullable', 'integer', Rule::exists('positions', 'id')->where('tenant_id', tenant_id())],
             'manager_id' => ['nullable', 'integer', Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
             'user_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('tenant_id', tenant_id())],
@@ -180,6 +181,7 @@ class StoreEmployeeRequest extends FormRequest
     {
         return [
             'first_name.required' => 'O nome é obrigatório.',
+            'tax_id.required' => 'O NIF é obrigatório.',
             'phone.required_without' => 'Pelo menos um número de telefone (principal ou alternativo) é obrigatório.',
             'email.email' => 'Insira um email válido.',
             'email.unique' => 'Já existe um funcionário com este email.',

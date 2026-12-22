@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, FileText, Loader2, Plus } from 'lucide-react'
+import { CheckCircle2, FileDown, FileText, History, Loader2, Pencil, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
@@ -19,6 +19,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ErrorState, LoadingState } from '@/components/shared/page-header'
+import { ContractHistoryDialog } from '@/features/contracts/contract-history-dialog'
 import type { EmployeeContract } from '@/types'
 
 const contractTypeLabels: Record<string, string> = {
@@ -47,6 +48,8 @@ export function EmployeeContractsPanel({
 }) {
   const qc = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
+  const [editingContract, setEditingContract] = useState<EmployeeContract | null>(null)
+  const [historyContract, setHistoryContract] = useState<EmployeeContract | null>(null)
   const [form, setForm] = useState({
     contract_type: 'permanent',
     base_salary: '',
@@ -54,6 +57,7 @@ export function EmployeeContractsPanel({
     start_date: new Date().toISOString().slice(0, 10),
     end_date: '',
     notes: '',
+    update_reason: '',
   })
 
   const query = useQuery({
@@ -64,24 +68,64 @@ export function EmployeeContractsPanel({
   const contracts = query.data ?? []
   const activeContract = contracts.find((c) => c.is_active)
 
-  const createMutation = useMutation({
-    mutationFn: () =>
-      api.post(`employees/${employeeId}/contracts`, {
+  const openCreate = () => {
+    setEditingContract(null)
+    setForm({
+      contract_type: 'permanent',
+      base_salary: '',
+      work_hours_per_week: '40',
+      start_date: new Date().toISOString().slice(0, 10),
+      end_date: '',
+      notes: '',
+      update_reason: '',
+    })
+    setCreateOpen(true)
+  }
+
+  const openEdit = (contract: EmployeeContract) => {
+    setEditingContract(contract)
+    setForm({
+      contract_type: contract.contract_type,
+      base_salary: contract.base_salary != null ? String(contract.base_salary) : '',
+      work_hours_per_week: contract.work_hours_per_week != null ? String(contract.work_hours_per_week) : '40',
+      start_date: contract.start_date ? String(contract.start_date).slice(0, 10) : '',
+      end_date: contract.end_date ? String(contract.end_date).slice(0, 10) : '',
+      notes: contract.notes ?? '',
+      update_reason: '',
+    })
+    setCreateOpen(true)
+  }
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      const payload: Record<string, unknown> = {
         contract_type: form.contract_type,
         base_salary: Number(form.base_salary || 0),
-        salary_frequency: 'monthly',
+        salary_frequency: editingContract?.salary_frequency ?? 'monthly',
         work_hours_per_week: Number(form.work_hours_per_week || 40),
         start_date: form.start_date,
         end_date: form.end_date || null,
         notes: form.notes.trim() || null,
-      }),
-    onSuccess: () => {
-      toast.success('Contrato criado com sucesso.')
-      setCreateOpen(false)
-      qc.invalidateQueries({ queryKey: ['employee-contracts'] })
-      qc.invalidateQueries({ queryKey: ['employees', String(employeeId)] })
+      }
+      if (editingContract) {
+        payload.update_reason = form.update_reason.trim()
+        return api.put(`contracts/${editingContract.id}`, payload)
+      }
+      return api.post(`employees/${employeeId}/contracts`, payload)
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao criar contrato.')),
+    onSuccess: () => {
+      toast.success(editingContract ? 'Contrato atualizado com sucesso.' : 'Contrato criado com sucesso.')
+      const editedId = editingContract?.id
+      setCreateOpen(false)
+      setEditingContract(null)
+      qc.invalidateQueries({ queryKey: ['employee-contracts'] })
+      qc.invalidateQueries({ queryKey: ['contracts-global'] })
+      qc.invalidateQueries({ queryKey: ['employees', String(employeeId)] })
+      if (editedId) {
+        qc.invalidateQueries({ queryKey: ['contract-versions', editedId] })
+      }
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, editingContract ? 'Erro ao atualizar contrato.' : 'Erro ao criar contrato.')),
   })
 
   if (query.isLoading) return <LoadingState />
@@ -103,7 +147,7 @@ export function EmployeeContractsPanel({
           </div>
         </div>
         {canManage && (
-          <Button size="sm" className="gap-1.5" onClick={() => setCreateOpen(true)}>
+          <Button size="sm" className="gap-1.5" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Novo Contrato
           </Button>
@@ -127,6 +171,9 @@ export function EmployeeContractsPanel({
                     <span className="font-semibold text-sm">
                       {contractTypeLabels[c.contract_type] ?? c.contract_type}
                     </span>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      v{c.current_version ?? 1}
+                    </Badge>
                     {c.is_active ? (
                       <Badge className="bg-emerald-600 text-white gap-1 text-[11px]">
                         <CheckCircle2 className="h-3 w-3" />
@@ -146,17 +193,55 @@ export function EmployeeContractsPanel({
                   {c.work_hours_per_week && <span>Carga: {c.work_hours_per_week}h/sem</span>}
                 </div>
                 {c.notes && <p className="text-xs text-muted-foreground border-t border-border/50 pt-2">{c.notes}</p>}
+                <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1.5 text-xs"
+                    onClick={() => void api.downloadFile(`contracts/${c.id}/contract.pdf`, `contrato-${c.id}.pdf`)}
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1.5 text-xs"
+                    onClick={() => setHistoryContract(c)}
+                  >
+                    <History className="h-3.5 w-3.5" />
+                    Histórico
+                  </Button>
+                  {canManage && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 gap-1.5 text-xs"
+                      onClick={() => openEdit(c)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Editar
+                    </Button>
+                  )}
+                </div>
               </CardContent>
             </Card>
           ))}
         </div>
       )}
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) setEditingContract(null) }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Novo Contrato</DialogTitle>
-            <DialogDescription>Registe um novo contrato para este funcionário.</DialogDescription>
+            <DialogTitle>{editingContract ? 'Atualizar Contrato' : 'Novo Contrato'}</DialogTitle>
+            <DialogDescription>
+              {editingContract
+                ? 'Atualize os dados do contrato e explique obrigatoriamente o motivo da alteração.'
+                : 'Registe um novo contrato para este funcionário.'}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -194,16 +279,54 @@ export function EmployeeContractsPanel({
               <Label>Observações</Label>
               <Textarea rows={2} value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} />
             </div>
+            {editingContract && (
+              <div className="space-y-1.5">
+                <Label>Motivo da Atualização *</Label>
+                <Textarea
+                  rows={2}
+                  placeholder="Explique obrigatoriamente o motivo desta atualização..."
+                  value={form.update_reason}
+                  onChange={(e) => setForm((p) => ({ ...p, update_reason: e.target.value }))}
+                />
+                {form.update_reason.trim().length > 0 && form.update_reason.trim().length < 3 && (
+                  <p className="text-[11px] text-destructive">O motivo deve ter pelo menos 3 caracteres.</p>
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancelar</Button>
-            <Button type="button" disabled={!form.base_salary || createMutation.isPending} onClick={() => createMutation.mutate()}>
-              {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Guardar
+            <Button
+              type="button"
+              disabled={
+                (!editingContract && !form.base_salary)
+                || (Boolean(editingContract) && editingContract?.base_salary != null && form.base_salary === '')
+                || saveMutation.isPending
+              }
+              onClick={() => {
+                if (editingContract && form.update_reason.trim().length < 3) {
+                  toast.error('Explique obrigatoriamente o motivo da atualização (mínimo 3 caracteres).')
+                  return
+                }
+                saveMutation.mutate()
+              }}
+            >
+              {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {editingContract ? 'Atualizar' : 'Guardar'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ContractHistoryDialog
+        contractId={historyContract?.id ?? null}
+        employeeId={employeeId}
+        open={Boolean(historyContract)}
+        canManage={canManage}
+        onOpenChange={(open) => {
+          if (!open) setHistoryContract(null)
+        }}
+      />
     </div>
   )
 }

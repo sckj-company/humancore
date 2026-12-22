@@ -26,6 +26,12 @@ class AssetCatalogItem extends Model
         'estimated_value',
         'image_url',
         'images',
+        'title_document_path',
+        'title_document_name',
+        'title_document_mime',
+        'title_document_size',
+        'title_document_uploaded_at',
+        'vehicle_details',
         'notes',
         'is_active',
     ];
@@ -35,6 +41,9 @@ class AssetCatalogItem extends Model
         return [
             'estimated_value' => 'decimal:2',
             'images' => 'array',
+            'vehicle_details' => 'array',
+            'title_document_size' => 'integer',
+            'title_document_uploaded_at' => 'datetime',
             'is_active' => 'boolean',
         ];
     }

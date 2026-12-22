@@ -33,6 +33,7 @@ use App\Http\Controllers\Api\V1\Notification\NotificationController;
 use App\Http\Controllers\Api\V1\Onboarding\OnboardingTaskController;
 use App\Http\Controllers\Api\V1\Onboarding\OnboardingTemplateController;
 use App\Http\Controllers\Api\V1\Organization\BranchController;
+use App\Http\Controllers\Api\V1\Organization\CompanyInternalRegulationController;
 use App\Http\Controllers\Api\V1\Organization\DepartmentController;
 use App\Http\Controllers\Api\V1\Organization\DepartmentPermissionController;
 use App\Http\Controllers\Api\V1\Organization\ExternalTeamPermissionController;
@@ -89,6 +90,7 @@ Route::prefix('v1')->group(function () {
 
         // Empresa / subscrição / faturação própria
         Route::get('company', [TenantController::class, 'current']);
+        Route::put('company', [TenantController::class, 'updateCurrent']);
         Route::get('companies/accessible', [TenantController::class, 'accessible']);
         Route::get('company/subscription', [CompanyBillingController::class, 'subscription']);
         Route::get('company/billing/invoices', [CompanyBillingController::class, 'invoices']);
@@ -259,6 +261,12 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('branches', BranchController::class)
                 ->middleware(['plan.feature:branches', 'plan.quota:max_branches']);
 
+            // Regulamento Interno da Empresa
+            Route::get('company/internal-regulation', [CompanyInternalRegulationController::class, 'show']);
+            Route::post('company/internal-regulation', [CompanyInternalRegulationController::class, 'store']);
+            Route::get('company/internal-regulation/download', [CompanyInternalRegulationController::class, 'download']);
+            Route::delete('company/internal-regulation', [CompanyInternalRegulationController::class, 'destroy']);
+
             // Funcionários
             Route::post('employees/ocr-id', EmployeeIdentityOcrController::class)
                 ->middleware(['throttle:10,1', 'plan.feature:ocr_identity', 'plan.quota:max_ocr_requests_per_month']);
@@ -276,7 +284,12 @@ Route::prefix('v1')->group(function () {
 
                 // Catálogo de Artigos / Bens & Activos atribuídos aos funcionários
                 Route::get('asset-catalog', [AssetCatalogController::class, 'index']);
+                Route::get('asset-catalog/vehicle-regulation-template.pdf', [AssetCatalogController::class, 'vehicleRegulationTemplatePdf']);
+                Route::post('asset-catalog/ocr-vehicle-title', [AssetCatalogController::class, 'ocrVehicleTitle'])
+                    ->middleware(['throttle:15,1']);
                 Route::post('asset-catalog', [AssetCatalogController::class, 'store']);
+                Route::get('asset-catalog/{catalogItem}/vehicle-regulation.pdf', [AssetCatalogController::class, 'vehicleRegulationPdf']);
+                Route::get('asset-catalog/{catalogItem}/title-document', [AssetCatalogController::class, 'downloadTitleDocument']);
                 Route::post('asset-catalog/{catalogItem}', [AssetCatalogController::class, 'update']);
                 Route::put('asset-catalog/{catalogItem}', [AssetCatalogController::class, 'update']);
                 Route::delete('asset-catalog/{catalogItem}', [AssetCatalogController::class, 'destroy']);
@@ -302,6 +315,8 @@ Route::prefix('v1')->group(function () {
                 // Contratos & Rescisão Contratual
                 Route::get('contracts/template.pdf', [ContractController::class, 'templatePdf']);
                 Route::apiResource('contracts', ContractController::class);
+                Route::get('contracts/{contract}/versions', [ContractController::class, 'versions']);
+                Route::post('contracts/{contract}/versions/{version}/restore', [ContractController::class, 'restoreVersion']);
                 Route::get('contracts/{contract}/contract.pdf', [ContractController::class, 'contractPdf']);
                 Route::post('contracts/report.pdf', [ContractController::class, 'reportPdf']);
                 Route::post('contracts/{contract}/homologate', [ContractController::class, 'homologate']);

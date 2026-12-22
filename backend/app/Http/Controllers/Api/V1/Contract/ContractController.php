@@ -7,10 +7,12 @@ use App\Http\Requests\V1\Employee\StoreContractRequest;
 use App\Http\Resources\V1\ContractResource;
 use App\Models\EmployeeAsset;
 use App\Models\EmployeeContract;
+use App\Models\EmployeeContractVersion;
 use App\Models\EmployeeDocument;
 use App\Models\Tenant;
 use App\Services\CloudinaryService;
 use App\Services\Contract\ContractTerminationService;
+use App\Services\Contract\ContractVersioningService;
 use App\Services\Report\ModuleReportPdfService;
 use App\Support\PdfDocument;
 use Carbon\Carbon;
@@ -53,7 +55,7 @@ class ContractController extends BaseController
         ];
 
         $contracts = (clone $baseQuery)
-            ->with(['employee:id,first_name,last_name,employee_code,department_id,nationality,status', 'position:id,title', 'department:id,name']);
+            ->with(['employee:id,first_name,last_name,employee_code,department_id,nationality,status', 'position:id,title', 'department:id,name', 'latestVersion']);
 
         $this->applyStatusAndHomologationFilters($contracts, $request);
 
@@ -145,14 +147,16 @@ class ContractController extends BaseController
     {
         $this->authorize('view', $contract);
 
-        return $this->success(new ContractResource($contract->load('employee', 'position', 'department', 'manager')));
+        return $this->success(new ContractResource($contract->load('employee', 'position', 'department', 'manager', 'latestVersion')));
     }
 
-    public function update(StoreContractRequest $request, EmployeeContract $contract): JsonResponse
+    public function update(StoreContractRequest $request, EmployeeContract $contract, ContractVersioningService $versioningService): JsonResponse
     {
         $this->authorize('update', $contract);
 
         $data = $request->validated();
+        $updateReason = trim((string) ($data['update_reason'] ?? ''));
+        unset($data['update_reason']);
         $user = $request->user();
         if (
             array_key_exists('base_salary', $data)
@@ -214,7 +218,10 @@ class ContractController extends BaseController
             }
         }
 
-        DB::transaction(function () use ($contract, $data, $file, $uploaded, $homologationFile, $homologationUploaded, $request): void {
+        DB::transaction(function () use ($contract, $data, $file, $uploaded, $homologationFile, $homologationUploaded, $request, $versioningService, $updateReason, $user): void {
+            $versioningService->recordInitialVersionIfMissing($contract, $user?->id);
+            $beforeSnapshot = $versioningService->buildSnapshot($contract);
+
             $contract->update($data);
 
             if ($file && $uploaded) {
@@ -255,11 +262,80 @@ class ContractController extends BaseController
                     'manager_id' => $contract->manager_id,
                 ]);
             }
+
+            $versioningService->recordUpdateVersion(
+                contract: $contract,
+                beforeSnapshot: $beforeSnapshot,
+                reason: $updateReason,
+                userId: $user?->id,
+            );
         });
 
         return $this->success(
-            new ContractResource($contract->fresh(['employee', 'position', 'department', 'manager'])),
+            new ContractResource($contract->fresh(['employee', 'position', 'department', 'manager', 'latestVersion'])),
             'Contrato atualizado com sucesso.'
+        );
+    }
+
+    public function versions(EmployeeContract $contract, ContractVersioningService $versioningService): JsonResponse
+    {
+        $this->authorize('view', $contract);
+
+        $versioningService->recordInitialVersionIfMissing($contract);
+
+        $versions = $contract->versions()
+            ->with(['changedBy:id,name,email', 'restoredFrom:id,version_number'])
+            ->get()
+            ->map(fn (EmployeeContractVersion $v) => [
+                'id' => $v->id,
+                'contract_id' => $v->contract_id,
+                'version_number' => $v->version_number,
+                'action' => $v->action,
+                'reason' => $v->reason,
+                'snapshot' => $v->snapshot,
+                'changes' => $v->changes,
+                'changed_by' => $v->changedBy ? [
+                    'id' => $v->changedBy->id,
+                    'name' => $v->changedBy->name,
+                    'email' => $v->changedBy->email,
+                ] : null,
+                'restored_from_version_number' => $v->restoredFrom?->version_number,
+                'created_at' => $v->created_at?->toIso8601String(),
+            ])
+            ->values();
+
+        return $this->success([
+            'current_version' => (int) ($contract->current_version ?? 1),
+            'versions' => $versions,
+        ]);
+    }
+
+    public function restoreVersion(
+        Request $request,
+        EmployeeContract $contract,
+        EmployeeContractVersion $version,
+        ContractVersioningService $versioningService,
+    ): JsonResponse {
+        $this->authorize('update', $contract);
+
+        if ((int) $version->contract_id !== (int) $contract->id) {
+            return $this->error('A versão selecionada não pertence a este contrato.', 404);
+        }
+
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'min:3', 'max:2000'],
+        ]);
+
+        $restored = $versioningService->restoreVersion(
+            contract: $contract,
+            targetVersion: $version,
+            reason: $validated['reason'] ?? null,
+            userId: $request->user()?->id,
+        );
+
+        return $this->success(
+            new ContractResource($restored),
+            "Contrato restaurado para a versão v{$version->version_number}."
         );
     }
 
@@ -546,7 +622,7 @@ class ContractController extends BaseController
     {
         $this->authorize('view', $contract);
 
-        $contract->loadMissing(['employee.department', 'employee.position', 'position', 'department', 'tenant']);
+        $contract->loadMissing(['employee.department', 'employee.position', 'position', 'department', 'tenant', 'latestVersion.changedBy']);
         $type = ($contract->contract_type === 'fixed_term' || $contract->end_date !== null)
             ? 'fixed_term'
             : 'permanent';
@@ -556,6 +632,7 @@ class ContractController extends BaseController
             'contractType' => $type,
             'contract' => $contract,
             'employee' => $contract->employee,
+            'latestVersion' => $contract->latestVersion,
         ], 'a4', 'portrait', $request->input('lang', 'pt'));
 
         $code = $contract->employee?->employee_code ?? $contract->id;

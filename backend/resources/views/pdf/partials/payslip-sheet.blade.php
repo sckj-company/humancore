@@ -71,24 +71,24 @@
     };
 @endphp
 
-<table class="header">
-    <tr>
-        <td class="header-left">
-            <div class="company">{{ $record->tenant?->name }}</div>
-            <div class="meta">{{ $record->tenant?->address }}, {{ $record->tenant?->city }}</div>
-            <div class="meta">NIF: {{ $record->tenant?->tax_id }}@if($record->tenant?->phone) | {{ $record->tenant->phone }}@endif</div>
-        </td>
-        <td class="header-right">
-            <div class="title">RECIBO DE VENCIMENTO</div>
-            @if($isBilingual)
-                <div class="title-zh">工资单</div>
-            @endif
-            <div class="meta">{{ $isBilingual ? 'Período / 工资期间' : 'Período' }}: {{ $record->period?->displayName() }}</div>
-            <div class="meta">{{ $isBilingual ? 'Emitido em / 签发日期' : 'Emitido em' }}: {{ now()->format('d/m/Y') }}</div>
-            <div class="meta">{{ $isBilingual ? 'Operador / 操作员' : 'Operador' }}: {{ $resolvedOperator }}</div>
-        </td>
-    </tr>
-</table>
+@php
+    $recordIdentity = \App\Support\PdfCompanyIdentity::fromModels(
+        $record->tenant,
+        $record->relationLoaded('branch') ? $record->branch : ($record->branch_id ? \App\Models\Branch::withoutGlobalScopes()->find($record->branch_id) : ($record->employee?->relationLoaded('branch') ? $record->employee->branch : null)),
+    );
+@endphp
+@include('pdf.partials.company-header', [
+    'identity' => $recordIdentity,
+    'compact' => true,
+    'docTitle' => 'RECIBO DE VENCIMENTO',
+    'docTitleZh' => $isBilingual ? '工资单' : null,
+    'docMeta' => [
+        ($isBilingual ? 'Período / 工资期间: ' : 'Período: ').($record->period?->displayName() ?? ''),
+        ($isBilingual ? 'Emitido em / 签发日期: ' : 'Emitido em: ').now()->format('d/m/Y'),
+        ($isBilingual ? 'Operador / 操作员: ' : 'Operador: ').$resolvedOperator,
+    ],
+    'rightWidth' => '42%',
+])
 
 <table class="info">
     <tr>

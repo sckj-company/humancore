@@ -129,21 +129,16 @@
     </style>
 </head>
 <body>
-    <table class="header">
-        <tr>
-            <td>
-                <div class="company">{{ $period->tenant->name }}</div>
-                <div class="meta" style="text-align:left">{{ $period->tenant->address }}, {{ $period->tenant->city }}</div>
-                <div class="meta" style="text-align:left">NIF: {{ $period->tenant->tax_id }}</div>
-            </td>
-            <td>
-                <div class="title">{{ $bilingualInline('FOLHA DE REMUNERAÇÃO', '工资表') }}</div>
-                <div class="meta">{{ $bilingualInline('Período', '工资期间') }}: {{ $period->displayName() }}</div>
-                <div class="meta">{{ $bilingualInline('Emitido em', '签发日期') }}: {{ now()->format('d/m/Y') }}</div>
-                <div class="meta">{{ $bilingualInline('Operador', '操作员') }}: {{ $resolvedOperator }}</div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.company-header', [
+        'docTitle' => 'FOLHA DE REMUNERAÇÃO',
+        'docTitleZh' => $isBilingual ? '工资表' : null,
+        'docMeta' => [
+            ($isBilingual ? 'Período / 工资期间: ' : 'Período: ').$period->displayName(),
+            ($isBilingual ? 'Emitido em / 签发日期: ' : 'Emitido em: ').now()->format('d/m/Y'),
+            ($isBilingual ? 'Operador / 操作员: ' : 'Operador: ').$resolvedOperator,
+        ],
+        'rightWidth' => '40%',
+    ])
 
     <table class="records">
         <colgroup>

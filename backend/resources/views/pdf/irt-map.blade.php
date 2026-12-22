@@ -51,19 +51,15 @@
     </style>
 </head>
 <body>
-    <table class="header">
-        <tr>
-            <td style="width: 55%;">
-                <div class="company">{{ $tenant->name }}</div>
-                <div class="meta">NIF: {{ $tenant->tax_id ?? '—' }} · {{ $tenant->address ?? 'Angola' }}</div>
-            </td>
-            <td style="width: 45%; text-align: right;">
-                <div class="title">{!! $bi('MAPA DE RETENÇÃO DE IRT', '个人所得税明细表 (IRT)') !!}</div>
-                <div class="meta">{!! $bi('Período', '期间') !!}: {{ $period->displayName() }} | {!! $bi('Moeda', '货币') !!}: {{ $currency }}</div>
-                <div class="meta">{!! $bi('Emitido em', '签发日期') !!}: {{ now()->format('d/m/Y') }}</div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.company-header', [
+        'docTitle' => 'MAPA DE RETENÇÃO DE IRT',
+        'docTitleZh' => $isBilingual ? '个人所得税明细表 (IRT)' : null,
+        'docMeta' => [
+            ($isBilingual ? 'Período / 期间: ' : 'Período: ').$period->displayName().' | '.($isBilingual ? 'Moeda / 货币: ' : 'Moeda: ').$currency,
+            ($isBilingual ? 'Emitido em / 签发日期: ' : 'Emitido em: ').now()->format('d/m/Y'),
+        ],
+        'rightWidth' => '44%',
+    ])
 
     <table class="data-table">
         <tbody>

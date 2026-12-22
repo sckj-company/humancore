@@ -7,7 +7,7 @@ import {
   TrendingUp, Wallet, Building2, AlertTriangle, AlertCircle, Info,
   Loader2, Clock, Calendar, FileText, BarChart3, XCircle, Send,
   Banknote, RotateCcw, History, X, ExternalLink, Settings2, Calculator, Plus, Trash2, Search,
-  Printer, RefreshCw, FileCheck2, FileUp, GripVertical, Copy, Paperclip, Upload, Download, ArrowUpDown, ArrowUp, ArrowDown,
+  Printer, RefreshCw, FileCheck2, FileUp, GripVertical, Copy, Paperclip, Upload, Download, ArrowUpDown, ArrowUp, ArrowDown, PanelRightOpen,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -29,6 +29,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { LoadingState, ErrorState } from '@/components/shared/page-header'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
@@ -1030,6 +1037,7 @@ export function PayrollPeriodDetailPage({ section = 'summary' }: { section?: 'su
       {/* ── Dialog: Processamento ── */}
       <ProcessPeriodDialog
         periodId={Number(id)}
+        initialBranchId={data.branch_id ?? null}
         open={processOpen}
         onOpenChange={setProcessOpen}
         onFinished={() => invalidate()}
@@ -1414,7 +1422,8 @@ function SummaryTab({
 }) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.user)
-  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set())
+  const [slideOverRecordId, setSlideOverRecordId] = useState<number | null>(null)
+  const slideOverRecord = useMemo(() => records.find((r) => r.id === slideOverRecordId) ?? null, [records, slideOverRecordId])
   const [selectedRecordIds, setSelectedRecordIds] = useState<Set<number>>(new Set())
   const [drafts, setDrafts] = useState<Record<number, RecordDraft>>({})
   const [search, setSearch] = useState('')
@@ -1626,7 +1635,6 @@ function SummaryTab({
     onReorderRecords(items.map((rec) => rec.id))
   }
 
-  const allExpanded = filteredRecords.length > 0 && filteredRecords.every((r) => expandedIds.has(r.id))
   const allFilteredSelected = filteredRecords.length > 0 && filteredRecords.every((r) => validSelectedIds.has(r.id))
   const someFilteredSelected = filteredRecords.some((r) => validSelectedIds.has(r.id)) && !allFilteredSelected
   const toggleSelectRecord = (recordId: number) => {
@@ -1656,24 +1664,6 @@ function SummaryTab({
       ...(r.manual_adjustments ?? {}),
     }))
     await onRecalculate(payload)
-  }
-  const toggleRow = (recordId: number) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(recordId)) {
-        next.delete(recordId)
-      } else {
-        next.add(recordId)
-      }
-      return next
-    })
-  }
-  const toggleAll = () => {
-    if (allExpanded) {
-      setExpandedIds(new Set())
-    } else {
-      setExpandedIds(new Set(filteredRecords.map((r) => r.id)))
-    }
   }
   const updateDraft = (record: PayrollRecord, updater: (prev: RecordDraft) => RecordDraft) => {
     setDrafts((prev) => {
@@ -1714,6 +1704,42 @@ function SummaryTab({
     })
     await onRecalculate(payload)
     setDrafts({})
+  }
+  const handleRecalculateSingle = async (record: PayrollRecord) => {
+    const draft = drafts[record.employee_id] ?? buildDraftFromRecord(record)
+    const components: Record<string, number> = {}
+    for (const [code, val] of Object.entries(draft.components)) {
+      if (val.trim() !== '') {
+        const parsed = Number(val)
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          components[code] = parsed
+        }
+      }
+    }
+    const extra_items = draft.extra_items
+      .filter((item) => item.name.trim() !== '' && Number.isFinite(Number(item.amount)) && Number(item.amount) >= 0)
+      .map((item) => ({
+        name: item.name.trim(),
+        type: item.type,
+        amount: Number(item.amount),
+      }))
+
+    await onRecalculate([{
+      employee_id: record.employee_id,
+      work_days: draft.work_days.trim() === '' ? null : Math.max(0, Number(draft.work_days)),
+      absent_days: draft.absent_days.trim() === '' ? null : Math.max(0, Number(draft.absent_days)),
+      overtime_hours: draft.overtime_hours.trim() === '' ? null : Math.max(0, Number(draft.overtime_hours)),
+      late_minutes: draft.late_minutes.trim() === '' ? null : Math.max(0, Math.round(Number(draft.late_minutes))),
+      apply_inss: draft.apply_inss,
+      apply_irt: draft.apply_irt,
+      components,
+      extra_items,
+    }])
+    setDrafts((prev) => {
+      const next = { ...prev }
+      delete next[record.employee_id]
+      return next
+    })
   }
 
   const handleApplyBulkEdit = async () => {
@@ -1880,14 +1906,6 @@ function SummaryTab({
                   </Button>
                 </>
               )}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={toggleAll}
-              >
-                {allExpanded ? <ChevronDown className="mr-1.5 h-4 w-4" /> : <ChevronRight className="mr-1.5 h-4 w-4" />}
-                {allExpanded ? t('payroll.detail.collapseAll') : t('payroll.detail.expandAll')}
-              </Button>
               <Button
                 size="sm"
                 variant={validSelectedIds.size > 0 ? 'default' : 'outline'}
@@ -2190,9 +2208,8 @@ function SummaryTab({
                   const otherDeductions = Math.max(0, (r.total_deductions ?? 0) - (inssAmount ?? 0))
                   const activeAlerts = getActiveRecordAlerts(r)
                   const hasErrors = activeAlerts.length > 0
-                  const isExpanded = expandedIds.has(r.id)
+                  const isSlideOverOpen = slideOverRecordId === r.id
                   const isSelected = validSelectedIds.has(r.id)
-                  const lateMinutes = r.details?.late_minutes ?? 0
                   const draft = drafts[r.employee_id]
                   const isDirty = Boolean(draft)
                   const activeDraft = draft ?? buildDraftFromRecord(r)
@@ -2226,9 +2243,8 @@ function SummaryTab({
                           handleRecordDrop(r.id)
                         }}
                         onDragEnd={clearDragState}
-                        onClick={() => toggleRow(r.id)}
-                        aria-expanded={isExpanded}
-                        className={`cursor-pointer transition-colors hover:bg-muted/40 ${isExpanded ? 'bg-muted/30' : isSelected ? 'bg-primary/[0.04]' : ''} ${isDragged ? 'opacity-50' : ''} ${isDropTarget ? (dropPosition === 'before' ? 'border-t-2 border-t-primary' : 'border-b-2 border-b-primary') : ''}`}
+                        onClick={() => setSlideOverRecordId(r.id)}
+                        className={`cursor-pointer transition-colors hover:bg-muted/40 ${isSlideOverOpen ? 'bg-muted/30' : isSelected ? 'bg-primary/[0.04]' : ''} ${isDragged ? 'opacity-50' : ''} ${isDropTarget ? (dropPosition === 'before' ? 'border-t-2 border-t-primary' : 'border-b-2 border-b-primary') : ''}`}
                       >
                         {canReorderRecords && (
                           <td
@@ -2252,7 +2268,7 @@ function SummaryTab({
                         <td className="px-5 py-3">
                           <div className="flex items-center gap-2.5">
                             <span className="text-muted-foreground shrink-0">
-                              {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                              <PanelRightOpen className="h-4 w-4 opacity-70" />
                             </span>
                             <div>
                               <div className="flex items-center gap-2">
@@ -2371,300 +2387,6 @@ function SummaryTab({
                           </div>
                         </td>
                       </tr>
-                      {isExpanded && (
-                        <tr className="bg-muted/15">
-                          <td colSpan={visibleColumnCount} className="p-4 sm:p-5">
-                            <div className="space-y-4">
-                              {/* Accordion Header & Quick Actions */}
-                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
-                                {canViewAttendance ? (
-                                  <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                                    <span>
-                                      <strong className="text-foreground">{t('payroll.detail.workDays')}:</strong>{' '}
-                                      <span className="font-mono">{r.work_days ?? 0}</span>
-                                    </span>
-                                    <span>
-                                      <strong className="text-foreground">{t('payroll.detail.absentDays')}:</strong>{' '}
-                                      <span className="font-mono">{r.absent_days ?? 0}</span>
-                                    </span>
-                                    <span>
-                                      <strong className="text-foreground">{t('payroll.detail.overtimeHours')}:</strong>{' '}
-                                      <span className="font-mono">{formatMinutesToHours(Math.round((r.overtime_hours ?? 0) * 60))}</span>
-                                    </span>
-                                    <span>
-                                      <strong className="text-foreground">{t('payroll.detail.lateMinutes')}:</strong>{' '}
-                                      <span className="font-mono">{formatMinutesToHours(lateMinutes)}</span>
-                                    </span>
-                                  </div>
-                                ) : <span />}
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <Button variant="outline" size="sm" asChild>
-                                    <Link to={`/employees/${r.employee_id}`}>
-                                      <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                                      {t('payroll.detail.viewEmployee')}
-                                    </Link>
-                                  </Button>
-                                  <Button variant="outline" size="sm" asChild>
-                                    <Link to={`/employees/${r.employee_id}?tab=payroll`}>
-                                      <Settings2 className="mr-1.5 h-3.5 w-3.5" />
-                                      {t('payroll.detail.manageRemuneration')}
-                                    </Link>
-                                  </Button>
-                                  {canDownloadPayslip && (
-                                    <Button
-                                      size="sm"
-                                      onClick={() => onDownloadPayslip(r.id, `recibo-${r.employee?.employee_code ?? r.id}.pdf`)}
-                                    >
-                                      <FileDown className="mr-1.5 h-3.5 w-3.5" />
-                                      {t('payroll.detail.downloadPayslip')}
-                                    </Button>
-                                  )}
-                                </div>
-                              </div>
-
-                              {r.is_outdated && r.outdated_reason && (
-                                <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-xs text-orange-800 flex items-center gap-2">
-                                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                                  <span>{r.outdated_reason}</span>
-                                </div>
-                              )}
-
-                              {(r.details?.deferred_deductions?.length ?? 0) > 0 && (
-                                <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2 text-xs">
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <p className="font-semibold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
-                                      <Info className="h-3.5 w-3.5 shrink-0" />
-                                      {r.details?.deduction_cap?.max_non_tax_percent
-                                        ? `Teto legal aplicado (${r.details.deduction_cap.max_non_tax_percent}% do salário base) e proteção de líquido ≥ 0,00`
-                                        : 'Proteção de salário líquido mínimo (0,00 AOA) aplicada aos descontos'}
-                                    </p>
-                                    <Badge variant="outline" className="font-mono text-[11px] border-sky-500/40 text-sky-800 dark:text-sky-200">
-                                      Excedente: {fmtCurrency(r.details?.deduction_cap?.total_deferred_amount ?? 0)} AOA →{' '}
-                                      {r.details?.deduction_cap?.carry_over_enabled
-                                        ? `Transita para ${r.details?.deduction_cap?.target_month}`
-                                        : 'Sem transição automática'}
-                                    </Badge>
-                                  </div>
-                                  <div className="overflow-x-auto rounded border border-sky-500/20 bg-background/80">
-                                    <table className="w-full text-[11px]">
-                                      <thead className="bg-muted/40 text-left uppercase text-muted-foreground">
-                                        <tr>
-                                          <th className="px-2.5 py-1.5 font-semibold">Desconto Limitado</th>
-                                          <th className="px-2.5 py-1.5 font-semibold text-right">Valor Solicitado</th>
-                                          <th className="px-2.5 py-1.5 font-semibold text-right">Descontado Neste Mês</th>
-                                          <th className="px-2.5 py-1.5 font-semibold text-right">Excedente Transitado ({r.details?.deduction_cap?.target_month})</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody className="divide-y divide-border">
-                                        {r.details!.deferred_deductions!.map((def, idx) => (
-                                          <tr key={idx}>
-                                            <td className="px-2.5 py-1.5 font-medium">{def.name}</td>
-                                            <td className="px-2.5 py-1.5 text-right font-mono">{fmtCurrency(def.requested_amount)}</td>
-                                            <td className="px-2.5 py-1.5 text-right font-mono text-emerald-700">{fmtCurrency(def.applied_amount)}</td>
-                                            <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-sky-700">{fmtCurrency(def.deferred_amount)}</td>
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                </div>
-                              )}
-
-                              {(() => {
-                                if (!isDirty) return null
-                                let estGross = r.gross_salary ?? 0
-                                let estDedAndTax = (r.total_deductions ?? 0) + (r.total_taxes ?? 0)
-                                for (const item of r.items ?? []) {
-                                  const overrideRaw = activeDraft.components[item.code]
-                                  const nextAbs = overrideRaw != null && overrideRaw.trim() !== '' && Number.isFinite(Number(overrideRaw))
-                                    ? Math.max(0, Number(overrideRaw))
-                                    : resolveLiveItemMetrics(item, r, activeDraft).amount
-                                  const oldAbs = Math.abs(Number(item.amount))
-                                  if (item.category === 'deduction' || item.category === 'tax') {
-                                    estDedAndTax += nextAbs - oldAbs
-                                  } else if (item.category === 'earning') {
-                                    estGross += nextAbs - oldAbs
-                                  }
-                                }
-                                for (const [code, val] of Object.entries(activeDraft.components)) {
-                                  if (r.items?.some((it) => it.code === code)) continue
-                                  const parsed = Number(val)
-                                  if (!Number.isFinite(parsed) || parsed < 0) continue
-                                  estGross += parsed
-                                }
-                                for (const extra of activeDraft.extra_items) {
-                                  const parsed = Number(extra.amount)
-                                  if (!Number.isFinite(parsed) || parsed < 0) continue
-                                  if (extra.type === 'deduction') estDedAndTax += parsed
-                                  else estGross += parsed
-                                }
-                                if (estGross - estDedAndTax >= 0) return null
-                                return (
-                                  <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive flex items-center gap-2">
-                                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                                    <span>
-                                      {t('payroll.detail.netNegativeRealtimeWarning', {
-                                        deductions: fmtCurrency(estDedAndTax),
-                                        gross: fmtCurrency(estGross),
-                                      })}
-                                    </span>
-                                  </div>
-                                )
-                              })()}
-
-                              {hasErrors && (
-                                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-1.5">
-                                  <p className="text-xs font-semibold text-destructive flex items-center gap-1.5">
-                                    <AlertTriangle className="h-3.5 w-3.5" />
-                                    {t('payroll.detail.validationAlerts')}
-                                  </p>
-                                  <ul className="space-y-1 text-xs text-muted-foreground">
-                                    {activeAlerts.map((err, idx) => (
-                                      <li key={idx} className="flex items-start gap-2">
-                                        <Badge variant={err.severity === 'error' || err.severity === 'blocking' ? 'destructive' : 'outline'} className="text-[10px] h-4 px-1 shrink-0 mt-0.5">
-                                          {t(`payroll.detail.validation.severity.${err.severity}`, { defaultValue: err.severity })}
-                                        </Badge>
-                                        <span className="whitespace-pre-line">
-                                          {formatValidationIssueMessage(t, err, r.employee?.full_name)}
-                                        </span>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
-
-                              {canEditAttendance && (
-                                <Card className="border-primary/20 bg-primary/[0.02]">
-                                  <CardHeader className="pb-2 pt-4 px-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <div>
-                                        <CardTitle className="text-sm font-semibold">{t('payroll.detail.editQuantitiesTitle')}</CardTitle>
-                                        <p className="text-xs text-muted-foreground mt-0.5">{t('payroll.detail.editQuantitiesHint')}</p>
-                                      </div>
-                                      {dirtyCount > 0 && (
-                                        <Button size="sm" onClick={handleRecalculateBatch} disabled={isRecalculating}>
-                                          {isRecalculating ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Calculator className="mr-1.5 h-3.5 w-3.5" />}
-                                          {t('payroll.detail.recalculateBatch', { count: dirtyCount })}
-                                        </Button>
-                                      )}
-                                    </div>
-                                  </CardHeader>
-                                  <CardContent className="px-4 pb-4">
-                                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                                      <div className="space-y-1">
-                                        <Label className="text-xs">{t('payroll.detail.workDays')}</Label>
-                                        <Input
-                                          type="number"
-                                          min="0"
-                                          max="31"
-                                          step="0.5"
-                                          className="h-8 font-mono text-xs"
-                                          value={activeDraft.work_days}
-                                          onChange={(e) => {
-                                            const raw = e.target.value
-                                            const expectedDays = r.details?.scheduled_work_days ?? ((r.work_days ?? 0) + (r.absent_days ?? 0))
-                                            const parsedWork = Number(raw)
-                                            updateDraft(r, (d) => {
-                                              const nextComponents = { ...d.components }
-                                              delete nextComponents.absence
-                                              delete nextComponents.meal_allowance
-                                              delete nextComponents.meal_subsidy
-                                              delete nextComponents.transport_allowance
-                                              return {
-                                                ...d,
-                                                work_days: raw,
-                                                absent_days: raw.trim() !== '' && Number.isFinite(parsedWork)
-                                                  ? String(Math.max(0, expectedDays - Math.max(0, parsedWork)))
-                                                  : d.absent_days,
-                                                components: nextComponents,
-                                              }
-                                            })
-                                          }}
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <Label className="text-xs">{t('payroll.detail.absentDays')}</Label>
-                                        <Input
-                                          type="number"
-                                          min="0"
-                                          max="31"
-                                          step="0.5"
-                                          className="h-8 font-mono text-xs"
-                                          value={activeDraft.absent_days}
-                                          onChange={(e) => {
-                                            const raw = e.target.value
-                                            const expectedDays = r.details?.scheduled_work_days ?? ((r.work_days ?? 0) + (r.absent_days ?? 0))
-                                            const parsedAbsent = Number(raw)
-                                            updateDraft(r, (d) => {
-                                              const nextComponents = { ...d.components }
-                                              delete nextComponents.absence
-                                              delete nextComponents.meal_allowance
-                                              delete nextComponents.meal_subsidy
-                                              delete nextComponents.transport_allowance
-                                              return {
-                                                ...d,
-                                                absent_days: raw,
-                                                work_days: raw.trim() !== '' && Number.isFinite(parsedAbsent)
-                                                  ? String(Math.max(0, expectedDays - Math.max(0, parsedAbsent)))
-                                                  : d.work_days,
-                                                components: nextComponents,
-                                              }
-                                            })
-                                          }}
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <Label className="text-xs">{t('payroll.detail.overtimeHours')}</Label>
-                                        <Input
-                                          type="number"
-                                          min="0"
-                                          max="500"
-                                          step="0.5"
-                                          className="h-8 font-mono text-xs"
-                                          value={activeDraft.overtime_hours}
-                                          onChange={(e) => updateDraft(r, (d) => {
-                                            const nextComponents = { ...d.components }
-                                            delete nextComponents.overtime
-                                            return { ...d, overtime_hours: e.target.value, components: nextComponents }
-                                          })}
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <Label className="text-xs">{t('payroll.detail.lateMinutes')}</Label>
-                                        <Input
-                                          type="number"
-                                          min="0"
-                                          max="10000"
-                                          step="1"
-                                          className="h-8 font-mono text-xs"
-                                          value={activeDraft.late_minutes}
-                                          onChange={(e) => updateDraft(r, (d) => {
-                                            const nextComponents = { ...d.components }
-                                            delete nextComponents.lateness
-                                            return { ...d, late_minutes: e.target.value, components: nextComponents }
-                                          })}
-                                        />
-                                        <p className="text-[10px] text-muted-foreground leading-tight">
-                                          Em minutos (para definir o valor em AOA, edite a linha Atrasos abaixo).
-                                        </p>
-                                      </div>
-                                    </div>
-                                  </CardContent>
-                                </Card>
-                              )}
-
-                              <EmployeeRecordDetail
-                                record={r}
-                                canEditRecords={canEditRecords}
-                                canEditAllowances={canEditAllowances}
-                                canEditDeductions={canEditDeductions}
-                                draft={activeDraft}
-                                onUpdateDraft={(updater) => updateDraft(r, updater)}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      )}
                     </Fragment>
                   )
                 })}
@@ -2993,6 +2715,262 @@ function SummaryTab({
           )}
         </div>
       )}
+
+      <Sheet open={slideOverRecord !== null} onOpenChange={(open) => { if (!open) setSlideOverRecordId(null) }}>
+        <SheetContent side="right" className="flex w-[80vw] max-w-[80vw] flex-col gap-0 p-0 sm:max-w-[80vw]">
+          {slideOverRecord && (() => {
+            const r = slideOverRecord
+            const lateMinutes = r.details?.late_minutes ?? 0
+            const draft = drafts[r.employee_id]
+            const isDirty = Boolean(draft)
+            const activeDraft = draft ?? buildDraftFromRecord(r)
+
+            return (
+              <>
+                <SheetHeader className="shrink-0 border-b border-border bg-muted/20 px-6 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
+                    <div className="space-y-0.5">
+                      <SheetTitle className="text-lg">
+                        {r.employee?.full_name ?? `#${r.employee_id}`}
+                      </SheetTitle>
+                      <SheetDescription className="font-mono text-xs">
+                        {r.employee?.employee_code ?? ''} · Líquido: {fmtCurrency(r.net_salary)} AOA
+                      </SheetDescription>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canEditRecords && (
+                        <Button
+                          size="sm"
+                          variant={isDirty ? 'default' : 'outline'}
+                          onClick={() => handleRecalculateSingle(r)}
+                          disabled={isRecalculating}
+                        >
+                          {isRecalculating ? (
+                            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Calculator className="mr-1.5 h-3.5 w-3.5" />
+                          )}
+                          {t('payroll.detail.recalculateEmployee')}
+                        </Button>
+                      )}
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to={`/employees/${r.employee_id}`}>
+                          <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                          {t('payroll.detail.viewEmployee')}
+                        </Link>
+                      </Button>
+                      <Button variant="outline" size="sm" asChild>
+                        <Link to={`/employees/${r.employee_id}?tab=payroll`}>
+                          <Settings2 className="mr-1.5 h-3.5 w-3.5" />
+                          {t('payroll.detail.manageRemuneration')}
+                        </Link>
+                      </Button>
+                      {canDownloadPayslip && (
+                        <Button
+                          size="sm"
+                          onClick={() => onDownloadPayslip(r.id, `recibo-${r.employee?.employee_code ?? r.id}.pdf`)}
+                        >
+                          <FileDown className="mr-1.5 h-3.5 w-3.5" />
+                          {t('payroll.detail.downloadPayslip')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </SheetHeader>
+
+                <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                  {canViewAttendance && (
+                    <div className="flex flex-wrap items-center gap-4 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+                      <span>
+                        <strong className="text-foreground">{t('payroll.detail.workDays')}:</strong>{' '}
+                        <span className="font-mono">{r.work_days ?? 0}</span>
+                      </span>
+                      <span>
+                        <strong className="text-foreground">{t('payroll.detail.absentDays')}:</strong>{' '}
+                        <span className="font-mono">{r.absent_days ?? 0}</span>
+                      </span>
+                      <span>
+                        <strong className="text-foreground">{t('payroll.detail.overtimeHours')}:</strong>{' '}
+                        <span className="font-mono">{formatMinutesToHours(Math.round((r.overtime_hours ?? 0) * 60))}</span>
+                      </span>
+                      <span>
+                        <strong className="text-foreground">{t('payroll.detail.lateMinutes')}:</strong>{' '}
+                        <span className="font-mono">{formatMinutesToHours(lateMinutes)}</span>
+                      </span>
+                    </div>
+                  )}
+
+                  {r.is_outdated && r.outdated_reason && (
+                    <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-3 py-2 text-xs text-orange-800 flex items-center gap-2">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{r.outdated_reason}</span>
+                    </div>
+                  )}
+
+                  {(r.details?.deferred_deductions?.length ?? 0) > 0 && (
+                    <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-semibold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                          <Info className="h-3.5 w-3.5 shrink-0" />
+                          {r.details?.deduction_cap?.max_non_tax_percent
+                            ? `Teto legal aplicado (${r.details.deduction_cap.max_non_tax_percent}% do salário base) e proteção de líquido ≥ 0,00`
+                            : 'Proteção de salário líquido mínimo (0,00 AOA) aplicada aos descontos'}
+                        </p>
+                        <Badge variant="outline" className="font-mono text-[11px] border-sky-500/40 text-sky-800 dark:text-sky-200">
+                          Excedente: {fmtCurrency(r.details?.deduction_cap?.total_deferred_amount ?? 0)} AOA →{' '}
+                          {r.details?.deduction_cap?.carry_over_enabled
+                            ? `Transita para ${r.details?.deduction_cap?.target_month}`
+                            : 'Sem transição automática'}
+                        </Badge>
+                      </div>
+                      <div className="overflow-x-auto rounded border border-sky-500/20 bg-background/80">
+                        <table className="w-full text-[11px]">
+                          <thead className="bg-muted/40 text-left uppercase text-muted-foreground">
+                            <tr>
+                              <th className="px-2.5 py-1.5 font-semibold">Desconto Limitado</th>
+                              <th className="px-2.5 py-1.5 font-semibold text-right">Valor Solicitado</th>
+                              <th className="px-2.5 py-1.5 font-semibold text-right">Descontado Neste Mês</th>
+                              <th className="px-2.5 py-1.5 font-semibold text-right">Excedente Transitado ({r.details?.deduction_cap?.target_month})</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {r.details!.deferred_deductions!.map((def, idx) => (
+                              <tr key={idx}>
+                                <td className="px-2.5 py-1.5 font-medium">{def.name}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono">{fmtCurrency(def.requested_amount)}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono text-emerald-700">{fmtCurrency(def.applied_amount)}</td>
+                                <td className="px-2.5 py-1.5 text-right font-mono font-semibold text-sky-700">{fmtCurrency(def.deferred_amount)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {(() => {
+                    if (!isDirty) return null
+                    let estGross = r.gross_salary ?? 0
+                    let estDedAndTax = (r.total_deductions ?? 0) + (r.total_taxes ?? 0)
+                    for (const item of r.items ?? []) {
+                      const overrideRaw = activeDraft.components[item.code]
+                      const nextAbs = overrideRaw != null && overrideRaw.trim() !== '' && Number.isFinite(Number(overrideRaw))
+                        ? Math.max(0, Number(overrideRaw))
+                        : resolveLiveItemMetrics(item, r, activeDraft).amount
+                      const oldAbs = Math.abs(Number(item.amount))
+                      if (item.category === 'deduction' || item.category === 'tax') {
+                        estDedAndTax += nextAbs - oldAbs
+                      } else if (item.category === 'earning') {
+                        estGross += nextAbs - oldAbs
+                      }
+                    }
+                    for (const extra of activeDraft.extra_items) {
+                      const val = Number(extra.amount)
+                      if (!Number.isFinite(val) || val <= 0 || !extra.name.trim()) continue
+                      if (extra.type === 'deduction') {
+                        estDedAndTax += val
+                      } else {
+                        estGross += val
+                      }
+                    }
+                    const estNet = Math.max(0, estGross - estDedAndTax)
+                    return (
+                      <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-medium text-amber-800">
+                            {t('payroll.detail.pendingDraftPreview', {
+                              gross: fmtCurrency(estGross),
+                              net: fmtCurrency(estNet),
+                            })}
+                          </p>
+                          <p className="text-[11px] text-amber-700/80">
+                            {t('payroll.detail.recalculateDraftHint')}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              setDrafts((prev) => {
+                                const next = { ...prev }
+                                delete next[r.employee_id]
+                                return next
+                              })
+                            }
+                            disabled={isRecalculating}
+                          >
+                            <X className="mr-1 h-3.5 w-3.5" />
+                            {t('payroll.detail.discard')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => handleRecalculateSingle(r)}
+                            disabled={isRecalculating}
+                          >
+                            {isRecalculating ? (
+                              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Calculator className="mr-1.5 h-3.5 w-3.5" />
+                            )}
+                            {t('payroll.detail.recalculateEmployee')}
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  })()}
+
+                  {(() => {
+                    const alerts = getActiveRecordAlerts(r)
+                    if (alerts.length === 0) return null
+                    return (
+                      <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
+                        <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          {t('payroll.detail.employeeAlertsTitle')}
+                        </p>
+                        <div className="space-y-1.5">
+                          {alerts.map((alert, idx) => {
+                            const isError = alert.severity === 'error'
+                            return (
+                              <div
+                                key={`${alert.code}-${idx}`}
+                                className={`flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-xs ${
+                                  isError
+                                    ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                                    : 'border-amber-500/40 bg-background text-foreground'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {isError ? (
+                                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                                  ) : (
+                                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                  )}
+                                  <span className="font-medium">{alert.message}</span>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })()}
+
+                  <EmployeeRecordDetail
+                    record={r}
+                    canEditRecords={canEditRecords}
+                    canEditAllowances={canEditAllowances}
+                    canEditDeductions={canEditDeductions}
+                    draft={activeDraft}
+                    onUpdateDraft={(updater) => updateDraft(r, updater)}
+                  />
+                </div>
+              </>
+            )
+          })()}
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }

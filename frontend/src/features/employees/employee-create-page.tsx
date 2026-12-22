@@ -128,6 +128,7 @@ export function EmployeeCreatePage() {
     country: 'Angola',
     postal_code: '',
     department_id: '',
+    branch_id: '',
     position_id: '',
     manager_id: '',
     hired_at: new Date().toISOString().split('T')[0],
@@ -172,7 +173,15 @@ export function EmployeeCreatePage() {
   const [hasInitializedConfiguredDocs, setHasInitializedConfiguredDocs] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // Fetch Departments, Positions, and Managers
+  // Fetch Departments, Branches, Positions, and Managers
+  const { data: branches = [], isError: branchesUnavailable } = useQuery({
+    queryKey: ['branches'],
+    queryFn: () => api.get<{ id: number; name: string; code?: string | null; is_headquarter?: boolean; status?: string }[]>('branches'),
+    enabled: canCreate,
+    retry: false,
+  })
+  const activeBranches = Array.isArray(branches) ? branches.filter((b) => !b.status || b.status === 'active') : []
+
   const { data: departments } = useQuery({
     queryKey: ['departments'],
     queryFn: () => api.get<{ id: number; name: string }[]>('departments'),
@@ -530,6 +539,11 @@ export function EmployeeCreatePage() {
         defaultValue: 'Indique pelo menos um número de telefone (principal ou alternativo).',
       })
     }
+    if (!basicData.tax_id.trim()) {
+      errors.tax_id = t('employeeCreate.validation.taxIdRequired', {
+        defaultValue: 'O NIF é obrigatório.',
+      })
+    }
 
     // Validation - Tab 2 (Dates)
     if (
@@ -549,7 +563,7 @@ export function EmployeeCreatePage() {
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors)
       // Switch to the tab with errors
-      if (errors.first_name || errors.email || errors.phone) {
+      if (errors.first_name || errors.email || errors.phone || errors.tax_id) {
         switchTab('dados-basicos')
         toast.error(t('employeeCreate.validation.fillRequiredBasicFields'))
       } else if (errors.contract_end_date) {
@@ -670,7 +684,7 @@ export function EmployeeCreatePage() {
             >
               <User className="h-4 w-4" />
               1. {t('employeeCreate.tabs.basicData')}
-              {Object.keys(formErrors).some((k) => ['first_name', 'email', 'phone'].includes(k)) && (
+              {Object.keys(formErrors).some((k) => ['first_name', 'email', 'phone', 'tax_id'].includes(k)) && (
                 <span className="h-2 w-2 rounded-full bg-destructive" />
               )}
             </Button>
@@ -1007,13 +1021,19 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="tax_id">{t('employeeCreate.fields.taxId')}</Label>
+                    <Label htmlFor="tax_id">{t('employeeCreate.fields.taxId')} *</Label>
                     <Input
                       id="tax_id"
                       value={basicData.tax_id}
-                      onChange={(e) => setBasicData((p) => ({ ...p, tax_id: e.target.value }))}
+                      onChange={(e) => {
+                        setBasicData((p) => ({ ...p, tax_id: e.target.value }))
+                        if (formErrors.tax_id) setFormErrors((p) => ({ ...p, tax_id: '' }))
+                      }}
                       placeholder={t('employeeCreate.placeholders.taxId')}
                     />
+                    {formErrors.tax_id && (
+                      <p className="text-xs text-destructive">{formErrors.tax_id}</p>
+                    )}
                   </div>
 
                   <div className="space-y-2">
@@ -1186,6 +1206,49 @@ export function EmployeeCreatePage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="space-y-2">
+                  <Label htmlFor="branch_id">{t('employeeCreate.fields.branch', { defaultValue: 'Filial' })}</Label>
+                  <Select
+                    value={basicData.branch_id || 'none'}
+                    disabled={branchesUnavailable || activeBranches.length === 0}
+                    onValueChange={(val) =>
+                      setBasicData((p) => ({
+                        ...p,
+                        branch_id: val === 'none' ? '' : val,
+                      }))
+                    }
+                  >
+                    <SelectTrigger id="branch_id">
+                      <SelectValue
+                        placeholder={
+                          activeBranches.length > 0
+                            ? 'Selecionar filial'
+                            : branchesUnavailable
+                              ? 'Filiais indisponíveis no plano'
+                              : 'Nenhuma filial registada'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Sem filial específica</SelectItem>
+                      {activeBranches.map((b) => (
+                        <SelectItem key={b.id} value={String(b.id)}>
+                          {b.name}{b.code ? ` (${b.code})` : ''}{b.is_headquarter ? ' — Sede' : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {activeBranches.length === 0 && !branchesUnavailable && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Pode criar filiais em{' '}
+                      <Link to="/branches" className="underline hover:text-primary">
+                        Organização → Filiais
+                      </Link>
+                      .
+                    </p>
+                  )}
+                </div>
+
                 <div className="space-y-2">
                   <Label htmlFor="department_id">{t('employeeCreate.fields.department')}</Label>
                   <Select

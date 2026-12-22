@@ -139,26 +139,12 @@
     </style>
 </head>
 <body>
-    <div class="header-bar">
-        <table>
-            <tr>
-                <td style="width: 52%;">
-                    <div class="company-name">{{ $tenant?->name ?? 'Empresa' }}</div>
-                    <div class="company-meta">
-                        @if($tenant?->tax_id) NIF: {{ $tenant->tax_id }} · @endif
-                        {{ $tenant?->address ?? 'Angola' }}
-                    </div>
-                </td>
-                <td style="width: 48%;">
-                    <div class="doc-title">{{ $isGeneral ? 'TERMO DE EDUCAÇÃO GERAL E AVISO' : 'TERMO DE EDUCAÇÃO E AVISO' }}</div>
-                    @if($isBilingual)
-                        <div class="doc-title-zh">{{ $isGeneral ? '全员通用教育与警示通知书' : '员工教育与警示通知书' }}</div>
-                    @endif
-                    <div class="doc-code">Ref.: {{ $documentCode }} · {!! $bi('Data da Ocorrência', '事发日期') !!}: {{ $occurredDate }}</div>
-                </td>
-            </tr>
-        </table>
-    </div>
+    @include('pdf.partials.company-header', [
+        'docTitle' => $isGeneral ? 'TERMO DE EDUCAÇÃO GERAL E AVISO' : 'TERMO DE EDUCAÇÃO E AVISO',
+        'docTitleZh' => $isBilingual ? ($isGeneral ? '全员通用教育与警示通知书' : '员工教育与警示通知书') : null,
+        'docMeta' => ['Ref.: '.$documentCode, ($isBilingual ? 'Data da Ocorrência / 事发日期: ' : 'Data da Ocorrência: ').$occurredDate],
+        'rightWidth' => '46%',
+    ])
 
     @if($isGeneral)
         <div class="section-title">{!! $bi('1. Âmbito da Educação / Destinatários', '1. 通知范围 / 适用对象') !!}</div>

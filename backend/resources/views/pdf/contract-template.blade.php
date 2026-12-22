@@ -4,20 +4,18 @@
     <meta charset="UTF-8">
     <title>{{ $contractType === 'fixed_term' ? 'Contrato de Trabalho por Tempo Determinado' : 'Contrato de Trabalho por Tempo Indeterminado' }}</title>
     <style>
-        @if(!empty($cjkFontPath))
         @font-face {
             font-family: 'Droid Sans Fallback';
             font-style: normal;
             font-weight: normal;
-            src: url('file://{{ $cjkFontPath }}') format('truetype');
+            src: url('{{ resource_path('fonts/DroidSansFallbackFull.ttf') }}') format('truetype');
         }
         @font-face {
             font-family: 'Droid Sans Fallback';
             font-style: normal;
             font-weight: bold;
-            src: url('file://{{ $cjkFontPath }}') format('truetype');
+            src: url('{{ resource_path('fonts/DroidSansFallbackFull.ttf') }}') format('truetype');
         }
-        @endif
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
             font-family: 'DejaVu Sans', 'Droid Sans Fallback', sans-serif;
@@ -159,28 +157,54 @@
     $departmentName = $contract?->department?->name ?: $employee?->department?->name;
     $startDate = $contract?->start_date?->format('d/m/Y');
     $endDate = $contract?->end_date?->format('d/m/Y');
+    $signedDate = $contract?->signed_at?->format('d/m/Y');
     $workHours = $contract?->work_hours_per_week !== null ? number_format((float) $contract->work_hours_per_week, 0) : '40';
     $baseSalary = $contract?->base_salary !== null ? number_format((float) $contract->base_salary, 2, ',', '.') . ' ' . $currency : null;
+    $annualBonusTarget = ($contract?->annual_bonus_target !== null && (float) $contract->annual_bonus_target > 0)
+        ? number_format((float) $contract->annual_bonus_target, 2, ',', '.') . ' ' . $currency
+        : null;
+    $freqLabels = [
+        'monthly' => 'mensal',
+        'biweekly' => 'quinzenal',
+        'weekly' => 'semanal',
+        'hourly' => 'horário',
+    ];
+    $salaryFreqLabel = $freqLabels[$contract?->salary_frequency ?? 'monthly'] ?? 'mensal';
+    $contractTypeLabels = [
+        'permanent' => 'Contrato de Trabalho por Tempo Indeterminado',
+        'fixed_term' => 'Contrato de Trabalho por Tempo Determinado',
+        'temporary' => 'Contrato de Trabalho Temporário',
+        'probation' => 'Contrato de Trabalho em Período Experimental',
+        'internship' => 'Contrato de Estágio Profissional',
+        'outsourced' => 'Contrato de Trabalho Terceirizado',
+    ];
+    $docHeading = $contract
+        ? ($contractTypeLabels[$contract->contract_type] ?? ($isFixedTerm ? 'Contrato de Trabalho por Tempo Determinado' : 'Contrato de Trabalho por Tempo Indeterminado'))
+        : ($isFixedTerm ? 'Contrato de Trabalho por Tempo Determinado' : 'Contrato de Trabalho por Tempo Indeterminado');
+    $currentVersion = (int) ($contract?->current_version ?? 1);
+    $latestVer = $latestVersion ?? $contract?->latestVersion ?? null;
 @endphp
 
-<div class="header">
-    <div class="company-name">{{ $companyName }} @if($legalType) ({{ $legalType }}) @endif</div>
-    <div class="company-meta">
-        NIF: {{ $companyTaxId }} &nbsp;|&nbsp;
-        INSS: {{ $companyInss }} &nbsp;|&nbsp;
-        Sector: {{ $companySector }}
-        <br>
-        Sede: {{ $companyAddress }} &nbsp;|&nbsp;
-        Tel.: {{ $companyPhone }} &nbsp;|&nbsp;
-        Email: {{ $companyEmail }}
-    </div>
-</div>
+@include('pdf.partials.company-header', [
+    'accentColor' => '#0f172a',
+    'docSubtitle' => $legalType ? $legalType.($companySector && $companySector !== '____________________' ? ' · Sector: '.$companySector : '') : ($companySector && $companySector !== '____________________' ? 'Sector: '.$companySector : null),
+    'rightWidth' => '28%',
+])
 
 <div class="doc-title">
-    {{ $isFixedTerm ? 'Contrato de Trabalho por Tempo Determinado' : 'Contrato de Trabalho por Tempo Indeterminado' }}
+    {{ $docHeading }}
 </div>
 <div class="doc-subtitle">
     Celebrado ao abrigo da Lei Geral do Trabalho da República de Angola (Lei n.º 12/23, de 27 de Dezembro)
+    @if($contract)
+        <br>Versão do Contrato: <strong>v{{ $currentVersion }}</strong>
+        @if($currentVersion > 1 && $latestVer)
+            &nbsp;|&nbsp; Última atualização: {{ $latestVer->created_at?->format('d/m/Y H:i') }}
+            @if(!empty($latestVer->reason))
+                <br>Motivo da última atualização: <em>{{ $latestVer->reason }}</em>
+            @endif
+        @endif
+    @endif
 </div>
 
 <div class="party-box">
@@ -290,13 +314,21 @@
 <div class="clause">
     <div class="clause-title">Cláusula 6.ª — Remuneração, Subsídios e Retenções Legais</div>
     <p>
-        1. Como contrapartida do trabalho prestado, o EMPREGADOR pagará ao TRABALHADOR o salário-base mensal ilíquido de
+        1. Como contrapartida do trabalho prestado, o EMPREGADOR pagará ao TRABALHADOR o salário-base ({{ $salaryFreqLabel }}) ilíquido de
         <strong>@if($baseSalary){{ $baseSalary }}@else<span class="blank"></span> {{ $currency }}@endif</strong>,
-        pago mensalmente até ao último dia útil do mês a que respeita, por transferência bancária ou outro meio legalmente admitido.<br>
+        pago até ao último dia útil do período a que respeita, por transferência bancária ou outro meio legalmente admitido.<br>
+        @if($annualBonusTarget)
+        2. O TRABALHADOR tem ainda como referência de bónus anual o valor de <strong>{{ $annualBonusTarget }}</strong>, sujeito às metas e políticas internas aplicáveis.<br>
+        3. Ao salário-base acrescem os subsídios obrigatórios por lei (designadamente subsídio de férias e subsídio de Natal) e demais
+        complementos que venham a ser atribuídos segundo a política interna da empresa.<br>
+        4. Sobre a remuneração incidirão as retenções legais obrigatórias na fonte, nomeadamente a contribuição para a Segurança Social (INSS)
+        e o Imposto sobre os Rendimentos do Trabalho (IRT).
+        @else
         2. Ao salário-base acrescem os subsídios obrigatórios por lei (designadamente subsídio de férias e subsídio de Natal) e demais
         complementos que venham a ser atribuídos segundo a política interna da empresa.<br>
         3. Sobre a remuneração incidirão as retenções legais obrigatórias na fonte, nomeadamente a contribuição para a Segurança Social (INSS)
         e o Imposto sobre os Rendimentos do Trabalho (IRT).
+        @endif
     </p>
 </div>
 
@@ -346,11 +378,22 @@
     </p>
 </div>
 
+@if(!empty($contract?->notes))
+<div class="party-box" style="margin-top: 10px;">
+    <div class="party-title">Observações e Condições Específicas</div>
+    <p>{{ $contract->notes }}</p>
+</div>
+@endif
+
 <p style="margin-top: 14px;">
     Feito em duplicado, ficando um exemplar assinado na posse de cada um dos Outorgantes.
 </p>
 <p style="margin-top: 8px;">
-    <strong>{{ $companyCity }}</strong>, aos _____ de ____________________ de __________.
+    @if($signedDate)
+        <strong>{{ $companyCity }}</strong>, aos <strong>{{ $signedDate }}</strong>.
+    @else
+        <strong>{{ $companyCity }}</strong>, aos _____ de ____________________ de __________.
+    @endif
 </p>
 
 <table class="signatures">

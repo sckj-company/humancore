@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MapPin, Plus, Pencil, Trash2, Search, Building, Phone, Mail, User, Crown } from 'lucide-react'
+import { MapPin, Plus, Pencil, Trash2, Search, Building, Phone, Mail, User, Crown, Globe } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -61,10 +61,15 @@ export function BranchesPage() {
   const [formData, setFormData] = useState<BranchPayload>({
     name: '',
     code: '',
+    logo_path: '',
     address: '',
     city: '',
+    province: '',
+    country: 'Angola',
+    postal_code: '',
     phone: '',
     email: '',
+    website: '',
     manager_id: null,
     is_headquarter: false,
     status: 'active',
@@ -85,10 +90,15 @@ export function BranchesPage() {
     setFormData({
       name: '',
       code: '',
+      logo_path: '',
       address: '',
       city: '',
+      province: '',
+      country: 'Angola',
+      postal_code: '',
       phone: '',
       email: '',
+      website: '',
       manager_id: null,
       is_headquarter: false,
       status: 'active',
@@ -103,10 +113,15 @@ export function BranchesPage() {
     setFormData({
       name: b.name,
       code: b.code ?? '',
+      logo_path: b.logo_path ?? '',
       address: b.address ?? '',
       city: b.city ?? '',
+      province: b.province ?? '',
+      country: b.country ?? 'Angola',
+      postal_code: b.postal_code ?? '',
       phone: b.phone ?? '',
       email: b.email ?? '',
+      website: b.website ?? '',
       manager_id: b.manager_id ?? null,
       is_headquarter: Boolean(b.is_headquarter),
       status: b.status,
@@ -126,35 +141,41 @@ export function BranchesPage() {
     if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
       errors.email = t('organizationPage.branches.validation.emailInvalid')
     }
+    if (formData.logo_path && !/^https?:\/\/.+/i.test(formData.logo_path.trim())) {
+      errors.logo_path = 'Informe um URL válido (http:// ou https://).'
+    }
+    if (formData.website && !/^https?:\/\/.+/i.test(formData.website.trim())) {
+      errors.website = 'Informe um URL válido (http:// ou https://).'
+    }
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors)
       return
     }
 
+    const normalizedPayload: BranchPayload = {
+      ...formData,
+      code: formData.code?.trim() || null,
+      logo_path: formData.logo_path?.trim() || null,
+      address: formData.address?.trim() || null,
+      city: formData.city?.trim() || null,
+      province: formData.province?.trim() || null,
+      country: formData.country?.trim() || null,
+      postal_code: formData.postal_code?.trim() || null,
+      phone: formData.phone?.trim() || null,
+      email: formData.email?.trim() || null,
+      website: formData.website?.trim() || null,
+    }
+
     try {
       if (editingBranch) {
         await updateMutation.mutateAsync({
           id: editingBranch.id,
-          data: {
-            ...formData,
-            code: formData.code?.trim() || null,
-            address: formData.address?.trim() || null,
-            city: formData.city?.trim() || null,
-            phone: formData.phone?.trim() || null,
-            email: formData.email?.trim() || null,
-          },
+          data: normalizedPayload,
         })
         toast.success(t('organizationPage.toast.updated', { entity: t('organizationPage.branches.singular') }))
       } else {
-        await createMutation.mutateAsync({
-          ...formData,
-          code: formData.code?.trim() || null,
-          address: formData.address?.trim() || null,
-          city: formData.city?.trim() || null,
-          phone: formData.phone?.trim() || null,
-          email: formData.email?.trim() || null,
-        })
+        await createMutation.mutateAsync(normalizedPayload)
         toast.success(t('organizationPage.toast.created', { entity: t('organizationPage.branches.singular') }))
       }
       setIsDialogOpen(false)
@@ -249,8 +270,12 @@ export function BranchesPage() {
               <CardContent className="p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                      <Building className="h-5 w-5" />
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                      {b.logo_path ? (
+                        <img src={b.logo_path} alt={b.name} className="h-full w-full object-contain p-1" />
+                      ) : (
+                        <Building className="h-5 w-5" />
+                      )}
                     </div>
                     <div>
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -297,6 +322,15 @@ export function BranchesPage() {
                     <div className="flex items-center gap-1.5">
                       <Mail className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
                       <span className="truncate">{b.email}</span>
+                    </div>
+                  )}
+
+                  {b.website && (
+                    <div className="flex items-center gap-1.5">
+                      <Globe className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
+                      <a href={b.website} target="_blank" rel="noreferrer" className="truncate text-primary hover:underline">
+                        {b.website}
+                      </a>
                     </div>
                   )}
 
@@ -424,6 +458,32 @@ export function BranchesPage() {
             </div>
 
             <div className="space-y-2">
+              <Label htmlFor="branch-logo">URL do Logo</Label>
+              <div className="flex items-center gap-3">
+                <Input
+                  id="branch-logo"
+                  type="url"
+                  value={formData.logo_path ?? ''}
+                  onChange={(e) => {
+                    setFormData((prev) => ({ ...prev, logo_path: e.target.value }))
+                    if (formErrors.logo_path) setFormErrors((prev) => ({ ...prev, logo_path: '' }))
+                  }}
+                  placeholder="https://exemplo.com/logo.png"
+                />
+                {formData.logo_path && /^https?:\/\/.+/i.test(formData.logo_path.trim()) && (
+                  <img
+                    src={formData.logo_path.trim()}
+                    alt="Pré-visualização do logo"
+                    className="h-9 w-9 shrink-0 rounded border bg-white object-contain p-0.5"
+                  />
+                )}
+              </div>
+              {formErrors.logo_path && (
+                <p className="text-xs text-destructive">{formErrors.logo_path}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
               <Label htmlFor="branch-address">{t('organizationPage.branches.address')}</Label>
               <Input
                 id="branch-address"
@@ -431,6 +491,53 @@ export function BranchesPage() {
                 onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
                 placeholder={t('organizationPage.branches.addressPlaceholder')}
               />
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="branch-province">Província</Label>
+                <Input
+                  id="branch-province"
+                  value={formData.province ?? ''}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, province: e.target.value }))}
+                  placeholder="Luanda"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="branch-country">País</Label>
+                <Input
+                  id="branch-country"
+                  value={formData.country ?? ''}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, country: e.target.value }))}
+                  placeholder="Angola"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="branch-postal">Código Postal</Label>
+                <Input
+                  id="branch-postal"
+                  value={formData.postal_code ?? ''}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, postal_code: e.target.value }))}
+                  placeholder="CP 1234"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="branch-website">Website</Label>
+              <Input
+                id="branch-website"
+                type="url"
+                value={formData.website ?? ''}
+                onChange={(e) => {
+                  setFormData((prev) => ({ ...prev, website: e.target.value }))
+                  if (formErrors.website) setFormErrors((prev) => ({ ...prev, website: '' }))
+                }}
+                placeholder="https://empresa.ao"
+              />
+              {formErrors.website && (
+                <p className="text-xs text-destructive">{formErrors.website}</p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-4">

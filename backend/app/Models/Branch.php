@@ -19,10 +19,15 @@ class Branch extends Model
         'tenant_id',
         'name',
         'code',
+        'logo_path',
         'address',
         'city',
+        'province',
+        'country',
+        'postal_code',
         'phone',
         'email',
+        'website',
         'manager_id',
         'is_headquarter',
         'status',
@@ -52,6 +57,6 @@ class Branch extends Model
 
     public function employees()
     {
-        return $this->hasManyThrough(Employee::class, Department::class);
+        return $this->hasMany(Employee::class);
     }
 }

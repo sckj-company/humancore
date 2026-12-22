@@ -63,6 +63,7 @@ class EmployeeResource extends JsonResource
             'termination_at' => $canOrg ? $this->termination_at?->format('Y-m-d') : null,
             'termination_reason' => $canOrg ? $this->termination_reason : null,
             'department_id' => $canOrg ? $this->department_id : null,
+            'branch_id' => $canOrg ? $this->branch_id : null,
             'department_ids' => $canOrg ? array_column($departments, 'id') : [],
             'departments' => $departments,
             'position_id' => $canOrg ? $this->position_id : null,
@@ -70,6 +71,12 @@ class EmployeeResource extends JsonResource
             'department' => $canOrg ? $this->whenLoaded('department', fn () => [
                 'id' => $this->department->id,
                 'name' => $this->department->name,
+            ]) : null,
+            'branch' => $canOrg ? $this->whenLoaded('branch', fn () => [
+                'id' => $this->branch->id,
+                'name' => $this->branch->name,
+                'code' => $this->branch->code,
+                'is_headquarter' => (bool) $this->branch->is_headquarter,
             ]) : null,
             'position' => $canOrg ? $this->whenLoaded('position', fn () => [
                 'id' => $this->position->id,

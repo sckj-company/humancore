@@ -99,6 +99,7 @@ class ContractTest extends TestCase
             'end_date' => now()->addYear()->toDateString(),
             'signed_at' => now()->toDateString(),
             'notes' => 'Dados atualizados',
+            'update_reason' => 'Revisão salarial e carga horária',
         ])
             ->assertOk()
             ->assertJsonPath('data.base_salary', 275000)
@@ -173,6 +174,7 @@ class ContractTest extends TestCase
             'start_date' => now()->subMonths(6)->toDateString(),
             'end_date' => null,
             'notes' => 'Renovado por edição',
+            'update_reason' => 'Promoção e passagem para efetivo',
         ])
             ->assertOk()
             ->assertJsonPath('data.is_active', true)
@@ -248,6 +250,7 @@ class ContractTest extends TestCase
             'contract_type' => $contract->contract_type,
             'end_date' => $newEndDate,
             'notes' => 'Observação atualizada',
+            'update_reason' => 'Prorrogação do prazo contratual',
         ])
             ->assertOk()
             ->assertJsonPath('data.notes', 'Observação atualizada');
@@ -257,6 +260,7 @@ class ContractTest extends TestCase
 
         $this->putJson("/api/v1/contracts/{$contract->id}", [
             'base_salary' => 999999,
+            'update_reason' => 'Tentativa sem permissão',
         ])->assertForbidden();
     }
 
@@ -308,5 +312,163 @@ class ContractTest extends TestCase
         $resContract = $this->get("/api/v1/contracts/{$contract->id}/contract.pdf");
         $resContract->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $resContract->headers->get('content-type'));
+    }
+
+    public function test_contract_update_requires_reason_tracks_history_restores_version_and_updates_pdf(): void
+    {
+        $tenant = Tenant::factory()->create(['name' => 'Empresa Versões Lda']);
+        app(TenantManager::class)->set($tenant);
+
+        $deptA = Department::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Financeiro',
+            'code' => 'FIN',
+            'status' => 'active',
+        ]);
+        $deptB = Department::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Operações',
+            'code' => 'OPS',
+            'status' => 'active',
+        ]);
+        $posA = Position::create([
+            'tenant_id' => $tenant->id,
+            'department_id' => $deptA->id,
+            'title' => 'Analista Júnior',
+            'is_management' => false,
+        ]);
+        $posB = Position::create([
+            'tenant_id' => $tenant->id,
+            'department_id' => $deptB->id,
+            'title' => 'Analista Sénior',
+            'is_management' => false,
+        ]);
+
+        $employee = Employee::factory()->create([
+            'tenant_id' => $tenant->id,
+            'department_id' => $deptA->id,
+            'position_id' => $posA->id,
+            'status' => 'active',
+        ]);
+
+        $contract = EmployeeContract::create([
+            'tenant_id' => $tenant->id,
+            'employee_id' => $employee->id,
+            'department_id' => $deptA->id,
+            'position_id' => $posA->id,
+            'contract_type' => 'fixed_term',
+            'base_salary' => 200000,
+            'salary_frequency' => 'monthly',
+            'work_hours_per_week' => 40,
+            'start_date' => '2026-01-01',
+            'end_date' => '2026-12-31',
+            'notes' => 'Condições iniciais',
+            'is_active' => true,
+        ]);
+
+        $admin = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'email_verified_at' => now(),
+            'is_active' => true,
+        ]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin, 'sanctum');
+
+        // 1. Atualização sem motivo deve falhar com 422
+        $this->putJson("/api/v1/contracts/{$contract->id}", [
+            'contract_type' => 'permanent',
+            'base_salary' => 350000,
+            'salary_frequency' => 'monthly',
+            'start_date' => '2026-01-01',
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['update_reason']);
+
+        // 2. Atualização com motivo deve guardar v2 e refletir no contrato, funcionário e PDF
+        $this->putJson("/api/v1/contracts/{$contract->id}", [
+            'contract_type' => 'permanent',
+            'position_id' => $posB->id,
+            'department_id' => $deptB->id,
+            'base_salary' => 350000,
+            'annual_bonus_target' => 120000,
+            'salary_frequency' => 'monthly',
+            'work_hours_per_week' => 38,
+            'start_date' => '2026-01-01',
+            'end_date' => null,
+            'notes' => 'Promoção para sénior com bónus anual',
+            'update_reason' => 'Promoção anual e passagem a efetivo',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.current_version', 2)
+            ->assertJsonPath('data.base_salary', 350000)
+            ->assertJsonPath('data.latest_update_reason', 'Promoção anual e passagem a efetivo');
+
+        $this->assertDatabaseHas('employees', [
+            'id' => $employee->id,
+            'position_id' => $posB->id,
+            'department_id' => $deptB->id,
+        ]);
+
+        // Verificar que o template do PDF usa a última versão (v2) e os novos dados
+        $freshContract = $contract->fresh(['employee.department', 'employee.position', 'position', 'department', 'tenant', 'latestVersion.changedBy']);
+        $htmlV2 = view('pdf.contract-template', [
+            'tenant' => $freshContract->tenant,
+            'contractType' => 'permanent',
+            'contract' => $freshContract,
+            'employee' => $freshContract->employee,
+            'latestVersion' => $freshContract->latestVersion,
+        ])->render();
+        $this->assertStringContainsString('v2', $htmlV2);
+        $this->assertStringContainsString('350.000,00', $htmlV2);
+        $this->assertStringContainsString('Analista Sénior', $htmlV2);
+        $this->assertStringContainsString('Promoção anual e passagem a efetivo', $htmlV2);
+        $this->assertStringContainsString('Promoção para sénior com bónus anual', $htmlV2);
+
+        $this->get("/api/v1/contracts/{$contract->id}/contract.pdf")->assertOk();
+
+        // 3. Consultar histórico de versões (v2 e v1)
+        $versionsRes = $this->getJson("/api/v1/contracts/{$contract->id}/versions")
+            ->assertOk()
+            ->assertJsonPath('data.current_version', 2);
+
+        $versions = $versionsRes->json('data.versions');
+        $this->assertCount(2, $versions);
+        $this->assertSame(2, $versions[0]['version_number']);
+        $this->assertSame('updated', $versions[0]['action']);
+        $this->assertSame('Promoção anual e passagem a efetivo', $versions[0]['reason']);
+        $this->assertSame(1, $versions[1]['version_number']);
+        $this->assertSame('created', $versions[1]['action']);
+
+        $v1Id = $versions[1]['id'];
+
+        // 4. Restaurar v1 -> cria v3 ('restored'), reverte dados do contrato e do funcionário e reflete no PDF
+        $this->postJson("/api/v1/contracts/{$contract->id}/versions/{$v1Id}/restore", [
+            'reason' => 'Correção administrativa da promoção',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.current_version', 3)
+            ->assertJsonPath('data.contract_type', 'fixed_term')
+            ->assertJsonPath('data.base_salary', 200000)
+            ->assertJsonPath('data.position_id', $posA->id)
+            ->assertJsonPath('data.department_id', $deptA->id);
+
+        $this->assertDatabaseHas('employees', [
+            'id' => $employee->id,
+            'position_id' => $posA->id,
+            'department_id' => $deptA->id,
+        ]);
+
+        $restoredContract = $contract->fresh(['employee.department', 'employee.position', 'position', 'department', 'tenant', 'latestVersion.changedBy']);
+        $htmlV3 = view('pdf.contract-template', [
+            'tenant' => $restoredContract->tenant,
+            'contractType' => 'fixed_term',
+            'contract' => $restoredContract,
+            'employee' => $restoredContract->employee,
+            'latestVersion' => $restoredContract->latestVersion,
+        ])->render();
+        $this->assertStringContainsString('v3', $htmlV3);
+        $this->assertStringContainsString('200.000,00', $htmlV3);
+        $this->assertStringContainsString('Analista Júnior', $htmlV3);
+        $this->assertStringContainsString('Correção administrativa da promoção', $htmlV3);
     }
 }

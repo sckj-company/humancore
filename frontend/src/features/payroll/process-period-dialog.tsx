@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -23,7 +23,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog,
@@ -37,6 +39,7 @@ import type { PayrollPeriodProgress, ProcessableEmployee } from '@/types'
 
 interface ProcessPeriodDialogProps {
   periodId: number
+  initialBranchId?: number | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onFinished: () => void
@@ -46,6 +49,7 @@ type Phase = 'select' | 'running' | 'done' | 'error'
 
 export function ProcessPeriodDialog({
   periodId,
+  initialBranchId = null,
   open,
   onOpenChange,
   onFinished,
@@ -53,14 +57,32 @@ export function ProcessPeriodDialog({
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [phase, setPhase] = useState<Phase>('select')
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(() => (initialBranchId ? String(initialBranchId) : ''))
   const [manualSelection, setManualSelection] = useState<Set<number> | null>(null)
   const [taxFlags, setTaxFlags] = useState<Record<number, { apply_inss: boolean; apply_irt: boolean }>>({})
   const [employeeSearch, setEmployeeSearch] = useState('')
   const [showPendingDetails, setShowPendingDetails] = useState(true)
 
+  useEffect(() => {
+    if (open) {
+      setSelectedBranchId(initialBranchId ? String(initialBranchId) : '')
+    }
+  }, [open, initialBranchId])
+
+  const { data: branches = [] } = useQuery({
+    queryKey: ['branches'],
+    queryFn: () => api.get<{ id: number; name: string; is_headquarter?: boolean; status?: string }[]>('branches'),
+    enabled: open,
+  })
+  const activeBranches = branches.filter((b) => !b.status || b.status === 'active')
+
   const { data: employees, isLoading, isError } = useQuery({
-    queryKey: ['payroll-processable-employees', periodId],
-    queryFn: () => api.get<ProcessableEmployee[]>(`payroll/periods/${periodId}/processable-employees`),
+    queryKey: ['payroll-processable-employees', periodId, selectedBranchId],
+    queryFn: () =>
+      api.get<ProcessableEmployee[]>(
+        `payroll/periods/${periodId}/processable-employees`,
+        selectedBranchId ? { branch_id: Number(selectedBranchId) } : undefined,
+      ),
     enabled: open && phase === 'select',
   })
 
@@ -153,6 +175,7 @@ export function ProcessPeriodDialog({
       return api.post<{ status: string; processed: number; total: number; progress_message?: string | null }>(
         `payroll/periods/${periodId}/process`,
         {
+          ...(activeBranches.length > 0 ? { branch_id: selectedBranchId ? Number(selectedBranchId) : null } : {}),
           employee_ids: employeeIds,
           ...(tax_overrides.length > 0 ? { tax_overrides } : {}),
         },
@@ -228,6 +251,32 @@ export function ProcessPeriodDialog({
 
         {phase === 'select' && (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
+            {activeBranches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border/70 bg-muted/20 p-2.5">
+                <Label htmlFor="process-branch-select" className="text-xs font-semibold whitespace-nowrap">
+                  Filial a Processar:
+                </Label>
+                <Select
+                  value={selectedBranchId || 'all'}
+                  onValueChange={(v) => {
+                    setSelectedBranchId(v === 'all' ? '' : v)
+                    setManualSelection(null)
+                  }}
+                >
+                  <SelectTrigger id="process-branch-select" className="h-8 w-64 bg-background text-xs">
+                    <SelectValue placeholder="Todas as filiais" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todas as filiais</SelectItem>
+                    {activeBranches.map((b) => (
+                      <SelectItem key={b.id} value={String(b.id)}>
+                        {b.name}{b.is_headquarter ? ' (Sede)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             {isLoading && (
               <div className="flex items-center justify-center py-8 text-muted-foreground">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('payroll.processDialog.loadingEmployees')}

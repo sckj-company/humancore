@@ -54,24 +54,15 @@
     </style>
 </head>
 <body>
-    <table class="header">
-        <tr>
-            <td style="width: 55%;">
-                <div class="company">{{ $tenant->name }}</div>
-                <div class="meta">NIF: {{ $tenant->tax_id ?? '—' }} · Nº Contribuinte INSS: {{ $tenant->inss_number ?? '—' }}</div>
-                <div class="meta">{{ $tenant->address ?? 'Angola' }}</div>
-            </td>
-            <td style="width: 45%; text-align: right;">
-                <div class="title">{!! $bi('MAPA DE CONTRIBUIÇÕES INSS', '社会保险明细表 (INSS)') !!}</div>
-                <div class="meta">{!! $bi('Período', '期间') !!}: {{ $period->displayName() }} | {!! $bi('Moeda', '货币') !!}: {{ $currency }}</div>
-                <div class="meta" style="margin-top: 2px;">
-                    <span class="badge {{ $inssPaid ? 'badge-ok' : 'badge-no' }}">
-                        {!! $inssPaid ? $bi('INSS PAGO', '社保已缴') : $bi('INSS NÃO PAGO', '社保未缴') !!}
-                    </span>
-                </div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.company-header', [
+        'docTitle' => $isBilingual ? 'MAPA DE CONTRIBUIÇÕES INSS' : 'MAPA DE CONTRIBUIÇÕES INSS',
+        'docTitleZh' => $isBilingual ? '社会保险明细表 (INSS)' : null,
+        'docMeta' => [
+            ($isBilingual ? 'Período / 期间: ' : 'Período: ').$period->displayName().' | '.($isBilingual ? 'Moeda / 货币: ' : 'Moeda: ').$currency,
+            $inssPaid ? ($isBilingual ? 'INSS PAGO / 社保已缴' : 'INSS PAGO') : ($isBilingual ? 'INSS NÃO PAGO / 社保未缴' : 'INSS NÃO PAGO'),
+        ],
+        'rightWidth' => '44%',
+    ])
 
     <table class="data-table">
         <tbody>

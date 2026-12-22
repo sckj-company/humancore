@@ -124,6 +124,7 @@ interface EditCompanyForm {
   billing_email: string
   phone: string
   website: string
+  logo_path: string
   address: string
   city: string
   province: string
@@ -237,6 +238,7 @@ export function CompanyDetailPage() {
     billing_email: '',
     phone: '',
     website: '',
+    logo_path: '',
     address: '',
     city: '',
     province: 'Luanda',
@@ -314,6 +316,7 @@ export function CompanyDetailPage() {
         email: z.string().email(t('superAdminPage.validation.invalidEmail')).optional().or(z.literal('')),
         billing_email: z.string().email(t('superAdminPage.validation.invalidEmail')).optional().or(z.literal('')),
         website: z.string().url(t('superAdminPage.validation.invalidUrl')).optional().or(z.literal('')),
+        logo_path: z.string().url(t('superAdminPage.validation.invalidUrl')).optional().or(z.literal('')),
         currency: z.string().length(3, t('superAdminPage.validation.currencyLength')).optional().or(z.literal('')),
       }),
     [t],
@@ -332,6 +335,7 @@ export function CompanyDetailPage() {
       billing_email: tenant.billing_email ?? '',
       phone: tenant.phone ?? '',
       website: tenant.website ?? '',
+      logo_path: tenant.logo_path ?? '',
       address: tenant.address ?? '',
       city: tenant.city ?? '',
       province: tenant.province ?? 'Luanda',
@@ -368,6 +372,7 @@ export function CompanyDetailPage() {
       email: form.email.trim() || null,
       billing_email: form.billing_email.trim() || null,
       website: form.website.trim() || null,
+      logo_path: form.logo_path.trim() || null,
       work_start_date: form.work_start_date || null,
       closure_date: form.closure_date || null,
       service_type: form.service_type || null,
@@ -463,8 +468,12 @@ export function CompanyDetailPage() {
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="flex flex-col sm:flex-row items-center sm:items-center gap-5 text-center sm:text-left">
               <div className="relative shrink-0">
-                <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-2 ring-border shadow-xs">
-                  <Building2 className="h-9 w-9" />
+                <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-primary/10 text-primary ring-2 ring-border shadow-xs">
+                  {tenant.logo_path ? (
+                    <img src={tenant.logo_path} alt={tenant.name} className="h-full w-full object-contain p-1.5" />
+                  ) : (
+                    <Building2 className="h-9 w-9" />
+                  )}
                 </div>
                 <span
                   className={`absolute bottom-0.5 right-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-background ${
@@ -1328,6 +1337,26 @@ export function CompanyDetailPage() {
                     <Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
                     {editErrors.website && <p className="text-xs text-destructive">{editErrors.website}</p>}
                   </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>URL do Logo</Label>
+                  <div className="flex items-center gap-3">
+                    <Input
+                      type="url"
+                      placeholder="https://exemplo.com/logo.png"
+                      value={form.logo_path}
+                      onChange={(e) => setForm({ ...form, logo_path: e.target.value })}
+                    />
+                    {form.logo_path && /^https?:\/\/.+/i.test(form.logo_path.trim()) && (
+                      <img
+                        src={form.logo_path.trim()}
+                        alt="Pré-visualização do logo"
+                        className="h-9 w-9 shrink-0 rounded border bg-white object-contain p-0.5"
+                      />
+                    )}
+                  </div>
+                  {editErrors.logo_path && <p className="text-xs text-destructive">{editErrors.logo_path}</p>}
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">

@@ -52,15 +52,11 @@
     </style>
 </head>
 <body>
-    <div class="header">
-        <div class="company">{{ $tenant?->name ?? 'Empresa' }}</div>
-        @if(!empty($tenant?->tax_id))
-            <div class="company-meta">NIF: {{ $tenant->tax_id }}</div>
-        @endif
-        <div class="company-meta">Emitido em: {{ now()->format('d/m/Y H:i') }} · Operador: {{ $operatorName }}</div>
-    </div>
-
-    <div class="doc-title">{{ $docTitle }}</div>
+    @include('pdf.partials.company-header', [
+        'docTitle' => $docTitle,
+        'docMeta' => ['Emitido em: '.now()->format('d/m/Y H:i'), 'Operador: '.$operatorName],
+        'rightWidth' => '40%',
+    ])
 
     <table class="info-table">
         <tr>

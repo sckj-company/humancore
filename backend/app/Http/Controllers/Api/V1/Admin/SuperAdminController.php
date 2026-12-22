@@ -523,6 +523,7 @@ class SuperAdminController extends BaseController
                 'contracts as non_homologated_contracts_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('is_active', true)->where('is_homologated', false),
                 'users',
                 'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'branches' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
                 'activeManagedRelationships',
             ]);
 
@@ -695,6 +696,7 @@ class SuperAdminController extends BaseController
             'billing_email'        => ['nullable', 'email', 'max:255'],
             'phone'                => ['nullable', 'string', 'max:50'],
             'website'              => ['nullable', 'url', 'max:255'],
+            'logo_path'            => ['nullable', 'url', 'max:2048'],
             'tax_id'               => ['nullable', 'string', 'max:100'],
             'inss_number'          => ['nullable', 'string', 'max:100'],
             'inss_portal_number'   => ['nullable', 'string', 'max:150'],
@@ -1225,6 +1227,7 @@ class SuperAdminController extends BaseController
             'billing_email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
             'website' => ['nullable', 'url', 'max:255'],
+            'logo_path' => ['nullable', 'url', 'max:2048'],
             'tax_id' => ['nullable', 'string', 'max:100'],
             'inss_number' => ['nullable', 'string', 'max:100'],
             'inss_portal_number' => ['nullable', 'string', 'max:150'],
@@ -1479,6 +1482,7 @@ class SuperAdminController extends BaseController
                 'contracts as non_homologated_contracts_count' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->where('is_active', true)->where('is_homologated', false),
                 'users',
                 'departments' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'branches' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
                 'activeManagedRelationships',
             ]);
     }
@@ -1505,6 +1509,7 @@ class SuperAdminController extends BaseController
                     'homologated_contracts' => (int) ($tenant->homologated_contracts_count ?? 0),
                     'non_homologated_contracts' => (int) ($tenant->non_homologated_contracts_count ?? 0),
                     'departments' => (int) ($tenant->departments_count ?? 0),
+                    'branches' => (int) ($tenant->branches_count ?? 0),
                     'users' => (int) ($tenant->users_count ?? 0),
                     'managed_tenants' => (int) ($tenant->active_managed_relationships_count ?? 0),
                 ],

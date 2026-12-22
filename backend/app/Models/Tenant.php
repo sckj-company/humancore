@@ -52,6 +52,12 @@ class Tenant extends Model
         'billing_email',
         'config',
         'branding',
+        'internal_regulation_path',
+        'internal_regulation_name',
+        'internal_regulation_mime',
+        'internal_regulation_size',
+        'internal_regulation_uploaded_at',
+        'internal_regulation_uploaded_by',
     ];
 
     protected $hidden = [
@@ -67,12 +73,19 @@ class Tenant extends Model
             'inss_portal_password' => 'encrypted',
             'config' => 'array',
             'branding' => 'array',
+            'internal_regulation_size' => 'integer',
+            'internal_regulation_uploaded_at' => 'datetime',
         ];
     }
 
     public function createdByTenant()
     {
         return $this->belongsTo(Tenant::class, 'created_by_tenant_id');
+    }
+
+    public function internalRegulationUploadedBy()
+    {
+        return $this->belongsTo(User::class, 'internal_regulation_uploaded_by');
     }
 
     public function subscriptions()
