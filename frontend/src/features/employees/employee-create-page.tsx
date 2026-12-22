@@ -539,6 +539,11 @@ export function EmployeeCreatePage() {
         defaultValue: 'Indique pelo menos um número de telefone (principal ou alternativo).',
       })
     }
+    if (!basicData.tax_id.trim()) {
+      errors.tax_id = t('employeeCreate.validation.taxIdRequired', {
+        defaultValue: 'O NIF é obrigatório.',
+      })
+    }
 
     // Validation - Tab 2 (Dates)
     if (
@@ -558,7 +563,7 @@ export function EmployeeCreatePage() {
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors)
       // Switch to the tab with errors
-      if (errors.first_name || errors.email || errors.phone) {
+      if (errors.first_name || errors.email || errors.phone || errors.tax_id) {
         switchTab('dados-basicos')
         toast.error(t('employeeCreate.validation.fillRequiredBasicFields'))
       } else if (errors.contract_end_date) {
@@ -679,7 +684,7 @@ export function EmployeeCreatePage() {
             >
               <User className="h-4 w-4" />
               1. {t('employeeCreate.tabs.basicData')}
-              {Object.keys(formErrors).some((k) => ['first_name', 'email', 'phone'].includes(k)) && (
+              {Object.keys(formErrors).some((k) => ['first_name', 'email', 'phone', 'tax_id'].includes(k)) && (
                 <span className="h-2 w-2 rounded-full bg-destructive" />
               )}
             </Button>
@@ -1016,13 +1021,19 @@ export function EmployeeCreatePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="tax_id">{t('employeeCreate.fields.taxId')}</Label>
+                    <Label htmlFor="tax_id">{t('employeeCreate.fields.taxId')} *</Label>
                     <Input
                       id="tax_id"
                       value={basicData.tax_id}
-                      onChange={(e) => setBasicData((p) => ({ ...p, tax_id: e.target.value }))}
+                      onChange={(e) => {
+                        setBasicData((p) => ({ ...p, tax_id: e.target.value }))
+                        if (formErrors.tax_id) setFormErrors((p) => ({ ...p, tax_id: '' }))
+                      }}
                       placeholder={t('employeeCreate.placeholders.taxId')}
                     />
+                    {formErrors.tax_id && (
+                      <p className="text-xs text-destructive">{formErrors.tax_id}</p>
+                    )}
                   </div>
 
                   <div className="space-y-2">

@@ -44,7 +44,7 @@ class StoreEmployeeRequest extends FormRequest
             'id_document_type' => ['nullable', 'string', 'max:50'],
             'id_document_number' => ['nullable', 'string', 'max:100'],
             'id_document_expiry' => ['nullable', 'date'],
-            'tax_id' => ['nullable', 'string', 'max:100'],
+            'tax_id' => ['required', 'string', 'max:100'],
             'social_security_id' => ['nullable', 'string', 'max:100'],
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'status' => ['required', Rule::in(['active', 'inactive', 'suspended', 'terminated'])],
@@ -181,6 +181,7 @@ class StoreEmployeeRequest extends FormRequest
     {
         return [
             'first_name.required' => 'O nome é obrigatório.',
+            'tax_id.required' => 'O NIF é obrigatório.',
             'phone.required_without' => 'Pelo menos um número de telefone (principal ou alternativo) é obrigatório.',
             'email.email' => 'Insira um email válido.',
             'email.unique' => 'Já existe um funcionário com este email.',
