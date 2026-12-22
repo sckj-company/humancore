@@ -442,6 +442,31 @@ class PerformanceEvaluationController extends BaseController
         );
     }
 
+    public function bulkDelete(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', Rule::exists('performance_evaluations', 'id')->where('tenant_id', tenant_id())],
+        ]);
+
+        $records = PerformanceEvaluation::query()
+            ->where('tenant_id', tenant_id())
+            ->whereIn('id', $data['ids'])
+            ->get();
+
+        $deleted = 0;
+        foreach ($records as $record) {
+            $this->authorize('delete', $record);
+            $record->delete();
+            $deleted++;
+        }
+
+        return $this->success(
+            ['deleted_count' => $deleted],
+            "{$deleted} avaliação(ões) eliminada(s) com sucesso."
+        );
+    }
+
     public function pdf(Request $request, PerformanceEvaluation $evaluation): \Symfony\Component\HttpFoundation\Response
     {
         $this->authorize('view', $evaluation);

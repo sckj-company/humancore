@@ -592,6 +592,7 @@ Route::prefix('v1')->group(function () {
                 Route::post('performance/monthly-auto-generate', [PerformanceEvaluationController::class, 'autoGenerateMonthly']);
                 Route::post('performance/bulk-approve', [PerformanceEvaluationController::class, 'bulkApprove']);
                 Route::post('performance/bulk-reject', [PerformanceEvaluationController::class, 'bulkReject']);
+                Route::post('performance/bulk-delete', [PerformanceEvaluationController::class, 'bulkDelete']);
                 Route::get('performance/report.pdf', [PerformanceEvaluationController::class, 'listPdf']);
                 Route::post('performance/annual-bonus/calculate', [PerformanceEvaluationController::class, 'calculateAnnualBonus']);
                 Route::post('performance/annual-bonus/{annualBonus}/approve', [PerformanceEvaluationController::class, 'approveAnnualBonus']);

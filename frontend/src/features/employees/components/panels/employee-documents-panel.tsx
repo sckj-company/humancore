@@ -5,9 +5,7 @@ import {
   Download,
   Eye,
   FileAudio,
-  FileSpreadsheet,
   FileText,
-  FileVideo,
   Loader2,
   Trash2,
   Upload,
@@ -53,28 +51,93 @@ function formatBytes(bytes: number): string {
 
 function DocThumbBadge({ doc }: { doc: EmployeeDocument }) {
   const kind = getDocPreviewKind(doc)
+  const docxThumb = useQuery({
+    queryKey: ['document-preview-docx', doc.id],
+    queryFn: () => api.get<DocxPreviewResponse>(`documents/${doc.id}/preview`),
+    enabled: Boolean(doc.file_url && kind === 'docx'),
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  })
+
   if (kind === 'image' && doc.file_url) {
     return <img src={doc.file_url} alt={doc.name} className="h-full w-full object-cover" />
   }
-  if (kind === 'pdf') {
+  if (kind === 'pdf' && doc.file_url) {
     return (
-      <div className="flex flex-col items-center justify-center text-red-600">
-        <FileText className="h-5 w-5" />
-        <span className="text-[9px] font-bold">PDF</span>
+      <div className="relative h-full w-full overflow-hidden bg-white">
+        <iframe
+          src={`${doc.file_url}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`}
+          title={doc.name}
+          tabIndex={-1}
+          loading="lazy"
+          className="pointer-events-none absolute left-0 top-0 h-[420px] w-[320px] origin-top-left scale-[0.25] border-0 bg-white"
+        />
+        <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-red-600/90 px-1 py-0.5 text-[8px] font-bold text-white shadow-xs">
+          PDF
+        </span>
       </div>
     )
   }
-  if (kind === 'docx' || kind === 'office') {
+  if (kind === 'docx' && doc.file_url) {
     return (
-      <div className="flex flex-col items-center justify-center text-blue-600">
-        <FileSpreadsheet className="h-5 w-5" />
-        <span className="text-[9px] font-bold">DOC</span>
+      <div className="relative h-full w-full overflow-hidden bg-white">
+        {docxThumb.data?.html ? (
+          <div
+            className="pointer-events-none absolute left-0 top-0 h-[420px] w-[320px] origin-top-left scale-[0.25] overflow-hidden bg-white p-3 text-[11px] leading-snug text-slate-900"
+            dangerouslySetInnerHTML={{ __html: docxThumb.data.html }}
+          />
+        ) : (
+          <iframe
+            src={`https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(doc.file_url)}`}
+            title={doc.name}
+            tabIndex={-1}
+            loading="lazy"
+            className="pointer-events-none absolute left-0 top-0 h-[420px] w-[320px] origin-top-left scale-[0.25] border-0 bg-white"
+          />
+        )}
+        <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-blue-600/90 px-1 py-0.5 text-[8px] font-bold text-white shadow-xs">
+          DOC
+        </span>
       </div>
     )
   }
-  if (kind === 'video') return <FileVideo className="h-5 w-5 text-purple-600" />
-  if (kind === 'audio') return <FileAudio className="h-5 w-5 text-amber-600" />
-  return <FileText className="h-5 w-5 text-muted-foreground" />
+  if (kind === 'office' && doc.file_url) {
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-white">
+        <iframe
+          src={`https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(doc.file_url)}`}
+          title={doc.name}
+          tabIndex={-1}
+          loading="lazy"
+          className="pointer-events-none absolute left-0 top-0 h-[420px] w-[320px] origin-top-left scale-[0.25] border-0 bg-white"
+        />
+        <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-emerald-600/90 px-1 py-0.5 text-[8px] font-bold text-white shadow-xs">
+          DOC
+        </span>
+      </div>
+    )
+  }
+  if (kind === 'text' && doc.file_url) {
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-white">
+        <iframe
+          src={doc.file_url}
+          title={doc.name}
+          tabIndex={-1}
+          loading="lazy"
+          className="pointer-events-none absolute left-0 top-0 h-[420px] w-[320px] origin-top-left scale-[0.25] border-0 bg-white"
+        />
+        <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-slate-700/90 px-1 py-0.5 text-[8px] font-bold text-white shadow-xs">
+          TXT
+        </span>
+      </div>
+    )
+  }
+  if (kind === 'video' && doc.file_url) {
+    return <video src={doc.file_url} muted preload="metadata" className="h-full w-full object-cover" />
+  }
+  if (kind === 'audio') return <FileAudio className="h-6 w-6 text-amber-600" />
+  return <FileText className="h-6 w-6 text-muted-foreground" />
 }
 
 export function EmployeeDocumentsPanel({
@@ -176,8 +239,8 @@ export function EmployeeDocumentsPanel({
                   <button
                     type="button"
                     onClick={() => doc.file_url && setPreviewDoc(doc)}
-                    className="h-14 w-14 shrink-0 overflow-hidden rounded-md border bg-muted/30 flex items-center justify-center hover:border-primary transition-colors"
-                    title="Pré-visualizar documento"
+                    className="h-24 w-20 shrink-0 overflow-hidden rounded-lg border bg-white shadow-xs flex items-center justify-center hover:border-primary hover:shadow transition-all"
+                    title="Clique para ampliar a pré-visualização"
                   >
                     <DocThumbBadge doc={doc} />
                   </button>
