@@ -56,22 +56,16 @@
     </style>
 </head>
 <body>
-    <table class="header">
-        <tr>
-            <td style="width: 55%;">
-                <div class="brand">{{ $tenant?->name ?? 'Empresa' }} — Conferência de INSS</div>
-                <div class="meta">Folha: <strong>{{ $period['name'] ?? ($comparison->month.'/'.$comparison->year) }}</strong></div>
-                @if(!empty($comparison->pdf_filename))
-                    <div class="meta">Ficheiro PDF INSS: {{ $comparison->pdf_filename }}</div>
-                @endif
-            </td>
-            <td style="width: 45%; text-align: right;">
-                <div class="title">Comparação Sistema vs PDF INSS</div>
-                <div class="meta">Estado: <span class="badge {{ $aligned ? 'b-ok' : 'b-err' }}">{{ $aligned ? '100% Alinhado' : 'Com Divergências' }}</span></div>
-                <div class="meta">Emitido em: {{ now()->format('d/m/Y H:i') }} · Operador: {{ $operatorName }}</div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.company-header', [
+        'docTitle' => 'Comparação Sistema vs PDF INSS',
+        'docMeta' => array_filter([
+            'Folha: '.($period['name'] ?? ($comparison->month.'/'.$comparison->year)),
+            ! empty($comparison->pdf_filename) ? 'PDF INSS: '.$comparison->pdf_filename : null,
+            'Estado: '.($aligned ? '100% Alinhado' : 'Com Divergências'),
+            'Emitido em: '.now()->format('d/m/Y H:i').' · Operador: '.$operatorName,
+        ]),
+        'rightWidth' => '46%',
+    ])
 
     <table class="kpi-row">
         <tr>

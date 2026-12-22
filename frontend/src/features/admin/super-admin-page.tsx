@@ -160,6 +160,7 @@ function createTenantSchema(t: TFunction) {
     email: z.string().email(t('superAdminPage.validation.invalidEmail')).optional().or(z.literal('')),
     phone: z.string().optional().or(z.literal('')),
     website: z.string().url(t('superAdminPage.validation.invalidUrl')).optional().or(z.literal('')),
+    logo_path: z.string().url(t('superAdminPage.validation.invalidUrl')).optional().or(z.literal('')),
 
     // Morada
     address: z.string().optional().or(z.literal('')),
@@ -198,6 +199,7 @@ const emptyForm: TenantForm = {
   email: '',
   phone: '',
   website: '',
+  logo_path: '',
   address: '',
   city: '',
   province: 'Luanda',
@@ -592,6 +594,7 @@ export function SuperAdminPage({
       email: t.email ?? '',
       phone: t.phone ?? '',
       website: (t as any).website ?? '',
+      logo_path: (t as any).logo_path ?? '',
       address: (t as any).address ?? '',
       city: (t as any).city ?? '',
       province: (t as any).province ?? 'Luanda',
@@ -624,6 +627,8 @@ export function SuperAdminPage({
       const payload = {
         ...data,
         slug: data.slug?.trim() || undefined,
+        logo_path: data.logo_path?.trim() || null,
+        website: data.website?.trim() || null,
         work_start_date: data.work_start_date || null,
         closure_date: data.closure_date || null,
         service_type: data.service_type || null,
@@ -2493,6 +2498,27 @@ export function SuperAdminPage({
                     <Input placeholder="https://empresa.ao" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
                     {errors.website && <p className="text-xs text-destructive">{errors.website}</p>}
                   </div>
+                  <div className="space-y-1.5">
+                    <Label>URL do Logo</Label>
+                    <div className="flex items-center gap-3">
+                      <Input
+                        type="url"
+                        placeholder="https://exemplo.com/logo.png"
+                        value={form.logo_path}
+                        onChange={(e) => setForm({ ...form, logo_path: e.target.value })}
+                      />
+                      {form.logo_path && /^https?:\/\/.+/i.test(form.logo_path.trim()) && (
+                        <img
+                          src={form.logo_path.trim()}
+                          alt="Pré-visualização do logo"
+                          className="h-9 w-9 shrink-0 rounded border bg-white object-contain p-0.5"
+                        />
+                      )}
+                    </div>
+                    {errors.logo_path && <p className="text-xs text-destructive">{errors.logo_path}</p>}
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label>{t('superAdminPage.companyStatusLabel')}</Label>
                     <select

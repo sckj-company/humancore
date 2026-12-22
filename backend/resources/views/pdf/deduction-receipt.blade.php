@@ -211,26 +211,12 @@
 </head>
 <body>
     <div class="sheet">
-        <div class="header-bar">
-            <table>
-                <tr>
-                    <td style="width: 53%;">
-                        <div class="company-name">{{ $tenant?->name ?? 'Empresa' }}</div>
-                        <div class="company-meta">
-                            @if($tenant?->tax_id) NIF: {{ $tenant->tax_id }} · @endif
-                            {{ $tenant?->address ?? 'Angola' }}
-                        </div>
-                    </td>
-                    <td style="width: 47%;">
-                        <div class="doc-title">{{ $titlePt }}</div>
-                        @if($isBilingual)
-                            <div class="doc-title-zh">{{ $titleZh }}</div>
-                        @endif
-                        <div class="doc-code">Ref.: {{ $documentCode }} · {!! $bi('Pedido', '申请日期') !!}: {{ $requestedDate }}</div>
-                    </td>
-                </tr>
-            </table>
-        </div>
+        @include('pdf.partials.company-header', [
+            'docTitle' => $titlePt,
+            'docTitleZh' => $isBilingual ? $titleZh : null,
+            'docMeta' => ['Ref.: '.$documentCode, ($isBilingual ? 'Pedido / 申请日期: ' : 'Pedido: ').$requestedDate],
+            'rightWidth' => '45%',
+        ])
 
         <div class="section-title">{!! $bi('1. Identificação do Trabalhador', '1. 员工信息') !!}</div>
         <table class="info-grid">

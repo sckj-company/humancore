@@ -36,22 +36,12 @@
         $employerSig = $signatureSlots['employer'] ?? null;
     @endphp
 
-    <div class="header">
-        <table class="header-table">
-            <tr>
-                <td>
-                    <div class="company-name">{{ $tenant?->name ?? config('app.name', 'HumanCore') }}</div>
-                    @if($tenant?->tax_id)
-                        <div class="company-meta">NIF: {{ $tenant->tax_id }}</div>
-                    @endif
-                </td>
-                <td>
-                    <div class="doc-title">{!! $bi('Comprovativo de Bónus', '奖金发放凭证') !!}</div>
-                    <div class="doc-sub">Ref.: #BON-{{ str_pad((string) $bonus->id, 5, '0', STR_PAD_LEFT) }}</div>
-                </td>
-            </tr>
-        </table>
-    </div>
+    @include('pdf.partials.company-header', [
+        'docTitle' => ($isBilingual ?? false) ? 'Comprovativo de Bónus' : 'Comprovativo de Bónus',
+        'docTitleZh' => ($isBilingual ?? false) ? '奖金发放凭证' : null,
+        'docMeta' => ['Ref.: #BON-'.str_pad((string) $bonus->id, 5, '0', STR_PAD_LEFT)],
+        'rightWidth' => '42%',
+    ])
 
     <table class="info-table">
         <tr>

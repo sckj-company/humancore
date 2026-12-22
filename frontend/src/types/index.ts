@@ -64,6 +64,7 @@ export interface Tenant {
     homologated_contracts?: number
     non_homologated_contracts?: number
     departments: number
+    branches?: number
     users: number
     managed_tenants?: number
   } | null

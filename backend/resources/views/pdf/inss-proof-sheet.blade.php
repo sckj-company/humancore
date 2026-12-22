@@ -59,18 +59,12 @@
     </style>
 </head>
 <body>
-    <table class="header">
-        <tr>
-            <td style="width: 55%;">
-                <div class="company">{{ $tenant->name }}</div>
-                <div class="meta">NIF: {{ $tenant->tax_id ?? '—' }} · Nº INSS: {{ $tenant->inss_number ?? '—' }}</div>
-            </td>
-            <td style="width: 45%; text-align: right;">
-                <div class="title">{!! $bi('COMPROVATIVO DE PAGAMENTO INSS', '社保付款凭证') !!}</div>
-                <div class="meta">{!! $bi('Período', '期间') !!}: {{ $period->displayName() }}</div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.company-header', [
+        'docTitle' => 'COMPROVATIVO DE PAGAMENTO INSS',
+        'docTitleZh' => $isBilingual ? '社保付款凭证' : null,
+        'docMeta' => [($isBilingual ? 'Período / 期间: ' : 'Período: ').$period->displayName()],
+        'rightWidth' => '44%',
+    ])
 
     <table class="info-table">
         <tr>

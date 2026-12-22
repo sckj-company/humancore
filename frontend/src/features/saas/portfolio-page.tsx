@@ -84,10 +84,14 @@ export function PortfolioPage() {
   const [form, setForm] = useState({
     name: '',
     tax_id: '',
+    logo_path: '',
     email: '',
     phone: '',
+    website: '',
+    address: '',
     city: 'Luanda',
     province: 'Luanda',
+    postal_code: '',
     relationship_type: 'bpo',
     admin_name: '',
     admin_email: '',
@@ -107,17 +111,28 @@ export function PortfolioPage() {
   })
 
   const createMutation = useMutation({
-    mutationFn: () => api.post('portfolio/tenants', form),
+    mutationFn: () =>
+      api.post('portfolio/tenants', {
+        ...form,
+        logo_path: form.logo_path.trim() || null,
+        website: form.website.trim() || null,
+        address: form.address.trim() || null,
+        postal_code: form.postal_code.trim() || null,
+      }),
     onSuccess: () => {
       toast.success(t('saas.portfolio.toastCreated'))
       setCreateOpen(false)
       setForm({
         name: '',
         tax_id: '',
+        logo_path: '',
         email: '',
         phone: '',
+        website: '',
+        address: '',
         city: 'Luanda',
         province: 'Luanda',
+        postal_code: '',
         relationship_type: 'bpo',
         admin_name: '',
         admin_email: '',
@@ -135,8 +150,14 @@ export function PortfolioPage() {
       return api.put(`portfolio/tenants/${editingTenant.tenant.id}`, {
         name: form.name,
         tax_id: form.tax_id || null,
+        logo_path: form.logo_path.trim() || null,
         email: form.email || null,
         phone: form.phone || null,
+        website: form.website.trim() || null,
+        address: form.address.trim() || null,
+        city: form.city.trim() || null,
+        province: form.province.trim() || null,
+        postal_code: form.postal_code.trim() || null,
         relationship_type: form.relationship_type,
         notes: form.notes || null,
       })
@@ -192,10 +213,14 @@ export function PortfolioPage() {
                 setForm({
                   name: '',
                   tax_id: '',
+                  logo_path: '',
                   email: '',
                   phone: '',
+                  website: '',
+                  address: '',
                   city: 'Luanda',
                   province: 'Luanda',
+                  postal_code: '',
                   relationship_type: 'bpo',
                   admin_name: '',
                   admin_email: '',
@@ -304,10 +329,14 @@ export function PortfolioPage() {
                           setForm({
                             name: item.tenant.name,
                             tax_id: item.tenant.tax_id ?? '',
+                            logo_path: item.tenant.logo_path ?? '',
                             email: item.tenant.email ?? '',
                             phone: item.tenant.phone ?? '',
+                            website: item.tenant.website ?? '',
+                            address: item.tenant.address ?? '',
                             city: item.tenant.city ?? 'Luanda',
                             province: item.tenant.province ?? 'Luanda',
+                            postal_code: item.tenant.postal_code ?? '',
                             relationship_type: item.relationship_type,
                             admin_name: '',
                             admin_email: '',
@@ -393,6 +422,36 @@ export function PortfolioPage() {
               <div className="space-y-1">
                 <Label>{t('saas.portfolio.cityLabel')}</Label>
                 <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>Província</Label>
+                <Input value={form.province} onChange={(e) => setForm({ ...form, province: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>Website</Label>
+                <Input type="url" placeholder="https://empresa.ao" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <Label>Endereço</Label>
+                <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Rua, bairro, edifício" />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <Label>URL do Logo</Label>
+                <div className="flex items-center gap-3">
+                  <Input
+                    type="url"
+                    placeholder="https://exemplo.com/logo.png"
+                    value={form.logo_path}
+                    onChange={(e) => setForm({ ...form, logo_path: e.target.value })}
+                  />
+                  {form.logo_path && /^https?:\/\/.+/i.test(form.logo_path.trim()) && (
+                    <img
+                      src={form.logo_path.trim()}
+                      alt="Pré-visualização do logo"
+                      className="h-9 w-9 shrink-0 rounded border bg-white object-contain p-0.5"
+                    />
+                  )}
+                </div>
               </div>
             </div>
 

@@ -42,6 +42,7 @@ class PdfDocument
 
         $digitalSignatures = PdfSignatureResolver::resolveFromViewData($data);
         $signatureSlots = PdfSignatureResolver::splitTwoSlots($digitalSignatures);
+        $companyIdentity = $data['companyIdentity'] ?? PdfCompanyIdentity::resolveFromViewData($data);
 
         return Pdf::setOption([
             'font_dir' => $fontCache,
@@ -55,6 +56,7 @@ class PdfDocument
                 'isBilingual' => $resolvedLang === self::LANG_BILINGUAL,
                 'digitalSignatures' => $digitalSignatures,
                 'signatureSlots' => $signatureSlots,
+                'companyIdentity' => $companyIdentity,
             ]))
             ->setPaper($paper, $orientation);
     }

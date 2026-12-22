@@ -117,16 +117,12 @@
         $fmt = fn($val) => number_format((float) $val, 2, ',', '.') . ' ' . $currency;
     @endphp
 
-    <div class="header">
-        <div class="company-name">{{ $tenant?->name ?? 'Empresa' }}</div>
-        <div style="font-size: 9px; color: #475569;">
-            @if($tenant?->tax_id) NIF: {{ $tenant->tax_id }} @endif
-            @if($tenant?->inss_number) · INSS: {{ $tenant->inss_number }} @endif
-            @if($tenant?->address) · {{ $tenant->address }} @endif
-        </div>
-        <div class="doc-title">Termo de Rescisão de Contrato de Trabalho e Quitação Final</div>
-        <div class="doc-subtitle">{{ $settlement['legal_basis'] ?? 'Lei Geral do Trabalho (LGT Angola)' }}</div>
-    </div>
+    @include('pdf.partials.company-header', [
+        'accentColor' => '#0f172a',
+        'docTitle' => 'Termo de Rescisão e Quitação Final',
+        'docSubtitle' => $settlement['legal_basis'] ?? 'Lei Geral do Trabalho (LGT Angola)',
+        'rightWidth' => '46%',
+    ])
 
     <div class="section">
         <div class="section-title">1. Identificação do Trabalhador e Vínculo Contratual</div>

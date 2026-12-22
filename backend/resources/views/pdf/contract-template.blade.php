@@ -185,18 +185,11 @@
     $latestVer = $latestVersion ?? $contract?->latestVersion ?? null;
 @endphp
 
-<div class="header">
-    <div class="company-name">{{ $companyName }} @if($legalType) ({{ $legalType }}) @endif</div>
-    <div class="company-meta">
-        NIF: {{ $companyTaxId }} &nbsp;|&nbsp;
-        INSS: {{ $companyInss }} &nbsp;|&nbsp;
-        Sector: {{ $companySector }}
-        <br>
-        Sede: {{ $companyAddress }} &nbsp;|&nbsp;
-        Tel.: {{ $companyPhone }} &nbsp;|&nbsp;
-        Email: {{ $companyEmail }}
-    </div>
-</div>
+@include('pdf.partials.company-header', [
+    'accentColor' => '#0f172a',
+    'docSubtitle' => $legalType ? $legalType.($companySector && $companySector !== '____________________' ? ' · Sector: '.$companySector : '') : ($companySector && $companySector !== '____________________' ? 'Sector: '.$companySector : null),
+    'rightWidth' => '28%',
+])
 
 <div class="doc-title">
     {{ $docHeading }}

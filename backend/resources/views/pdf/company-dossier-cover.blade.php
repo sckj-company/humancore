@@ -123,27 +123,16 @@
     </style>
 </head>
 <body>
-    <table class="header">
-        <tr>
-            <td style="width: 56%;">
-                <div class="company">{{ $tenant->name }}</div>
-                <div class="meta">NIF: {{ $tenant->tax_id ?? '—' }}@if($tenant->inss_number) | Nº INSS: {{ $tenant->inss_number }}@endif</div>
-                <div class="meta">{{ trim(($tenant->address ?? '').' '.($tenant->city ?? '').' '.($tenant->province ?? '')) ?: 'Angola' }}</div>
-                @if($tenant->email || $tenant->phone)
-                    <div class="meta">{{ trim(($tenant->email ?? '').' '.($tenant->phone ? '· '.$tenant->phone : '')) }}</div>
-                @endif
-            </td>
-            <td style="width: 44%;">
-                <div class="doc-title">RESUMO COMPLETO DA FOLHA</div>
-                @if($isBilingual)
-                    <div class="doc-title-zh">公司薪酬及合规完整报告</div>
-                @endif
-                <div class="meta" style="text-align:right;">{!! $bi('Período', '期间') !!}: <strong>{{ $period->displayName() }}</strong></div>
-                <div class="meta" style="text-align:right;">{!! $bi('Intervalo', '日期范围') !!}: {{ $period->period_start?->format('d/m/Y') }} – {{ $period->period_end?->format('d/m/Y') }}</div>
-                <div class="meta" style="text-align:right;">{!! $bi('Emitido em', '签发日期') !!}: {{ now()->format('d/m/Y H:i') }} | {!! $bi('Operador', '操作员') !!}: {{ $operatorName }}</div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.company-header', [
+        'docTitle' => 'RESUMO COMPLETO DA FOLHA',
+        'docTitleZh' => $isBilingual ? '公司薪酬及合规完整报告' : null,
+        'docMeta' => [
+            ($isBilingual ? 'Período / 期间: ' : 'Período: ').$period->displayName(),
+            ($isBilingual ? 'Intervalo / 日期范围: ' : 'Intervalo: ').($period->period_start?->format('d/m/Y') ?? '').' – '.($period->period_end?->format('d/m/Y') ?? ''),
+            ($isBilingual ? 'Emitido em / 签发日期: ' : 'Emitido em: ').now()->format('d/m/Y H:i').' | '.($isBilingual ? 'Operador / 操作员: ' : 'Operador: ').$operatorName,
+        ],
+        'rightWidth' => '44%',
+    ])
 
     <table class="status-banner">
         <tr>

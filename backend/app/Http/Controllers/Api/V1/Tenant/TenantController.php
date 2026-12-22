@@ -21,6 +21,47 @@ class TenantController extends BaseController
         return $this->success(new TenantResource($tenant));
     }
 
+    public function updateCurrent(Request $request): JsonResponse
+    {
+        $tenant = $this->tenantManager->get();
+
+        abort_if(! $tenant, 404, 'Empresa não encontrada.');
+
+        $user = $request->user();
+        $canManage = $user
+            && (
+                $user->hasAnyRole(['super-admin', 'admin', 'hr-manager'])
+                || $user->can('update_tenant')
+                || $user->can('manage_settings')
+            );
+
+        if (! $canManage) {
+            return $this->error('Sem permissão para atualizar os dados da empresa.', 403);
+        }
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:255'],
+            'logo_path' => ['nullable', 'url', 'max:2048'],
+            'email' => ['nullable', 'email', 'max:255'],
+            'billing_email' => ['nullable', 'email', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'website' => ['nullable', 'url', 'max:255'],
+            'tax_id' => ['nullable', 'string', 'max:100'],
+            'inss_number' => ['nullable', 'string', 'max:100'],
+            'legal_entity_type' => ['nullable', 'string', 'max:50'],
+            'economic_sector' => ['nullable', 'string', 'max:150'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'city' => ['nullable', 'string', 'max:150'],
+            'province' => ['nullable', 'string', 'max:150'],
+            'country' => ['nullable', 'string', 'max:100'],
+            'postal_code' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $tenant->update($data);
+
+        return $this->success(new TenantResource($tenant->fresh()), 'Dados da empresa atualizados com sucesso.');
+    }
+
     public function accessible(Request $request): JsonResponse
     {
         $search = trim((string) $request->query('search', ''));

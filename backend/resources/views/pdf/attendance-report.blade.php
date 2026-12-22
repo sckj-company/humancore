@@ -164,30 +164,17 @@
     </style>
 </head>
 <body>
-    <table class="header">
-        <tr>
-            <td style="width: 55%;">
-                <div class="company">{{ $tenant?->name ?? 'Empresa' }}</div>
-                <div class="company-sub">
-                    @if($tenant?->tax_id) NIF: {{ $tenant->tax_id }} · @endif
-                    {{ $tenant?->address ?? 'Angola' }}
-                </div>
-            </td>
-            <td style="width: 45%;">
-                <div class="report-title">RELATÓRIO DE PRESENÇAS ({{ strtoupper($periodTypePt) }})</div>
-                @if($isBilingual)
-                    <div class="report-title-zh">考勤报告（{{ $periodTypeZh }}）</div>
-                @endif
-                <div class="report-sub">
-                    {!! $bi('Período', '期间') !!}: {{ \Carbon\Carbon::parse($period['start_date'])->format('d/m/Y') }}
-                    @if($period['start_date'] !== $period['end_date'])
-                        a {{ \Carbon\Carbon::parse($period['end_date'])->format('d/m/Y') }}
-                    @endif
-                    ({{ $period['days_count'] }} {!! $bi('dia(s)', '天') !!})
-                </div>
-            </td>
-        </tr>
-    </table>
+    @include('pdf.partials.company-header', [
+        'docTitle' => 'RELATÓRIO DE PRESENÇAS ('.strtoupper($periodTypePt).')',
+        'docTitleZh' => $isBilingual ? '考勤报告（'.$periodTypeZh.'）' : null,
+        'docMeta' => [
+            ($isBilingual ? 'Período / 期间: ' : 'Período: ')
+                .\Carbon\Carbon::parse($period['start_date'])->format('d/m/Y')
+                .($period['start_date'] !== $period['end_date'] ? ' a '.\Carbon\Carbon::parse($period['end_date'])->format('d/m/Y') : '')
+                .' ('.$period['days_count'].($isBilingual ? ' dia(s) / 天)' : ' dia(s))'),
+        ],
+        'rightWidth' => '44%',
+    ])
 
     <div class="filters-bar">
         <strong>{!! $bi('Filtros aplicados', '筛选条件') !!}:</strong>

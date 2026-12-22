@@ -92,22 +92,11 @@
     </style>
 </head>
 <body>
-    <div class="header">
-        <table class="header-table">
-            <tr>
-                <td>
-                    <div class="company-name">{{ $tenant?->name ?? config('app.name', 'HumanCore') }}</div>
-                    @if($tenant?->nif)
-                        <div class="company-meta">NIF: {{ $tenant->nif }}</div>
-                    @endif
-                </td>
-                <td>
-                    <div class="report-title">{{ $title }}</div>
-                    <div class="report-sub">{{ $subtitle }}</div>
-                </td>
-            </tr>
-        </table>
-    </div>
+    @include('pdf.partials.company-header', [
+        'docTitle' => $title,
+        'docSubtitle' => $subtitle,
+        'rightWidth' => '42%',
+    ])
 
     <div class="meta-bar">
         <span class="meta-pill">

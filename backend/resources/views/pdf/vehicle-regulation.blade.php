@@ -139,6 +139,11 @@
     $cell = static fn ($val) => (is_string($val) && trim($val) !== '') ? trim($val) : '××';
 @endphp
 
+@include('pdf.partials.company-header', [
+    'accentColor' => '#0f172a',
+    'compact' => true,
+])
+
 <div class="title-zh">外勤公务专用小轿车管理规章制度</div>
 <div class="title-pt">Regulamento de Gestão do Veículo Ligeiro ao Serviço Externo</div>
 <div class="subtitle-company">
