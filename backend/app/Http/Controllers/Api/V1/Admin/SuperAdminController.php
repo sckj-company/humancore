@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\UserTenantAccess;
 use App\Scopes\TenantScope;
 use App\Services\Audit\AuditService;
+use App\Services\CloudinaryService;
 use App\Services\SaaS\PlanEntitlementService;
 use App\Services\SaaS\TenantHierarchyService;
 use App\Services\SaaS\TenantProvisioningService;
@@ -1254,6 +1255,42 @@ class SuperAdminController extends BaseController
         return $this->success(
             $this->serializeTenantForSuperAdmin($this->loadTenantForSuperAdmin($tenant->fresh())),
             'Empresa atualizada com sucesso.',
+        );
+    }
+
+    public function uploadTenantLogo(Request $request, Tenant $tenant, CloudinaryService $cloudinary): JsonResponse
+    {
+        $this->authorize('update', $tenant);
+        if (! $request->user()->canAccessTenant($tenant->id)) {
+            return $this->error('Sem permissão para aceder à empresa solicitada.', 403);
+        }
+
+        $request->validate([
+            'logo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:4096'],
+        ]);
+
+        try {
+            $uploaded = $cloudinary->upload(
+                $request->file('logo'),
+                'humancore/tenants/'.$tenant->id.'/logos',
+                'image',
+            );
+        } catch (\Throwable $e) {
+            return $this->error($e->getMessage() ?: 'Não foi possível enviar o logo para o Cloudinary.', 500);
+        }
+
+        $previousLogo = $tenant->logo_path;
+        $tenant->update(['logo_path' => $uploaded['url']]);
+
+        if ($previousLogo && $previousLogo !== $uploaded['url'] && $cloudinary->isCloudinaryUrl($previousLogo)) {
+            $cloudinary->delete($previousLogo, 'image');
+        }
+
+        $this->flushTenantCaches($tenant->id);
+
+        return $this->success(
+            $this->serializeTenantForSuperAdmin($this->loadTenantForSuperAdmin($tenant->fresh())),
+            'Logo da empresa atualizado com sucesso.',
         );
     }
 

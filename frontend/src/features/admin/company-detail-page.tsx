@@ -31,6 +31,7 @@ import {
   Users,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { LogoUploadField } from '@/components/shared/logo-upload-field'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { hasPermission, useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
@@ -224,6 +225,8 @@ export function CompanyDetailPage() {
 
   const [editOpen, setEditOpen] = useState(false)
   const [editTab, setEditTab] = useState<'info' | 'address' | 'config'>('info')
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [logoRemoved, setLogoRemoved] = useState(false)
   const [showEditPassword, setShowEditPassword] = useState(false)
   const [editErrors, setEditErrors] = useState<Record<string, string>>({})
   const [form, setForm] = useState<EditCompanyForm>({
@@ -283,11 +286,20 @@ export function CompanyDetailPage() {
   }
 
   const updateMutation = useMutation({
-    mutationFn: (payload: Record<string, unknown>) =>
-      api.put<Tenant>(`superadmin/tenants/${id}`, payload),
+    mutationFn: async (payload: Record<string, unknown>) => {
+      const updated = await api.put<Tenant>(`superadmin/tenants/${id}`, payload)
+      if (logoFile) {
+        const fd = new FormData()
+        fd.append('logo', logoFile)
+        return await api.upload<Tenant>(`superadmin/tenants/${id}/logo`, fd)
+      }
+      return updated
+    },
     onSuccess: (updated) => {
       qc.setQueryData(['superadmin', 'tenants', id, 'detail'], updated)
       toast.success(t('superAdminPage.companyUpdated'))
+      setLogoFile(null)
+      setLogoRemoved(false)
       setEditOpen(false)
       invalidateAll()
     },
@@ -351,6 +363,8 @@ export function CompanyDetailPage() {
     })
     setEditErrors({})
     setEditTab('info')
+    setLogoFile(null)
+    setLogoRemoved(false)
     setShowEditPassword(false)
     setEditOpen(true)
   }
@@ -372,7 +386,7 @@ export function CompanyDetailPage() {
       email: form.email.trim() || null,
       billing_email: form.billing_email.trim() || null,
       website: form.website.trim() || null,
-      logo_path: form.logo_path.trim() || null,
+      logo_path: logoRemoved && !logoFile ? null : (form.logo_path.trim() || null),
       work_start_date: form.work_start_date || null,
       closure_date: form.closure_date || null,
       service_type: form.service_type || null,
@@ -1339,25 +1353,21 @@ export function CompanyDetailPage() {
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label>URL do Logo</Label>
-                  <div className="flex items-center gap-3">
-                    <Input
-                      type="url"
-                      placeholder="https://exemplo.com/logo.png"
-                      value={form.logo_path}
-                      onChange={(e) => setForm({ ...form, logo_path: e.target.value })}
-                    />
-                    {form.logo_path && /^https?:\/\/.+/i.test(form.logo_path.trim()) && (
-                      <img
-                        src={form.logo_path.trim()}
-                        alt="Pré-visualização do logo"
-                        className="h-9 w-9 shrink-0 rounded border bg-white object-contain p-0.5"
-                      />
-                    )}
-                  </div>
-                  {editErrors.logo_path && <p className="text-xs text-destructive">{editErrors.logo_path}</p>}
-                </div>
+                <LogoUploadField
+                  label="Logo da Empresa"
+                  currentUrl={form.logo_path || null}
+                  file={logoFile}
+                  removed={logoRemoved}
+                  onFileChange={(f) => {
+                    setLogoFile(f)
+                    if (f) setLogoRemoved(false)
+                  }}
+                  onRemove={() => {
+                    setLogoRemoved(true)
+                    setForm({ ...form, logo_path: '' })
+                  }}
+                  disabled={updateMutation.isPending}
+                />
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">

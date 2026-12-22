@@ -43,6 +43,7 @@ import {
   GitCompareArrows,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { LogoUploadField } from '@/components/shared/logo-upload-field'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { hasPermission, useAuthStore } from '@/stores/auth-store'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
@@ -455,6 +456,8 @@ export function SuperAdminPage({
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<Tenant | null>(null)
   const [form, setForm] = useState<TenantForm>(emptyForm)
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [logoRemoved, setLogoRemoved] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [activeTab, setActiveTab] = useState<'info' | 'address' | 'config' | 'admin'>('info')
 
@@ -574,6 +577,8 @@ export function SuperAdminPage({
   const openCreate = () => {
     setEditing(null)
     setForm(emptyForm)
+    setLogoFile(null)
+    setLogoRemoved(false)
     setErrors({})
     setShowFormInssPassword(false)
     setActiveTab('info')
@@ -582,6 +587,8 @@ export function SuperAdminPage({
 
   const openEdit = (t: Tenant) => {
     setEditing(t)
+    setLogoFile(null)
+    setLogoRemoved(false)
     setForm({
       name: t.name,
       slug: t.slug,
@@ -623,11 +630,11 @@ export function SuperAdminPage({
   }
 
   const saveTenant = useMutation({
-    mutationFn: (data: TenantForm) => {
+    mutationFn: async (data: TenantForm) => {
       const payload = {
         ...data,
         slug: data.slug?.trim() || undefined,
-        logo_path: data.logo_path?.trim() || null,
+        logo_path: logoRemoved && !logoFile ? null : (data.logo_path?.trim() || null),
         website: data.website?.trim() || null,
         work_start_date: data.work_start_date || null,
         closure_date: data.closure_date || null,
@@ -635,13 +642,23 @@ export function SuperAdminPage({
         inss_portal_number: data.inss_portal_number?.trim() || null,
         inss_portal_password: data.inss_portal_password || null,
       }
-      return editing
-        ? api.put<Tenant>(`superadmin/tenants/${editing.id}`, payload)
-        : api.post<Tenant>('superadmin/tenants', payload)
+      const saved = editing
+        ? await api.put<Tenant>(`superadmin/tenants/${editing.id}`, payload)
+        : await api.post<Tenant>('superadmin/tenants', payload)
+
+      if (logoFile && saved?.id) {
+        const fd = new FormData()
+        fd.append('logo', logoFile)
+        return await api.upload<Tenant>(`superadmin/tenants/${saved.id}/logo`, fd)
+      }
+
+      return saved
     },
     onSuccess: (createdTenant) => {
       const wasEditing = !!editing
       toast.success(wasEditing ? t('superAdminPage.companyUpdated') : t('superAdminPage.companyCreated'))
+      setLogoFile(null)
+      setLogoRemoved(false)
       setDialogOpen(false)
       if (!wasEditing) {
         setPage(1)
@@ -1728,8 +1745,16 @@ export function SuperAdminPage({
                               </td>
                               <td className="px-3 py-2.5">
                                 <div className="flex items-center gap-3">
-                                  <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary">
-                                    <Building2 className="h-4 w-4" />
+                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary/10 text-primary">
+                                    {tenantItem.logo_path ? (
+                                      <img
+                                        src={tenantItem.logo_path}
+                                        alt={tenantItem.name}
+                                        className="h-full w-full object-contain p-0.5"
+                                      />
+                                    ) : (
+                                      <Building2 className="h-4 w-4" />
+                                    )}
                                   </div>
                                   <div>
                                     <Link
@@ -2498,25 +2523,21 @@ export function SuperAdminPage({
                     <Input placeholder="https://empresa.ao" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
                     {errors.website && <p className="text-xs text-destructive">{errors.website}</p>}
                   </div>
-                  <div className="space-y-1.5">
-                    <Label>URL do Logo</Label>
-                    <div className="flex items-center gap-3">
-                      <Input
-                        type="url"
-                        placeholder="https://exemplo.com/logo.png"
-                        value={form.logo_path}
-                        onChange={(e) => setForm({ ...form, logo_path: e.target.value })}
-                      />
-                      {form.logo_path && /^https?:\/\/.+/i.test(form.logo_path.trim()) && (
-                        <img
-                          src={form.logo_path.trim()}
-                          alt="Pré-visualização do logo"
-                          className="h-9 w-9 shrink-0 rounded border bg-white object-contain p-0.5"
-                        />
-                      )}
-                    </div>
-                    {errors.logo_path && <p className="text-xs text-destructive">{errors.logo_path}</p>}
-                  </div>
+                  <LogoUploadField
+                    label="Logo da Empresa"
+                    currentUrl={form.logo_path || null}
+                    file={logoFile}
+                    removed={logoRemoved}
+                    onFileChange={(f) => {
+                      setLogoFile(f)
+                      if (f) setLogoRemoved(false)
+                    }}
+                    onRemove={() => {
+                      setLogoRemoved(true)
+                      setForm({ ...form, logo_path: '' })
+                    }}
+                    disabled={saveTenant.isPending}
+                  />
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">

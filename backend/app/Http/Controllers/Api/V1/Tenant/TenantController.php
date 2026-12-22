@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Tenant;
 
 use App\Http\Controllers\Api\V1\BaseController;
 use App\Http\Resources\V1\TenantResource;
+use App\Services\CloudinaryService;
 use App\Services\Tenant\TenantManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -60,6 +61,48 @@ class TenantController extends BaseController
         $tenant->update($data);
 
         return $this->success(new TenantResource($tenant->fresh()), 'Dados da empresa atualizados com sucesso.');
+    }
+
+    public function uploadCurrentLogo(Request $request, CloudinaryService $cloudinary): JsonResponse
+    {
+        $tenant = $this->tenantManager->get();
+
+        abort_if(! $tenant, 404, 'Empresa não encontrada.');
+
+        $user = $request->user();
+        $canManage = $user
+            && (
+                $user->hasAnyRole(['super-admin', 'admin', 'hr-manager'])
+                || $user->can('update_tenant')
+                || $user->can('manage_settings')
+            );
+
+        if (! $canManage) {
+            return $this->error('Sem permissão para atualizar os dados da empresa.', 403);
+        }
+
+        $request->validate([
+            'logo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:4096'],
+        ]);
+
+        try {
+            $uploaded = $cloudinary->upload(
+                $request->file('logo'),
+                'humancore/tenants/'.$tenant->id.'/logos',
+                'image',
+            );
+        } catch (\Throwable $e) {
+            return $this->error($e->getMessage() ?: 'Não foi possível enviar o logo para o Cloudinary.', 500);
+        }
+
+        $previousLogo = $tenant->logo_path;
+        $tenant->update(['logo_path' => $uploaded['url']]);
+
+        if ($previousLogo && $previousLogo !== $uploaded['url'] && $cloudinary->isCloudinaryUrl($previousLogo)) {
+            $cloudinary->delete($previousLogo, 'image');
+        }
+
+        return $this->success(new TenantResource($tenant->fresh()), 'Logo da empresa atualizado com sucesso.');
     }
 
     public function accessible(Request $request): JsonResponse

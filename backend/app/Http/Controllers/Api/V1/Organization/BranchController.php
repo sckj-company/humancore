@@ -7,6 +7,7 @@ use App\Http\Requests\V1\Organization\StoreBranchRequest;
 use App\Http\Requests\V1\Organization\UpdateBranchRequest;
 use App\Http\Resources\V1\BranchResource;
 use App\Models\Branch;
+use App\Services\CloudinaryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -47,6 +48,34 @@ class BranchController extends BaseController
         $branch->update($request->validated());
 
         return $this->success(new BranchResource($branch->fresh()), 'Filial atualizada com sucesso.');
+    }
+
+    public function uploadLogo(Request $request, Branch $branch, CloudinaryService $cloudinary): JsonResponse
+    {
+        $this->authorize('update', $branch);
+
+        $request->validate([
+            'logo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:4096'],
+        ]);
+
+        try {
+            $uploaded = $cloudinary->upload(
+                $request->file('logo'),
+                'humancore/tenants/'.$branch->tenant_id.'/branches/'.$branch->id.'/logos',
+                'image',
+            );
+        } catch (\Throwable $e) {
+            return $this->error($e->getMessage() ?: 'Não foi possível enviar o logo para o Cloudinary.', 500);
+        }
+
+        $previousLogo = $branch->logo_path;
+        $branch->update(['logo_path' => $uploaded['url']]);
+
+        if ($previousLogo && $previousLogo !== $uploaded['url'] && $cloudinary->isCloudinaryUrl($previousLogo)) {
+            $cloudinary->delete($previousLogo, 'image');
+        }
+
+        return $this->success(new BranchResource($branch->fresh()), 'Logo da filial atualizado com sucesso.');
     }
 
     public function destroy(Branch $branch): JsonResponse

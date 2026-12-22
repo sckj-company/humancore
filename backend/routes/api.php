@@ -91,6 +91,7 @@ Route::prefix('v1')->group(function () {
         // Empresa / subscrição / faturação própria
         Route::get('company', [TenantController::class, 'current']);
         Route::put('company', [TenantController::class, 'updateCurrent']);
+        Route::post('company/logo', [TenantController::class, 'uploadCurrentLogo']);
         Route::get('companies/accessible', [TenantController::class, 'accessible']);
         Route::get('company/subscription', [CompanyBillingController::class, 'subscription']);
         Route::get('company/billing/invoices', [CompanyBillingController::class, 'invoices']);
@@ -140,6 +141,7 @@ Route::prefix('v1')->group(function () {
             Route::post('tenants/export.pdf', [SuperAdminController::class, 'exportTenantsPdf']);
             Route::get('tenants/{tenant}', [SuperAdminController::class, 'showTenant']);
             Route::put('tenants/{tenant}', [SuperAdminController::class, 'updateTenant']);
+            Route::post('tenants/{tenant}/logo', [SuperAdminController::class, 'uploadTenantLogo']);
             Route::delete('tenants/{tenant}', [SuperAdminController::class, 'destroyTenant']);
             Route::get('tenants/{tenant}/subscription', [PlanController::class, 'tenantSubscription']);
             Route::put('tenants/{tenant}/subscription', [PlanController::class, 'updateTenantSubscription']);
@@ -234,6 +236,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('tenants', [PortfolioController::class, 'index']);
                 Route::post('tenants', [PortfolioController::class, 'store']);
                 Route::put('tenants/{managedTenant}', [PortfolioController::class, 'update']);
+                Route::post('tenants/{managedTenant}/logo', [PortfolioController::class, 'uploadLogo']);
                 Route::delete('tenants/{managedTenant}', [PortfolioController::class, 'revoke']);
                 Route::get('tenants/{managedTenant}/team-access', [PortfolioController::class, 'teamAccesses']);
                 Route::post('tenants/{managedTenant}/team-access', [PortfolioController::class, 'syncTeamAccess']);
@@ -260,6 +263,8 @@ Route::prefix('v1')->group(function () {
             Route::post('organization/external-team/platform-users', [ExternalTeamPermissionController::class, 'storePlatformUser']);
             Route::apiResource('branches', BranchController::class)
                 ->middleware(['plan.feature:branches', 'plan.quota:max_branches']);
+            Route::post('branches/{branch}/logo', [BranchController::class, 'uploadLogo'])
+                ->middleware(['plan.feature:branches']);
 
             // Regulamento Interno da Empresa
             Route::get('company/internal-regulation', [CompanyInternalRegulationController::class, 'show']);

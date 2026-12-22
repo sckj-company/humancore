@@ -42,8 +42,9 @@ import {
   useDeleteBranch,
   useEmployeesSummary,
 } from './api'
-import { getApiErrorMessage } from '@/lib/api'
+import { getApiErrorMessage, api } from '@/lib/api'
 import { toast } from 'sonner'
+import { LogoUploadField } from '@/components/shared/logo-upload-field'
 
 export function BranchesPage() {
   const { t } = useTranslation()
@@ -75,6 +76,8 @@ export function BranchesPage() {
     status: 'active',
   })
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [logoRemoved, setLogoRemoved] = useState(false)
 
   // Hooks
   const { data: branches, isLoading, isError, refetch } = useBranches()
@@ -104,12 +107,16 @@ export function BranchesPage() {
       status: 'active',
     })
     setFormErrors({})
+    setLogoFile(null)
+    setLogoRemoved(false)
     setIsDialogOpen(true)
   }
 
   // Open Edit Dialog
   const handleOpenEdit = (b: Branch) => {
     setEditingBranch(b)
+    setLogoFile(null)
+    setLogoRemoved(false)
     setFormData({
       name: b.name,
       code: b.code ?? '',
@@ -156,7 +163,7 @@ export function BranchesPage() {
     const normalizedPayload: BranchPayload = {
       ...formData,
       code: formData.code?.trim() || null,
-      logo_path: formData.logo_path?.trim() || null,
+      logo_path: logoRemoved && !logoFile ? null : (formData.logo_path?.trim() || null),
       address: formData.address?.trim() || null,
       city: formData.city?.trim() || null,
       province: formData.province?.trim() || null,
@@ -168,16 +175,30 @@ export function BranchesPage() {
     }
 
     try {
+      let savedBranch: Branch | undefined
       if (editingBranch) {
-        await updateMutation.mutateAsync({
+        savedBranch = await updateMutation.mutateAsync({
           id: editingBranch.id,
           data: normalizedPayload,
         })
-        toast.success(t('organizationPage.toast.updated', { entity: t('organizationPage.branches.singular') }))
       } else {
-        await createMutation.mutateAsync(normalizedPayload)
-        toast.success(t('organizationPage.toast.created', { entity: t('organizationPage.branches.singular') }))
+        savedBranch = await createMutation.mutateAsync(normalizedPayload)
       }
+
+      if (logoFile && savedBranch?.id) {
+        const fd = new FormData()
+        fd.append('logo', logoFile)
+        await api.upload<Branch>(`branches/${savedBranch.id}/logo`, fd)
+        await refetch()
+      }
+
+      toast.success(
+        editingBranch
+          ? t('organizationPage.toast.updated', { entity: t('organizationPage.branches.singular') })
+          : t('organizationPage.toast.created', { entity: t('organizationPage.branches.singular') }),
+      )
+      setLogoFile(null)
+      setLogoRemoved(false)
       setIsDialogOpen(false)
     } catch (err) {
       toast.error(getApiErrorMessage(err, t('organizationPage.toast.saveError', { entity: t('organizationPage.branches.singular') })))
@@ -457,31 +478,21 @@ export function BranchesPage() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="branch-logo">URL do Logo</Label>
-              <div className="flex items-center gap-3">
-                <Input
-                  id="branch-logo"
-                  type="url"
-                  value={formData.logo_path ?? ''}
-                  onChange={(e) => {
-                    setFormData((prev) => ({ ...prev, logo_path: e.target.value }))
-                    if (formErrors.logo_path) setFormErrors((prev) => ({ ...prev, logo_path: '' }))
-                  }}
-                  placeholder="https://exemplo.com/logo.png"
-                />
-                {formData.logo_path && /^https?:\/\/.+/i.test(formData.logo_path.trim()) && (
-                  <img
-                    src={formData.logo_path.trim()}
-                    alt="Pré-visualização do logo"
-                    className="h-9 w-9 shrink-0 rounded border bg-white object-contain p-0.5"
-                  />
-                )}
-              </div>
-              {formErrors.logo_path && (
-                <p className="text-xs text-destructive">{formErrors.logo_path}</p>
-              )}
-            </div>
+            <LogoUploadField
+              label="Logo da Filial"
+              currentUrl={formData.logo_path || null}
+              file={logoFile}
+              removed={logoRemoved}
+              onFileChange={(f) => {
+                setLogoFile(f)
+                if (f) setLogoRemoved(false)
+              }}
+              onRemove={() => {
+                setLogoRemoved(true)
+                setFormData((prev) => ({ ...prev, logo_path: '' }))
+              }}
+              disabled={isSaving}
+            />
 
             <div className="space-y-2">
               <Label htmlFor="branch-address">{t('organizationPage.branches.address')}</Label>

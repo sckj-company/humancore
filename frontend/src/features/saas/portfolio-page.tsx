@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { LogoUploadField } from '@/components/shared/logo-upload-field'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { PageHeader } from '@/components/shared/page-header'
 import { KpiCard } from '@/components/shared/kpi-card'
@@ -80,6 +81,8 @@ export function PortfolioPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [editingTenant, setEditingTenant] = useState<PortfolioDashboardResponse['items'][number] | null>(null)
   const [teamModalTenant, setTeamModalTenant] = useState<Tenant | null>(null)
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [logoRemoved, setLogoRemoved] = useState(false)
 
   const [form, setForm] = useState({
     name: '',
@@ -111,16 +114,25 @@ export function PortfolioPage() {
   })
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      api.post('portfolio/tenants', {
+    mutationFn: async () => {
+      const created = await api.post<Tenant>('portfolio/tenants', {
         ...form,
         logo_path: form.logo_path.trim() || null,
         website: form.website.trim() || null,
         address: form.address.trim() || null,
         postal_code: form.postal_code.trim() || null,
-      }),
+      })
+      if (logoFile && created?.id) {
+        const fd = new FormData()
+        fd.append('logo', logoFile)
+        return await api.upload<Tenant>(`portfolio/tenants/${created.id}/logo`, fd)
+      }
+      return created
+    },
     onSuccess: () => {
       toast.success(t('saas.portfolio.toastCreated'))
+      setLogoFile(null)
+      setLogoRemoved(false)
       setCreateOpen(false)
       setForm({
         name: '',
@@ -145,12 +157,12 @@ export function PortfolioPage() {
   })
 
   const updateMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!editingTenant) throw new Error('Invalid tenant')
-      return api.put(`portfolio/tenants/${editingTenant.tenant.id}`, {
+      const updated = await api.put(`portfolio/tenants/${editingTenant.tenant.id}`, {
         name: form.name,
         tax_id: form.tax_id || null,
-        logo_path: form.logo_path.trim() || null,
+        logo_path: logoRemoved && !logoFile ? null : (form.logo_path.trim() || null),
         email: form.email || null,
         phone: form.phone || null,
         website: form.website.trim() || null,
@@ -161,9 +173,17 @@ export function PortfolioPage() {
         relationship_type: form.relationship_type,
         notes: form.notes || null,
       })
+      if (logoFile) {
+        const fd = new FormData()
+        fd.append('logo', logoFile)
+        await api.upload<Tenant>(`portfolio/tenants/${editingTenant.tenant.id}/logo`, fd)
+      }
+      return updated
     },
     onSuccess: () => {
       toast.success(t('saas.portfolio.toastUpdated'))
+      setLogoFile(null)
+      setLogoRemoved(false)
       setEditingTenant(null)
       qc.invalidateQueries({ queryKey: ['portfolio'] })
     },
@@ -275,14 +295,23 @@ export function PortfolioPage() {
                 <Card key={item.relationship_id} className="border-border/80">
                   <CardHeader className="pb-2">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <CardTitle className="text-base">{item.tenant.name}</CardTitle>
-                        <p className="text-xs text-muted-foreground">
-                          {t('saas.portfolio.nifLabel')}: {item.tenant.tax_id || '—'} •{' '}
-                          {t(`saas.relationshipTypes.${item.relationship_type}`, {
-                            defaultValue: item.relationship_type.toUpperCase(),
-                          })}
-                        </p>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/10 text-primary">
+                          {item.tenant.logo_path ? (
+                            <img src={item.tenant.logo_path} alt={item.tenant.name} className="h-full w-full object-contain p-1" />
+                          ) : (
+                            <Building2 className="h-5 w-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <CardTitle className="text-base truncate">{item.tenant.name}</CardTitle>
+                          <p className="text-xs text-muted-foreground">
+                            {t('saas.portfolio.nifLabel')}: {item.tenant.tax_id || '—'} •{' '}
+                            {t(`saas.relationshipTypes.${item.relationship_type}`, {
+                              defaultValue: item.relationship_type.toUpperCase(),
+                            })}
+                          </p>
+                        </div>
                       </div>
                       <Badge variant={item.relationship_status === 'active' ? 'default' : 'outline'}>
                         {t(`saas.statuses.${item.relationship_status}`, { defaultValue: item.relationship_status })}
@@ -326,6 +355,8 @@ export function PortfolioPage() {
                         variant="outline"
                         onClick={() => {
                           setEditingTenant(item)
+                          setLogoFile(null)
+                          setLogoRemoved(false)
                           setForm({
                             name: item.tenant.name,
                             tax_id: item.tenant.tax_id ?? '',
@@ -436,22 +467,21 @@ export function PortfolioPage() {
                 <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Rua, bairro, edifício" />
               </div>
               <div className="space-y-1 sm:col-span-2">
-                <Label>URL do Logo</Label>
-                <div className="flex items-center gap-3">
-                  <Input
-                    type="url"
-                    placeholder="https://exemplo.com/logo.png"
-                    value={form.logo_path}
-                    onChange={(e) => setForm({ ...form, logo_path: e.target.value })}
-                  />
-                  {form.logo_path && /^https?:\/\/.+/i.test(form.logo_path.trim()) && (
-                    <img
-                      src={form.logo_path.trim()}
-                      alt="Pré-visualização do logo"
-                      className="h-9 w-9 shrink-0 rounded border bg-white object-contain p-0.5"
-                    />
-                  )}
-                </div>
+                <LogoUploadField
+                  label="Logo da Empresa"
+                  currentUrl={form.logo_path || null}
+                  file={logoFile}
+                  removed={logoRemoved}
+                  onFileChange={(f) => {
+                    setLogoFile(f)
+                    if (f) setLogoRemoved(false)
+                  }}
+                  onRemove={() => {
+                    setLogoRemoved(true)
+                    setForm({ ...form, logo_path: '' })
+                  }}
+                  disabled={createMutation.isPending || updateMutation.isPending}
+                />
               </div>
             </div>
 

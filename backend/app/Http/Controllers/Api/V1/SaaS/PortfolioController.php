@@ -13,6 +13,7 @@ use App\Models\TenantRelationship;
 use App\Models\User;
 use App\Models\UserTenantAccess;
 use App\Scopes\TenantScope;
+use App\Services\CloudinaryService;
 use App\Services\SaaS\PlanEntitlementService;
 use App\Services\SaaS\TenantHierarchyService;
 use App\Services\Tenant\TenantManager;
@@ -264,6 +265,41 @@ class PortfolioController extends BaseController
             'tenant' => (new TenantResource($managedTenant->fresh()))->resolve(),
             'relationship' => $relationship->fresh(),
         ], 'Empresa gerida atualizada com sucesso.');
+    }
+
+    public function uploadLogo(Request $request, Tenant $managedTenant, CloudinaryService $cloudinary): JsonResponse
+    {
+        $manager = $this->resolveAuthorizedManager($request);
+        $this->findOwnedRelationship($manager, $managedTenant);
+
+        $request->validate([
+            'logo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:4096'],
+        ]);
+
+        try {
+            $uploaded = $cloudinary->upload(
+                $request->file('logo'),
+                'humancore/tenants/'.$managedTenant->id.'/logos',
+                'image',
+            );
+        } catch (\Throwable $e) {
+            return $this->error($e->getMessage() ?: 'Não foi possível enviar o logo para o Cloudinary.', 500);
+        }
+
+        $previousLogo = $managedTenant->logo_path;
+        $managedTenant->update(['logo_path' => $uploaded['url']]);
+
+        if ($previousLogo && $previousLogo !== $uploaded['url'] && $cloudinary->isCloudinaryUrl($previousLogo)) {
+            $cloudinary->delete($previousLogo, 'image');
+        }
+
+        $this->entitlementService->clearCacheForTenant($managedTenant->id);
+        Cache::forever('executive_dashboard:tenant_version', (int) Cache::get('executive_dashboard:tenant_version', 0) + 1);
+
+        return $this->success(
+            (new TenantResource($managedTenant->fresh()))->resolve(),
+            'Logo da empresa gerida atualizado com sucesso.',
+        );
     }
 
     public function revoke(Request $request, Tenant $managedTenant): JsonResponse
