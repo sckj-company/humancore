@@ -466,7 +466,7 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
               <Select value={deptForm.shift_id} onValueChange={(v) => setDeptForm((p) => ({ ...p, shift_id: v }))}>
                 <SelectTrigger><SelectValue placeholder="Selecionar turno" /></SelectTrigger>
                 <SelectContent>
-                  {shifts.map((s) => (
+                  {(shiftsQuery.data?.data ?? []).map((s) => (
                     <SelectItem key={s.id} value={String(s.id)}>
                       {s.name} ({s.start_time}–{s.end_time})
                     </SelectItem>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Car, Download, FileSearch, FileText, ImageIcon, Loader2, Package, PackagePlus, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react'
+import { Car, Download, FileDown, FileSearch, FileText, ImageIcon, Loader2, Package, PackagePlus, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -71,6 +71,7 @@ interface DraftAssetItem {
   asset_code: string
   serial_number: string
   condition: string
+  status?: string
   estimated_value: string
   image_url: string
   notes: string

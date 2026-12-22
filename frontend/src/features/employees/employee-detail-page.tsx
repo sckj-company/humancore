@@ -1237,7 +1237,7 @@ export function EmployeeDetailPage() {
             </Button>
           </CardHeader>
           <CardContent>
-            <EmployeeDocumentsPanel employeeId={data.id} canManage={canEdit} />
+            <EmployeeDocumentsPanel employeeId={data.id} canManage={hasPermission(user, 'update_employee')} />
           </CardContent>
         </Card>
       </div>
