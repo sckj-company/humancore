@@ -278,6 +278,7 @@ export function BenefitsPage({ embeddedEmployee }: { embeddedEmployee?: { id: nu
           benefits.data?.meta
             ? {
                 page: benefits.data.meta.current_page,
+                perPage: benefits.data.meta.per_page,
                 lastPage: benefits.data.meta.last_page,
                 total: benefits.data.meta.total,
                 onPageChange: setPage,

@@ -157,6 +157,7 @@ export function PayslipsPage() {
           payslips?.meta
             ? {
                 page: payslips.meta.current_page,
+                perPage: payslips.meta.per_page,
                 lastPage: payslips.meta.last_page,
                 total: payslips.meta.total,
                 onPageChange: setPage,

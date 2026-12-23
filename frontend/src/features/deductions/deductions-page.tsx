@@ -418,6 +418,7 @@ export function DeductionsPage({
           deductions.data?.meta
             ? {
                 page: deductions.data.meta.current_page,
+                perPage: deductions.data.meta.per_page,
                 lastPage: deductions.data.meta.last_page,
                 total: deductions.data.meta.total,
                 onPageChange: setPage,

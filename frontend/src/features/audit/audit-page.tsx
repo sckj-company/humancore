@@ -145,6 +145,7 @@ export function AuditPage() {
           data?.meta
             ? {
                 page: data.meta.current_page,
+                perPage: data.meta.per_page,
                 lastPage: data.meta.last_page,
                 total: data.meta.total,
                 onPageChange: setPage,
