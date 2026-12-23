@@ -16,8 +16,7 @@ class EmployeeScheduleController extends BaseController
     {
         $this->authorize('viewAny', EmployeeSchedule::class);
 
-        $schedules = EmployeeSchedule::query()
-            ->with(['employee:id,first_name,last_name,employee_code', 'shift:id,name,code,start_time,end_time,color,working_days,work_hours'])
+        $baseQuery = EmployeeSchedule::query()
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->filled('shift_id'), fn ($q) => $q->where('shift_id', $request->integer('shift_id')))
             ->when($request->filled('is_active'), fn ($q) => $q->where('is_active', $request->boolean('is_active')))
@@ -28,7 +27,28 @@ class EmployeeScheduleController extends BaseController
                         ->orWhere('last_name', 'like', "%{$term}%")
                         ->orWhere('employee_code', 'like', "%{$term}%");
                 });
-            })
+            });
+
+        $summaryRow = (clone $baseQuery)
+            ->selectRaw('
+                COUNT(*) as total_records,
+                COUNT(DISTINCT employee_id) as unique_employees,
+                COUNT(DISTINCT shift_id) as unique_shifts,
+                SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active_count,
+                SUM(CASE WHEN is_active = 0 OR is_active IS NULL THEN 1 ELSE 0 END) as inactive_count
+            ')
+            ->first();
+
+        $summary = [
+            'total_records' => (int) ($summaryRow->total_records ?? 0),
+            'unique_employees' => (int) ($summaryRow->unique_employees ?? 0),
+            'unique_shifts' => (int) ($summaryRow->unique_shifts ?? 0),
+            'active_count' => (int) ($summaryRow->active_count ?? 0),
+            'inactive_count' => (int) ($summaryRow->inactive_count ?? 0),
+        ];
+
+        $schedules = (clone $baseQuery)
+            ->with(['employee:id,first_name,last_name,employee_code', 'shift:id,name,code,start_time,end_time,color,working_days,work_hours'])
             ->orderByDesc('effective_from')
             ->paginate($request->integer('per_page', 15));
 
@@ -57,7 +77,31 @@ class EmployeeScheduleController extends BaseController
                 'work_hours' => $s->shift->work_hours !== null ? (float) $s->shift->work_hours : null,
             ] : null,
             'created_at' => $s->created_at?->toIso8601String(),
-        ]));
+        ]), extra: ['summary' => $summary]);
+    }
+
+    public function bulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $schedules = EmployeeSchedule::query()
+            ->whereIn('id', $validated['ids'])
+            ->get();
+
+        foreach ($schedules as $schedule) {
+            $this->authorize('delete', $schedule);
+        }
+
+        $deleted = 0;
+        foreach ($schedules as $schedule) {
+            $schedule->delete();
+            $deleted++;
+        }
+
+        return $this->success(['deleted_count' => $deleted], "{$deleted} escala(s) eliminada(s) com sucesso.");
     }
 
     public function store(Request $request): JsonResponse

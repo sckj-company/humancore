@@ -109,8 +109,7 @@ class LeaveController extends BaseController
         $this->authorize('viewAny', LeaveRequest::class);
         $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
 
-        $requests = LeaveRequest::query()
-            ->with(['employee', 'leaveType', 'approvedBy'])
+        $baseQuery = LeaveRequest::query()
             ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->string('status')->toString(), fn ($q, $s) => $q->where('status', $s))
@@ -123,6 +122,7 @@ class LeaveController extends BaseController
                 }
             })
             ->when($request->has('is_justified') && $request->input('is_justified') !== '', fn ($q) => $q->where('is_justified', $request->boolean('is_justified')))
+            ->when($request->has('deduct_from_salary') && $request->input('deduct_from_salary') !== '', fn ($q) => $q->where('deduct_from_salary', $request->boolean('deduct_from_salary')))
             ->when($request->filled('date_from'), fn ($q) => $q->whereDate('end_date', '>=', $request->string('date_from')->toString()))
             ->when($request->filled('date_to'), fn ($q) => $q->whereDate('start_date', '<=', $request->string('date_to')->toString()))
             ->when($request->filled('search'), function ($q) use ($request) {
@@ -135,11 +135,117 @@ class LeaveController extends BaseController
                                 ->orWhere('employee_code', 'like', "%{$term}%");
                         });
                 });
-            })
+            });
+
+        $summaryRow = (clone $baseQuery)
+            ->selectRaw("
+                COUNT(*) as total_records,
+                COUNT(DISTINCT employee_id) as unique_employees,
+                COALESCE(SUM(total_days), 0) as total_days,
+                SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as approved_count,
+                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_count,
+                SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) as rejected_count,
+                SUM(CASE WHEN deduct_from_salary = 1 THEN 1 ELSE 0 END) as deduct_count,
+                SUM(CASE WHEN deduct_from_salary = 0 OR deduct_from_salary IS NULL THEN 1 ELSE 0 END) as no_deduct_count
+            ")
+            ->first();
+
+        $summary = [
+            'total_records' => (int) ($summaryRow->total_records ?? 0),
+            'unique_employees' => (int) ($summaryRow->unique_employees ?? 0),
+            'total_days' => round((float) ($summaryRow->total_days ?? 0), 2),
+            'approved_count' => (int) ($summaryRow->approved_count ?? 0),
+            'pending_count' => (int) ($summaryRow->pending_count ?? 0),
+            'rejected_count' => (int) ($summaryRow->rejected_count ?? 0),
+            'deduct_count' => (int) ($summaryRow->deduct_count ?? 0),
+            'no_deduct_count' => (int) ($summaryRow->no_deduct_count ?? 0),
+        ];
+
+        $requests = (clone $baseQuery)
+            ->with(['employee', 'leaveType', 'approvedBy'])
             ->orderByDesc('created_at')
             ->paginate($request->integer('per_page', 20));
 
-        return $this->paginated(LeaveRequestResource::collection($requests));
+        return $this->paginated(LeaveRequestResource::collection($requests), extra: ['summary' => $summary]);
+    }
+
+    public function destroy(LeaveRequest $leave): JsonResponse
+    {
+        $this->authorize('delete', $leave);
+
+        $wasApproved = $leave->status === 'approved';
+        $tenantId = (int) $leave->tenant_id;
+        $employeeId = (int) $leave->employee_id;
+        $startDate = $leave->start_date?->toDateString();
+        $endDate = $leave->end_date?->toDateString();
+
+        $leave->delete();
+
+        if ($wasApproved && $startDate && $endDate) {
+            \App\Services\Import\Attendance\ExcelSheetHelper::markAffectedPayrollOutdated(
+                tenantId: $tenantId,
+                employeeIds: [$employeeId],
+                minDate: $startDate,
+                maxDate: $endDate,
+                reason: 'Registo de folga/férias eliminado após o cálculo da folha.'
+            );
+        }
+
+        return $this->success(null, 'Registo eliminado com sucesso.');
+    }
+
+    public function bulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+
+        $leaves = LeaveRequest::query()
+            ->whereIn('id', $validated['ids'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
+            ->get();
+
+        foreach ($leaves as $leave) {
+            $this->authorize('delete', $leave);
+        }
+
+        $approvedEmployeeIds = [];
+        $minDate = null;
+        $maxDate = null;
+        $tenantId = null;
+        $deleted = 0;
+
+        foreach ($leaves as $leave) {
+            if ($leave->status === 'approved') {
+                $tenantId ??= (int) $leave->tenant_id;
+                $approvedEmployeeIds[] = (int) $leave->employee_id;
+                $s = $leave->start_date?->toDateString();
+                $e = $leave->end_date?->toDateString();
+                if ($s && ($minDate === null || $s < $minDate)) {
+                    $minDate = $s;
+                }
+                if ($e && ($maxDate === null || $e > $maxDate)) {
+                    $maxDate = $e;
+                }
+            }
+            $leave->delete();
+            $deleted++;
+        }
+
+        if ($tenantId !== null && ! empty($approvedEmployeeIds) && $minDate && $maxDate) {
+            \App\Services\Import\Attendance\ExcelSheetHelper::markAffectedPayrollOutdated(
+                tenantId: $tenantId,
+                employeeIds: $approvedEmployeeIds,
+                minDate: $minDate,
+                maxDate: $maxDate,
+                reason: 'Registos de folga/férias eliminados em massa após o cálculo da folha.'
+            );
+        }
+
+        return $this->success(['deleted_count' => $deleted], "{$deleted} registo(s) eliminado(s) com sucesso.");
     }
 
     public function myRequests(Request $request): JsonResponse

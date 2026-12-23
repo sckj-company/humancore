@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, CheckCircle2, FileDown, Loader2, Plus } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Clock, FileDown, Loader2, Plus, Receipt, Trash2, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { KpiCard } from '@/components/shared/kpi-card'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { PaginationBar } from '@/components/shared/pagination-bar'
@@ -47,6 +48,18 @@ interface AttendanceRow {
   employee?: { id: number; full_name: string; employee_code: string }
 }
 
+interface AttendanceSummary {
+  total_records: number
+  unique_employees: number
+  present_count: number
+  late_count: number
+  absent_count: number
+  deduct_count: number
+  no_deduct_count: number
+  total_late_minutes: number
+  total_overtime_minutes: number
+}
+
 interface AttendanceFilteredPageProps {
   statusFilter: 'late' | 'absent'
   embeddedEmployee?: { id: number; full_name: string }
@@ -63,6 +76,7 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
   const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const [deductFilter, setDeductFilter] = useState<'all' | '1' | '0'>('all')
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(30)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
@@ -87,7 +101,7 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
 
   useEffect(() => {
     setPage(1)
-  }, [search, employeeId, dateFrom, dateTo])
+  }, [search, employeeId, dateFrom, dateTo, deductFilter])
 
   const { data: scheduleData } = useQuery({
     queryKey: ['attendance-filtered-schedules', manualForm.employee_id],
@@ -109,18 +123,48 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
   }, [manualShifts.length, manualForm.employee_id, manualForm.date])
 
   const query = useQuery({
-    queryKey: ['attendance-filtered', statusFilter, search, employeeId, dateFrom, dateTo, page, perPage],
+    queryKey: ['attendance-filtered', statusFilter, search, employeeId, dateFrom, dateTo, deductFilter, page, perPage],
     queryFn: () =>
-      api.get<Paginated<AttendanceRow>>('attendance', {
+      api.get<Paginated<AttendanceRow> & { summary?: AttendanceSummary }>('attendance', {
         status: statusFilter,
         search: search || undefined,
         employee_id: employeeId ? Number(employeeId) : undefined,
         date_from: dateFrom || undefined,
         date_to: dateTo || undefined,
+        deduct_from_salary: deductFilter !== 'all' ? deductFilter : undefined,
         page,
         per_page: perPage,
       }),
   })
+
+  const deleteOneMutation = useMutation({
+    mutationFn: (id: number) => api.delete(`attendance/${id}`),
+    onSuccess: (_res, id) => {
+      toast.success('Registo eliminado com sucesso.')
+      setSelectedIds((prev) => prev.filter((x) => x !== id))
+      qc.invalidateQueries({ queryKey: ['attendance-filtered'] })
+      qc.invalidateQueries({ queryKey: ['attendance'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao eliminar registo.')),
+  })
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids: number[]) => api.post<{ deleted_count: number }>('attendance/bulk-delete', { ids }),
+    onSuccess: (res) => {
+      toast.success(`${res.deleted_count} registo(s) eliminado(s) com sucesso.`)
+      setSelectedIds([])
+      qc.invalidateQueries({ queryKey: ['attendance-filtered'] })
+      qc.invalidateQueries({ queryKey: ['attendance'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao eliminar registos selecionados.')),
+  })
+
+  const handleBulkDelete = () => {
+    if (selectedIds.length === 0) return
+    if (window.confirm(`Tem a certeza que deseja eliminar os ${selectedIds.length} registo(s) selecionado(s)? Esta ação não pode ser desfeita.`)) {
+      bulkDeleteMutation.mutate(selectedIds)
+    }
+  }
 
   const createManual = useMutation({
     mutationFn: () =>
@@ -182,6 +226,20 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
                   search: search || undefined,
                 }}
               />
+              {canManage && selectedIds.length > 0 && (
+                <Button
+                  variant="destructive"
+                  onClick={handleBulkDelete}
+                  disabled={bulkDeleteMutation.isPending}
+                >
+                  {bulkDeleteMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="mr-2 h-4 w-4" />
+                  )}
+                  Eliminar ({selectedIds.length})
+                </Button>
+              )}
               {canManage && (
                 <>
                   <ContextualImportModal
@@ -258,8 +316,62 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
             <Label className="text-xs">{t('attendanceFilteredPage.to')}</Label>
             <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-[150px]" />
           </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Desconto</Label>
+            <Select value={deductFilter} onValueChange={(v) => setDeductFilter(v as 'all' | '1' | '0')}>
+              <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="1">Com desconto</SelectItem>
+                <SelectItem value="0">Sem desconto</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardContent>
       </Card>
+
+      {query.data?.summary && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard
+            label={isLate ? 'Total de Atrasos' : 'Total de Faltas'}
+            value={query.data.summary.total_records}
+            subtitle={`${query.data.summary.unique_employees} funcionário(s)`}
+            icon={Users}
+            accent="primary"
+          />
+          {isLate ? (
+            <KpiCard
+              label="Minutos de Atraso"
+              value={`${query.data.summary.total_late_minutes} min`}
+              subtitle={`${(query.data.summary.total_late_minutes / 60).toFixed(1)} horas acumuladas`}
+              icon={Clock}
+              accent="warning"
+            />
+          ) : (
+            <KpiCard
+              label="Funcionários Afetados"
+              value={query.data.summary.unique_employees}
+              subtitle="Com falta no filtro atual"
+              icon={AlertCircle}
+              accent="warning"
+            />
+          )}
+          <KpiCard
+            label="Com Desconto"
+            value={query.data.summary.deduct_count}
+            subtitle="Deduz do salário/bónus"
+            icon={Receipt}
+            accent="destructive"
+          />
+          <KpiCard
+            label="Sem Desconto"
+            value={query.data.summary.no_deduct_count}
+            subtitle="Sem impacto salarial"
+            icon={CheckCircle2}
+            accent="success"
+          />
+        </div>
+      )}
 
       {query.isLoading && <LoadingState />}
       {query.isError && <ErrorState message={t('attendanceFilteredPage.loadError')} onRetry={query.refetch} />}
@@ -284,7 +396,8 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
                     <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colDate')}</th>
                     <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colShift')}</th>
                     <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colClockInOut')}</th>
-                    <th className="px-4 py-3 font-medium text-right">{isLate ? t('attendanceFilteredPage.colLate') : t('attendanceFilteredPage.colSalaryDeduction')}</th>
+                    {isLate && <th className="px-4 py-3 font-medium text-right">{t('attendanceFilteredPage.colLate')}</th>}
+                    <th className="px-4 py-3 font-medium text-center">{t('attendanceFilteredPage.colSalaryDeduction')}</th>
                     <th className="px-4 py-3 font-medium">{t('attendanceFilteredPage.colNotes')}</th>
                     <th className="px-4 py-3 font-medium text-right">{t('attendanceFilteredPage.colReceipt')}</th>
                   </tr>
@@ -308,16 +421,17 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
                       <td className="px-4 py-3 text-muted-foreground">
                         {r.clock_in ? r.clock_in.slice(0, 5) : '—'} – {r.clock_out ? r.clock_out.slice(0, 5) : '—'}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        {isLate ? (
+                      {isLate && (
+                        <td className="px-4 py-3 text-right">
                           <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30">
                             {t('attendanceFilteredPage.minutesShort', { min: r.late_minutes })}
                           </Badge>
-                        ) : (
-                          <Badge variant={r.deduct_from_salary ? 'destructive' : 'secondary'}>
-                            {r.deduct_from_salary ? t('attendanceFilteredPage.withDeduction') : t('attendanceFilteredPage.withoutDeduction')}
-                          </Badge>
-                        )}
+                        </td>
+                      )}
+                      <td className="px-4 py-3 text-center">
+                        <Badge variant={r.deduct_from_salary ? 'destructive' : 'secondary'}>
+                          {r.deduct_from_salary ? t('attendanceFilteredPage.withDeduction') : t('attendanceFilteredPage.withoutDeduction')}
+                        </Badge>
                       </td>
                       <td className="px-4 py-3 max-w-[220px] truncate text-xs text-muted-foreground">
                         {r.notes || '—'}
@@ -348,6 +462,23 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
                             <CheckCircle2 className="h-4 w-4 text-success" />
                           ) : (
                             <AlertCircle className="h-4 w-4 text-muted-foreground/40" />
+                          )}
+                          {canManage && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-destructive"
+                              title="Eliminar registo"
+                              disabled={deleteOneMutation.isPending}
+                              onClick={() => {
+                                if (window.confirm(`Eliminar este registo de ${r.employee?.full_name ?? `#${r.employee_id}`} (${r.date})?`)) {
+                                  deleteOneMutation.mutate(r.id)
+                                }
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           )}
                         </div>
                       </td>

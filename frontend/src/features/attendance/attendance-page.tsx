@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, Clock, ExternalLink, FileText, Filter, Fingerprint, Loader2, LogIn, LogOut, Pencil, Plus, Upload } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Clock, ExternalLink, FileText, Filter, Fingerprint, Loader2, LogIn, LogOut, Pencil, Plus, Receipt, Trash2, Upload, Users } from 'lucide-react'
 import { BiometricDevicesPanel } from './biometric-devices-panel'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
@@ -18,6 +18,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { KpiCard } from '@/components/shared/kpi-card'
 import { PaginationBar } from '@/components/shared/pagination-bar'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
@@ -33,6 +34,18 @@ const statusStyle: Record<string, string> = {
   justified: 'bg-info/10 text-info',
   sick: 'bg-warning/10 text-warning',
   vacation: 'bg-muted text-muted-foreground',
+}
+
+interface AttendanceSummary {
+  total_records: number
+  unique_employees: number
+  present_count: number
+  late_count: number
+  absent_count: number
+  deduct_count: number
+  no_deduct_count: number
+  total_late_minutes: number
+  total_overtime_minutes: number
 }
 
 interface AttendanceDTO {
@@ -419,6 +432,7 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
   })
   const queryClient = useQueryClient()
 
+  const [deductFilter, setDeductFilter] = useState<'all' | '1' | '0'>('all')
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(30)
 
@@ -431,16 +445,39 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
 
   useEffect(() => {
     setPage(1)
-  }, [status, employeeFilter, search])
+  }, [status, employeeFilter, search, deductFilter])
 
   const params: Record<string, string | number> = { page, per_page: perPage }
   if (status !== 'all') params.status = status
   if (employeeFilter) params.employee_id = Number(employeeFilter)
   if (search) params.search = search
+  if (deductFilter !== 'all') params.deduct_from_salary = deductFilter
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['attendance', params],
-    queryFn: () => api.get<Paginated<AttendanceDTO>>('attendance', params),
+    queryFn: () => api.get<Paginated<AttendanceDTO> & { summary?: AttendanceSummary }>('attendance', params),
+  })
+
+  const deleteOneMutation = useMutation({
+    mutationFn: (id: number) => api.delete(`attendance/${id}`),
+    onSuccess: (_res, id) => {
+      toast.success('Registo de presença eliminado com sucesso.')
+      setSelectedIds((prev) => prev.filter((x) => x !== id))
+      queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance-filtered'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao eliminar registo de presença.')),
+  })
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids: number[]) => api.post<{ deleted_count: number }>('attendance/bulk-delete', { ids }),
+    onSuccess: (res) => {
+      toast.success(`${res.deleted_count} registo(s) eliminado(s) com sucesso.`)
+      setSelectedIds([])
+      queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance-filtered'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao eliminar registos selecionados.')),
   })
   const { data: scheduleData, isLoading: isLoadingEditSchedules } = useQuery({
     queryKey: ['attendance-editor-schedules', editing?.employee_id],
@@ -604,8 +641,38 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
                   </SelectContent>
                 </Select>
               </div>
+              <div className="w-44">
+                <Select value={deductFilter} onValueChange={(v) => setDeductFilter(v as 'all' | '1' | '0')}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Desconto" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos (Desconto)</SelectItem>
+                    <SelectItem value="1">Com desconto</SelectItem>
+                    <SelectItem value="0">Sem desconto</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {selectedIds.length > 0 && (
+                <Button
+                  variant="destructive"
+                  disabled={bulkDeleteMutation.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Tem a certeza que deseja eliminar os ${selectedIds.length} registo(s) selecionado(s)?`)) {
+                      bulkDeleteMutation.mutate(selectedIds)
+                    }
+                  }}
+                >
+                  {bulkDeleteMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="mr-2 h-4 w-4" />
+                  )}
+                  Eliminar ({selectedIds.length})
+                </Button>
+              )}
               <ReportExportBar
                 endpoint="attendance/list-report.pdf"
                 filenamePrefix="relatorio-presencas"
@@ -625,6 +692,39 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
           </div>
         </CardContent>
       </Card>
+
+      {data?.summary && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard
+            label="Total de Registos"
+            value={data.summary.total_records}
+            subtitle={`${data.summary.unique_employees} funcionário(s)`}
+            icon={Users}
+            accent="primary"
+          />
+          <KpiCard
+            label="Atrasos / Faltas"
+            value={`${data.summary.late_count} / ${data.summary.absent_count}`}
+            subtitle={`${data.summary.total_late_minutes} min de atraso`}
+            icon={AlertCircle}
+            accent="warning"
+          />
+          <KpiCard
+            label="Com Desconto"
+            value={data.summary.deduct_count}
+            subtitle="Deduz do salário/bónus"
+            icon={Receipt}
+            accent="destructive"
+          />
+          <KpiCard
+            label="Sem Desconto"
+            value={data.summary.no_deduct_count}
+            subtitle="Sem impacto salarial"
+            icon={CheckCircle2}
+            accent="success"
+          />
+        </div>
+      )}
 
       {isLoading && <LoadingState />}
       {isError && <ErrorState message="Não foi possível carregar as presenças." onRetry={refetch} />}
@@ -653,6 +753,7 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
                     <th className="px-6 py-3 font-medium text-right">{t('employeeDetail.text.overtime')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('attendance.overtimeAmount')}</th>
                     <th className="px-6 py-3 font-medium text-right">Atraso</th>
+                    <th className="px-6 py-3 font-medium text-center">Desconto</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.status')}</th>
                     <th className="px-6 py-3 font-medium text-right">Comprovativo Atraso</th>
                     <th className="px-6 py-3 font-medium text-right">Ajustar</th>
@@ -699,6 +800,11 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
+                      <td className="px-6 py-3 text-center">
+                        <Badge variant={r.deduct_from_salary ? 'destructive' : 'secondary'}>
+                          {r.deduct_from_salary ? 'Com desconto' : 'Sem desconto'}
+                        </Badge>
+                      </td>
                       <td className="px-6 py-3 text-right">
                         <Badge className={statusStyle[r.status] ?? ''} variant="secondary">
                           {r.status}
@@ -711,12 +817,28 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
                         />
                       </td>
                       <td className="px-6 py-3 text-right">
-                        <Button size="icon-sm" variant="ghost" aria-label={t('common.edit')} onClick={() => {
-                          setEditing(r)
-                          setEditForm({ clock_in: r.clock_in ?? '', clock_out: r.clock_out ?? '', status: r.status, notes: r.notes ?? '', shift_id: r.shift_id ? String(r.shift_id) : '', deduct_from_salary: r.deduct_from_salary ?? false })
-                        }}>
-                          <Pencil className="h-4 w-4" />
-                        </Button>
+                        <div className="flex items-center justify-end gap-1">
+                          <Button size="icon-sm" variant="ghost" aria-label={t('common.edit')} onClick={() => {
+                            setEditing(r)
+                            setEditForm({ clock_in: r.clock_in ?? '', clock_out: r.clock_out ?? '', status: r.status, notes: r.notes ?? '', shift_id: r.shift_id ? String(r.shift_id) : '', deduct_from_salary: r.deduct_from_salary ?? false })
+                          }}>
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            className="text-destructive"
+                            aria-label="Eliminar registo"
+                            disabled={deleteOneMutation.isPending}
+                            onClick={() => {
+                              if (window.confirm(`Eliminar este registo de ${r.employee?.full_name ?? `#${r.employee_id}`} (${r.date})?`)) {
+                                deleteOneMutation.mutate(r.id)
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}

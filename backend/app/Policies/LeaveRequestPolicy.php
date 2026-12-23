@@ -58,4 +58,9 @@ class LeaveRequestPolicy
 
         return $user->employee_id === $leave->employee_id || $user->can('approve_leave');
     }
+
+    public function delete(User $user, LeaveRequest $leave): bool
+    {
+        return $user->can('delete_leave') || $user->can('update_leave');
+    }
 }

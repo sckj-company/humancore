@@ -466,6 +466,8 @@ Route::prefix('v1')->group(function () {
                 Route::post('attendance/list-report.pdf', [AttendanceController::class, 'listReportPdf']);
                 Route::get('attendance', [AttendanceController::class, 'index']);
                 Route::put('attendance/{record}', [AttendanceController::class, 'update']);
+                Route::delete('attendance/{record}', [AttendanceController::class, 'destroy']);
+                Route::post('attendance/bulk-delete', [AttendanceController::class, 'bulkDestroy']);
                 Route::post('attendance/{record}/justify', [AttendanceController::class, 'justify']);
                 Route::get('attendance/{record}/late-declaration.pdf', [AttendanceController::class, 'downloadLateDeclarationPdf']);
                 Route::post('attendance/{record}/late-declaration', [AttendanceController::class, 'uploadLateDeclaration']);
@@ -528,6 +530,8 @@ Route::prefix('v1')->group(function () {
                 Route::get('leave', [LeaveController::class, 'index']);
                 Route::post('leave', [LeaveController::class, 'store']);
                 Route::put('leave/{leave}', [LeaveController::class, 'update']);
+                Route::delete('leave/{leave}', [LeaveController::class, 'destroy']);
+                Route::post('leave/bulk-delete', [LeaveController::class, 'bulkDestroy']);
                 Route::get('leave/{leave}/receipt.pdf', [LeaveController::class, 'receiptPdf']);
                 Route::post('leave/receipt-preview.pdf', [LeaveController::class, 'receiptPreviewPdf']);
                 Route::post('leave/report.pdf', [LeaveController::class, 'reportPdf']);
@@ -597,6 +601,7 @@ Route::prefix('v1')->group(function () {
             Route::middleware('plan.feature:schedules_shifts')->group(function () {
                 Route::apiResource('shifts', ShiftController::class);
                 Route::post('employee-schedules/bulk-department', [EmployeeScheduleController::class, 'bulkByDepartment']);
+                Route::post('employee-schedules/bulk-delete', [EmployeeScheduleController::class, 'bulkDestroy']);
                 Route::apiResource('employee-schedules', EmployeeScheduleController::class);
                 Route::post('employee-schedules/report.pdf', [EmployeeScheduleController::class, 'reportPdf']);
                 Route::get('my-schedule', [EmployeeScheduleController::class, 'mySchedule']);

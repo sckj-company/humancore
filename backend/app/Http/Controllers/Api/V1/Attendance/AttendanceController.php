@@ -206,13 +206,13 @@ class AttendanceController extends BaseController
         $this->authorize('viewAny', AttendanceRecord::class);
         $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
 
-        $records = AttendanceRecord::query()
-            ->with(['employee', 'shift'])
+        $baseQuery = AttendanceRecord::query()
             ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
             ->when($request->filled('employee_id'), fn ($q) => $q->where('employee_id', $request->integer('employee_id')))
             ->when($request->string('date')->toString(), fn ($q, $d) => $q->whereDate('date', $d))
             ->when($request->filled('date_from'), fn ($q) => $q->whereDate('date', '>=', $request->string('date_from')->toString()))
             ->when($request->filled('date_to'), fn ($q) => $q->whereDate('date', '<=', $request->string('date_to')->toString()))
+            ->when($request->has('deduct_from_salary') && $request->input('deduct_from_salary') !== '', fn ($q) => $q->where('deduct_from_salary', $request->boolean('deduct_from_salary')))
             ->when($request->string('status')->toString(), function ($q, $s) {
                 if ($s === 'late') {
                     $q->where(fn ($sub) => $sub->where('status', 'late')->orWhere('late_minutes', '>', 0));
@@ -228,11 +228,76 @@ class AttendanceController extends BaseController
                             ->orWhere('employee_code', 'like', "%{$s}%");
                     });
                 });
-            })
+            });
+
+        $summaryRow = (clone $baseQuery)
+            ->selectRaw("
+                COUNT(*) as total_records,
+                COUNT(DISTINCT employee_id) as unique_employees,
+                SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) as present_count,
+                SUM(CASE WHEN status = 'late' OR late_minutes > 0 THEN 1 ELSE 0 END) as late_count,
+                SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) as absent_count,
+                SUM(CASE WHEN deduct_from_salary = 1 THEN 1 ELSE 0 END) as deduct_count,
+                SUM(CASE WHEN deduct_from_salary = 0 OR deduct_from_salary IS NULL THEN 1 ELSE 0 END) as no_deduct_count,
+                COALESCE(SUM(late_minutes), 0) as total_late_minutes,
+                COALESCE(SUM(overtime_minutes), 0) as total_overtime_minutes
+            ")
+            ->first();
+
+        $summary = [
+            'total_records' => (int) ($summaryRow->total_records ?? 0),
+            'unique_employees' => (int) ($summaryRow->unique_employees ?? 0),
+            'present_count' => (int) ($summaryRow->present_count ?? 0),
+            'late_count' => (int) ($summaryRow->late_count ?? 0),
+            'absent_count' => (int) ($summaryRow->absent_count ?? 0),
+            'deduct_count' => (int) ($summaryRow->deduct_count ?? 0),
+            'no_deduct_count' => (int) ($summaryRow->no_deduct_count ?? 0),
+            'total_late_minutes' => (int) ($summaryRow->total_late_minutes ?? 0),
+            'total_overtime_minutes' => (int) ($summaryRow->total_overtime_minutes ?? 0),
+        ];
+
+        $records = (clone $baseQuery)
+            ->with(['employee', 'shift'])
             ->orderByDesc('date')
             ->paginate($request->integer('per_page', 20));
 
-        return $this->paginated(AttendanceResource::collection($records));
+        return $this->paginated(AttendanceResource::collection($records), extra: ['summary' => $summary]);
+    }
+
+    public function destroy(AttendanceRecord $record): JsonResponse
+    {
+        $this->authorize('delete', $record);
+
+        $record->delete();
+
+        return $this->success(null, 'Registo de presença eliminado com sucesso.');
+    }
+
+    public function bulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+
+        $records = AttendanceRecord::query()
+            ->whereIn('id', $validated['ids'])
+            ->when($allowedDepartmentIds !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds)))
+            ->get();
+
+        foreach ($records as $record) {
+            $this->authorize('delete', $record);
+        }
+
+        $deleted = 0;
+        foreach ($records as $record) {
+            $record->delete();
+            $deleted++;
+        }
+
+        return $this->success(['deleted_count' => $deleted], "{$deleted} registo(s) eliminado(s) com sucesso.");
     }
 
     public function myHistory(Request $request): JsonResponse

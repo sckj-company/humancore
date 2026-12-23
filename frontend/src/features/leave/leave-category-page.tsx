@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Check, Clock, FileDown, Loader2, Plus, X } from 'lucide-react'
+import { CalendarDays, Check, CheckCircle2, Clock, FileDown, Loader2, Plus, Receipt, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole, hasPermission } from '@/stores/auth-store'
@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { KpiCard } from '@/components/shared/kpi-card'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { PaginationBar } from '@/components/shared/pagination-bar'
@@ -43,6 +44,17 @@ const STATUS_KEYS: Record<string, string> = {
   approved: 'leaveCategoryPage.statuses.approved',
   rejected: 'leaveCategoryPage.statuses.rejected',
   cancelled: 'leaveCategoryPage.statuses.cancelled',
+}
+
+interface LeaveSummary {
+  total_records: number
+  unique_employees: number
+  total_days: number
+  approved_count: number
+  pending_count: number
+  rejected_count: number
+  deduct_count: number
+  no_deduct_count: number
 }
 
 interface LeaveCategoryPageProps {
@@ -70,10 +82,12 @@ export function LeaveCategoryPage({
   const isAdmin = hasAnyRole(user, ['super-admin', 'admin', 'hr-manager', 'manager'])
   const canCreate = isAdmin || hasPermission(user, 'create_leave')
   const canApprove = isAdmin || hasPermission(user, 'approve_leave')
+  const canDelete = isAdmin || hasPermission(user, 'delete_leave') || hasPermission(user, 'update_leave')
 
   const [search, setSearch] = useState('')
   const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [statusFilter, setStatusFilter] = useState('all')
+  const [deductFilter, setDeductFilter] = useState<'all' | '1' | '0'>('all')
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(30)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
@@ -102,7 +116,7 @@ export function LeaveCategoryPage({
 
   useEffect(() => {
     setPage(1)
-  }, [search, employeeId, statusFilter])
+  }, [search, employeeId, statusFilter, deductFilter])
 
   const { data: leaveTypes } = useQuery({
     queryKey: ['leave-types'],
@@ -126,17 +140,47 @@ export function LeaveCategoryPage({
   }, [defaultLeaveTypeId, form.leave_type_id])
 
   const requests = useQuery({
-    queryKey: ['leave-category', category, search, employeeId, statusFilter, page, perPage],
+    queryKey: ['leave-category', category, search, employeeId, statusFilter, deductFilter, page, perPage],
     queryFn: () =>
-      api.get<Paginated<LeaveRequest>>('leave', {
+      api.get<Paginated<LeaveRequest> & { summary?: LeaveSummary }>('leave', {
         occurrence_type: category,
         search: search || undefined,
         employee_id: employeeId ? Number(employeeId) : undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
+        deduct_from_salary: deductFilter !== 'all' ? deductFilter : undefined,
         page,
         per_page: perPage,
       }),
   })
+
+  const deleteOneMutation = useMutation({
+    mutationFn: (id: number) => api.delete(`leave/${id}`),
+    onSuccess: (_res, id) => {
+      toast.success('Registo eliminado com sucesso.')
+      setSelectedIds((prev) => prev.filter((x) => x !== id))
+      qc.invalidateQueries({ queryKey: ['leave-category'] })
+      qc.invalidateQueries({ queryKey: ['leave'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao eliminar registo.')),
+  })
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids: number[]) => api.post<{ deleted_count: number }>('leave/bulk-delete', { ids }),
+    onSuccess: (res) => {
+      toast.success(`${res.deleted_count} registo(s) eliminado(s) com sucesso.`)
+      setSelectedIds([])
+      qc.invalidateQueries({ queryKey: ['leave-category'] })
+      qc.invalidateQueries({ queryKey: ['leave'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao eliminar registos selecionados.')),
+  })
+
+  const handleBulkDelete = () => {
+    if (selectedIds.length === 0) return
+    if (window.confirm(`Tem a certeza que deseja eliminar os ${selectedIds.length} registo(s) selecionado(s)? Esta ação não pode ser desfeita.`)) {
+      bulkDeleteMutation.mutate(selectedIds)
+    }
+  }
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -214,6 +258,20 @@ export function LeaveCategoryPage({
                   search: search || undefined,
                 }}
               />
+              {canDelete && selectedIds.length > 0 && (
+                <Button
+                  variant="destructive"
+                  onClick={handleBulkDelete}
+                  disabled={bulkDeleteMutation.isPending}
+                >
+                  {bulkDeleteMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="mr-2 h-4 w-4" />
+                  )}
+                  Eliminar ({selectedIds.length})
+                </Button>
+              )}
               {canCreate && (
                 <>
                   <ContextualImportModal
@@ -293,8 +351,52 @@ export function LeaveCategoryPage({
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Desconto</Label>
+            <Select value={deductFilter} onValueChange={(v) => setDeductFilter(v as 'all' | '1' | '0')}>
+              <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="1">Com desconto</SelectItem>
+                <SelectItem value="0">Sem desconto</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </CardContent>
       </Card>
+
+      {requests.data?.summary && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard
+            label={isDayOff ? 'Total de Folgas' : 'Total de Férias'}
+            value={requests.data.summary.total_records}
+            subtitle={`${requests.data.summary.unique_employees} funcionário(s)`}
+            icon={Users}
+            accent="primary"
+          />
+          <KpiCard
+            label="Total de Dias"
+            value={`${requests.data.summary.total_days} d`}
+            subtitle={`${requests.data.summary.approved_count} aprov. · ${requests.data.summary.pending_count} pend.`}
+            icon={CalendarDays}
+            accent="info"
+          />
+          <KpiCard
+            label="Com Desconto"
+            value={requests.data.summary.deduct_count}
+            subtitle="Deduz do salário"
+            icon={Receipt}
+            accent="destructive"
+          />
+          <KpiCard
+            label="Sem Desconto"
+            value={requests.data.summary.no_deduct_count}
+            subtitle="Sem impacto salarial"
+            icon={CheckCircle2}
+            accent="success"
+          />
+        </div>
+      )}
 
       {requests.isLoading && <LoadingState />}
       {requests.isError && <ErrorState message={t('leaveCategoryPage.loadError')} onRetry={requests.refetch} />}
@@ -318,6 +420,7 @@ export function LeaveCategoryPage({
                     <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colEmployee')}</th>
                     <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colPeriodSchedule')}</th>
                     <th className="px-4 py-3 font-medium text-right">{t('leaveCategoryPage.colDuration')}</th>
+                    <th className="px-4 py-3 font-medium text-center">Desconto</th>
                     <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colDocuments')}</th>
                     <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colStatus')}</th>
                     <th className="px-4 py-3 font-medium text-right">{t('leaveCategoryPage.colActions')}</th>
@@ -357,6 +460,11 @@ export function LeaveCategoryPage({
                         ) : (
                           <span className="font-medium">{t('leaveCategoryPage.daysCount', { days: r.total_days })}</span>
                         )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <Badge variant={r.deduct_from_salary ? 'destructive' : 'secondary'}>
+                          {r.deduct_from_salary ? 'Com desconto' : 'Sem desconto'}
+                        </Badge>
                       </td>
                       <td className="px-4 py-3">
                         <LeaveDocumentActions leave={r} />
@@ -404,6 +512,23 @@ export function LeaveCategoryPage({
                                 <X className="h-4 w-4" />
                               </Button>
                             </>
+                          )}
+                          {canDelete && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-destructive"
+                              title="Eliminar registo"
+                              disabled={deleteOneMutation.isPending}
+                              onClick={() => {
+                                if (window.confirm(`Eliminar este registo de ${r.employee?.full_name ?? `#${r.employee_id}`} (${r.start_date})?`)) {
+                                  deleteOneMutation.mutate(r.id)
+                                }
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           )}
                         </div>
                       </td>

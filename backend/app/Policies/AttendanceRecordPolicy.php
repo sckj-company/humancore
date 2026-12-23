@@ -35,4 +35,9 @@ class AttendanceRecordPolicy
     {
         return $user->can('update_attendance');
     }
+
+    public function delete(User $user, AttendanceRecord $record): bool
+    {
+        return $user->can('delete_attendance') || $user->can('update_attendance');
+    }
 }

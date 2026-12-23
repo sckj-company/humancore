@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Loader2, Plus, Trash2 } from 'lucide-react'
+import { CalendarDays, CheckCircle2, Loader2, Plus, Trash2, Users, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole } from '@/stores/auth-store'
@@ -23,10 +23,19 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { KpiCard } from '@/components/shared/kpi-card'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { PaginationBar } from '@/components/shared/pagination-bar'
 import type { Paginated } from '@/types'
+
+interface ScheduleSummary {
+  total_records: number
+  unique_employees: number
+  unique_shifts: number
+  active_count: number
+  inactive_count: number
+}
 
 interface ScheduleRow {
   id: number
@@ -158,13 +167,23 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
   const query = useQuery({
     queryKey: ['employee-schedules-global', search, employeeId, shiftFilter, page, perPage],
     queryFn: () =>
-      api.get<Paginated<ScheduleRow>>('employee-schedules', {
+      api.get<Paginated<ScheduleRow> & { summary?: ScheduleSummary }>('employee-schedules', {
         search: search || undefined,
         employee_id: employeeId ? Number(employeeId) : undefined,
         shift_id: shiftFilter !== 'all' ? Number(shiftFilter) : undefined,
         page,
         per_page: perPage,
       }),
+  })
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids: number[]) => api.post<{ deleted_count: number }>('employee-schedules/bulk-delete', { ids }),
+    onSuccess: (res) => {
+      toast.success(`${res.deleted_count} escala(s) eliminada(s) com sucesso.`)
+      setSelectedIds([])
+      qc.invalidateQueries({ queryKey: ['employee-schedules-global'] })
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e, t('employeeSchedulesPage.deleteError'))),
   })
 
   const createMutation = useMutation({
@@ -234,6 +253,24 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
                   shift_id: shiftFilter !== 'all' ? Number(shiftFilter) : undefined,
                 }}
               />
+              {canManage && selectedIds.length > 0 && (
+                <Button
+                  variant="destructive"
+                  disabled={bulkDeleteMutation.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Tem a certeza que deseja eliminar as ${selectedIds.length} escala(s) selecionada(s)?`)) {
+                      bulkDeleteMutation.mutate(selectedIds)
+                    }
+                  }}
+                >
+                  {bulkDeleteMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="mr-2 h-4 w-4" />
+                  )}
+                  Eliminar ({selectedIds.length})
+                </Button>
+              )}
               {canManage && (
                 <>
                   <Button variant="outline" onClick={() => setDeptDialogOpen(true)}>
@@ -312,6 +349,39 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
         </CardContent>
       </Card>
 
+      {query.data?.summary && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard
+            label="Total de Escalas"
+            value={query.data.summary.total_records}
+            subtitle={`${query.data.summary.unique_shifts} turno(s)`}
+            icon={CalendarDays}
+            accent="primary"
+          />
+          <KpiCard
+            label="Funcionários"
+            value={query.data.summary.unique_employees}
+            subtitle="Com escala no filtro"
+            icon={Users}
+            accent="info"
+          />
+          <KpiCard
+            label="Ativas"
+            value={query.data.summary.active_count}
+            subtitle="Em vigor"
+            icon={CheckCircle2}
+            accent="success"
+          />
+          <KpiCard
+            label="Inativas"
+            value={query.data.summary.inactive_count}
+            subtitle="Histórico / desativadas"
+            icon={XCircle}
+            accent="warning"
+          />
+        </div>
+      )}
+
       {query.isLoading && <LoadingState />}
       {query.isError && <ErrorState message={t('employeeSchedulesPage.loadError')} onRetry={query.refetch} />}
       {!query.isLoading && rows.length === 0 && (
@@ -373,7 +443,16 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
                             >
                               {r.is_active ? t('employeeSchedulesPage.deactivate') : t('employeeSchedulesPage.activate')}
                             </Button>
-                            <Button variant="ghost" size="icon-sm" className="text-destructive" onClick={() => deleteMutation.mutate(r.id)}>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-destructive"
+                              onClick={() => {
+                                if (window.confirm(`Eliminar esta escala de ${r.employee?.full_name ?? `#${r.employee_id}`}?`)) {
+                                  deleteMutation.mutate(r.id)
+                                }
+                              }}
+                            >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
