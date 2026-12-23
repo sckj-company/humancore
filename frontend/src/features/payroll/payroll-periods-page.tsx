@@ -48,6 +48,7 @@ import {
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import { CalendarDateField } from '@/components/ui/calendar-date-field'
 import { formatDayMonthLong } from '@/lib/format'
 import { ProcessPeriodDialog } from '@/features/payroll/process-period-dialog'
@@ -174,9 +175,15 @@ export function PayrollPeriodsPage() {
   const [periodTypeFilter, setPeriodTypeFilter] = useState('all')
   const [monthFilter, setMonthFilter] = useState('all')
   const [yearFilter, setYearFilter] = useState('')
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
   const [currentYear] = useState(() => String(new Date().getFullYear()))
 
-  const queryParams: Record<string, string | number> = { per_page: 30 }
+  useEffect(() => {
+    setPage(1)
+  }, [search, statusFilter, periodTypeFilter, monthFilter, yearFilter])
+
+  const queryParams: Record<string, string | number> = { page, per_page: perPage }
   if (search.trim()) queryParams.search = search.trim()
   if (statusFilter !== 'all') queryParams.status = statusFilter
   if (periodTypeFilter !== 'all') queryParams.period_type = periodTypeFilter
@@ -801,6 +808,13 @@ export function PayrollPeriodsPage() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={data.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

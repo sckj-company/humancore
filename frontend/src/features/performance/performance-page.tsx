@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import type { Department, Employee, MonthlyAttendanceScoreResult, PerformanceEvaluation, PerformanceStatus, PerformanceTargetType, Position, Paginated } from '@/types'
 
@@ -79,12 +80,19 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
+
   const normalizedYear = /^\d{4}$/.test(selectedYear) ? selectedYear : currentYearStr
   const monthFilter = selectedMonth !== 'all' ? `${normalizedYear}-${selectedMonth}` : ''
   const targetLaunchMonth = monthFilter || `${normalizedYear}-${currentMonthNum}`
 
+  useEffect(() => {
+    setPage(1)
+  }, [embeddedEmployee?.id, search, targetTypeFilter, statusFilter, monthFilter, normalizedYear])
+
   const evaluations = useQuery({
-    queryKey: ['performance', 'monthly', embeddedEmployee?.id ?? null, search, targetTypeFilter, statusFilter, monthFilter, normalizedYear],
+    queryKey: ['performance', 'monthly', embeddedEmployee?.id ?? null, search, targetTypeFilter, statusFilter, monthFilter, normalizedYear, page, perPage],
     queryFn: () =>
       api.get<Paginated<PerformanceEvaluation>>('performance', {
         cycle: 'monthly',
@@ -94,7 +102,8 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
         status: statusFilter !== 'all' ? statusFilter : undefined,
         reference_month: monthFilter || undefined,
         reference_year: !monthFilter ? Number(normalizedYear) : undefined,
-        per_page: 50,
+        page,
+        per_page: perPage,
       }),
   })
 
@@ -409,6 +418,14 @@ export function PerformancePage({ embeddedEmployee }: { embeddedEmployee?: { id:
               onChange={() => evaluations.refetch()}
             />
           ))}
+          <PaginationBar
+            meta={evaluations.data?.meta}
+            page={page}
+            onPageChange={setPage}
+            perPage={perPage}
+            onPerPageChange={setPerPage}
+            className="rounded-lg border"
+          />
         </div>
       )}
 

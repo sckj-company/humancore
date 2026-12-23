@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import type { Training, TrainingCategory, TrainingStatus, Paginated } from '@/types'
 
 const currencyFormatter = new Intl.NumberFormat('pt-AO', { maximumFractionDigits: 0 })
@@ -39,15 +40,17 @@ export function TrainingCatalogPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
+  const [page, setPage] = useState(1)
 
   const trainings = useQuery({
-    queryKey: ['trainings', search, statusFilter, categoryFilter],
+    queryKey: ['trainings', search, statusFilter, categoryFilter, page],
     queryFn: () =>
       api.get<Paginated<Training>>('trainings', {
         search: search || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
         category: categoryFilter !== 'all' ? categoryFilter : undefined,
-        per_page: 30,
+        page,
+        per_page: 20,
       }),
   })
 
@@ -65,13 +68,13 @@ export function TrainingCatalogPage() {
             <Label className="text-xs">{t('common.search')}</Label>
             <Input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(1) }}
               placeholder={t('trainingPage.training.title')}
             />
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t('trainingPage.training.category')}</Label>
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1) }}>
               <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t('common.all')}</SelectItem>
@@ -87,7 +90,7 @@ export function TrainingCatalogPage() {
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{t('trainingPage.training.status')}</Label>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1) }}>
               <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t('common.all')}</SelectItem>
@@ -109,10 +112,13 @@ export function TrainingCatalogPage() {
       ) : (trainings.data?.data?.length ?? 0) === 0 ? (
         <EmptyState title={t('trainingPage.empty')} />
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
-          {trainings.data?.data?.map((tr) => (
-            <TrainingCard key={tr.id} training={tr} canUpdate={canUpdate} />
-          ))}
+        <div className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-2">
+            {trainings.data?.data?.map((tr) => (
+              <TrainingCard key={tr.id} training={tr} canUpdate={canUpdate} />
+            ))}
+          </div>
+          <PaginationBar meta={trainings.data?.meta} page={page} onPageChange={setPage} className="rounded-lg border" />
         </div>
       )}
     </div>

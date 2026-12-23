@@ -25,6 +25,7 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import type { Paginated } from '@/types'
 
 interface ScheduleRow {
@@ -147,14 +148,22 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
     queryFn: () => api.get<Paginated<ShiftOption>>('shifts', { per_page: 100 }),
   })
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, employeeId, shiftFilter])
+
   const query = useQuery({
-    queryKey: ['employee-schedules-global', search, employeeId, shiftFilter],
+    queryKey: ['employee-schedules-global', search, employeeId, shiftFilter, page, perPage],
     queryFn: () =>
       api.get<Paginated<ScheduleRow>>('employee-schedules', {
         search: search || undefined,
         employee_id: employeeId ? Number(employeeId) : undefined,
         shift_id: shiftFilter !== 'all' ? Number(shiftFilter) : undefined,
-        per_page: 30,
+        page,
+        per_page: perPage,
       }),
   })
 
@@ -375,6 +384,13 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={query.data?.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

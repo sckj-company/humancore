@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\Employee\EmployeeAssetController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeEducationController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeIdentityOcrController;
+use App\Http\Controllers\Api\V1\Import\AttendanceContextImportController;
 use App\Http\Controllers\Api\V1\Import\EmployeeImportController;
 use App\Http\Controllers\Api\V1\Integration\BiometricDeviceController;
 use App\Http\Controllers\Api\V1\Integration\BiometricIntegrationController;
@@ -468,6 +469,16 @@ Route::prefix('v1')->group(function () {
                 Route::post('attendance/{record}/justify', [AttendanceController::class, 'justify']);
                 Route::get('attendance/{record}/late-declaration.pdf', [AttendanceController::class, 'downloadLateDeclarationPdf']);
                 Route::post('attendance/{record}/late-declaration', [AttendanceController::class, 'uploadLateDeclaration']);
+
+                // Importação contextual Excel — Atrasos e Faltas Injustificadas
+                foreach (['lates', 'unjustified_absences'] as $importContext) {
+                    Route::post("imports/attendance/{$importContext}/preview", [AttendanceContextImportController::class, 'preview'])
+                        ->defaults('context', $importContext);
+                    Route::post("imports/attendance/{$importContext}/process", [AttendanceContextImportController::class, 'process'])
+                        ->defaults('context', $importContext);
+                    Route::get("imports/attendance/{$importContext}/template", [AttendanceContextImportController::class, 'downloadTemplate'])
+                        ->defaults('context', $importContext);
+                }
             });
 
             // Presenças — QR Code
@@ -525,6 +536,16 @@ Route::prefix('v1')->group(function () {
                 Route::post('leave/{leave}/approve', [LeaveController::class, 'approve']);
                 Route::post('leave/{leave}/reject', [LeaveController::class, 'reject']);
                 Route::post('leave/{leave}/cancel', [LeaveController::class, 'cancel']);
+
+                // Importação contextual Excel — Folgas e Férias
+                foreach (['days_off', 'vacations'] as $importContext) {
+                    Route::post("imports/attendance/{$importContext}/preview", [AttendanceContextImportController::class, 'preview'])
+                        ->defaults('context', $importContext);
+                    Route::post("imports/attendance/{$importContext}/process", [AttendanceContextImportController::class, 'process'])
+                        ->defaults('context', $importContext);
+                    Route::get("imports/attendance/{$importContext}/template", [AttendanceContextImportController::class, 'downloadTemplate'])
+                        ->defaults('context', $importContext);
+                }
 
                 Route::get('leaves/types', [LeaveController::class, 'types']);
                 Route::get('leaves/balance', [LeaveController::class, 'balance']);

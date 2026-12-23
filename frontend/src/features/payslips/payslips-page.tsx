@@ -74,9 +74,11 @@ export function PayslipsPage() {
   const { t, i18n } = useTranslation()
   const user = useAuthStore((s) => s.user)
 
+  const [page, setPage] = useState(1)
+
   const { data: payslips, isLoading } = useQuery({
-    queryKey: ['my-payslips'],
-    queryFn: () => api.get<Paginated<PayslipSummary>>('payroll/my-payslips', { per_page: 24 }),
+    queryKey: ['my-payslips', page],
+    queryFn: () => api.get<Paginated<PayslipSummary>>('payroll/my-payslips', { page, per_page: 24 }),
   })
 
   const totalPaid = payslips?.data.reduce((sum, p) => sum + p.net_salary, 0) ?? 0
@@ -151,6 +153,16 @@ export function PayslipsPage() {
         data={payslips?.data ?? []}
         isLoading={isLoading}
         rowKey={(r) => r.id}
+        pagination={
+          payslips?.meta
+            ? {
+                page: payslips.meta.current_page,
+                lastPage: payslips.meta.last_page,
+                total: payslips.meta.total,
+                onPageChange: setPage,
+              }
+            : undefined
+        }
         columns={[
           {
             id: 'period',

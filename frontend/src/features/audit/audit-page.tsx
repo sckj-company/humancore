@@ -65,9 +65,10 @@ export function AuditPage() {
   const [event, setEvent] = useState('all')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
+  const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<AuditLog | null>(null)
 
-  const params: Record<string, string | number> = { per_page: 30 }
+  const params: Record<string, string | number> = { page, per_page: 30 }
   if (event !== 'all') params.event = event
   if (startDate) params.start_date = startDate
   if (endDate) params.end_date = endDate
@@ -100,7 +101,7 @@ export function AuditPage() {
               <Input
                 placeholder={t('audit.resourcePlaceholder')}
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1) }}
               />
             </div>
             <div className="space-y-1.5">
@@ -108,7 +109,7 @@ export function AuditPage() {
               <select
                 className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
                 value={event}
-                onChange={(e) => setEvent(e.target.value)}
+                onChange={(e) => { setEvent(e.target.value); setPage(1) }}
               >
                 <option value="all">{t('common.all')}</option>
                 <option value="created">{t('audit.events.created')}</option>
@@ -124,11 +125,11 @@ export function AuditPage() {
             </div>
             <div className="space-y-1.5">
               <Label>{t('common.from')}</Label>
-              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              <Input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1) }} />
             </div>
             <div className="space-y-1.5">
               <Label>{t('common.to')}</Label>
-              <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              <Input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1) }} />
             </div>
           </div>
         </CardContent>
@@ -140,6 +141,16 @@ export function AuditPage() {
         data={data?.data ?? []}
         isLoading={isLoading}
         rowKey={(r) => r.id}
+        pagination={
+          data?.meta
+            ? {
+                page: data.meta.current_page,
+                lastPage: data.meta.last_page,
+                total: data.meta.total,
+                onPageChange: setPage,
+              }
+            : undefined
+        }
         columns={[
           {
             id: 'user',

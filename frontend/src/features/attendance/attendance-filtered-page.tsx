@@ -26,6 +26,8 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { PaginationBar } from '@/components/shared/pagination-bar'
+import { ContextualImportModal } from '@/features/attendance/components/contextual-import-modal'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { Paginated } from '@/types'
 
@@ -61,6 +63,8 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
   const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [manualForm, setManualForm] = useState({
@@ -76,9 +80,14 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
   useEffect(() => {
     const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeId(paramEmp)
+    setPage(1)
     setSelectedIds([])
     setManualForm((prev) => ({ ...prev, employee_id: paramEmp, shift_id: '' }))
   }, [statusFilter, embeddedEmployee, searchParams])
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, employeeId, dateFrom, dateTo])
 
   const { data: scheduleData } = useQuery({
     queryKey: ['attendance-filtered-schedules', manualForm.employee_id],
@@ -100,7 +109,7 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
   }, [manualShifts.length, manualForm.employee_id, manualForm.date])
 
   const query = useQuery({
-    queryKey: ['attendance-filtered', statusFilter, search, employeeId, dateFrom, dateTo],
+    queryKey: ['attendance-filtered', statusFilter, search, employeeId, dateFrom, dateTo, page, perPage],
     queryFn: () =>
       api.get<Paginated<AttendanceRow>>('attendance', {
         status: statusFilter,
@@ -108,7 +117,8 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
         employee_id: employeeId ? Number(employeeId) : undefined,
         date_from: dateFrom || undefined,
         date_to: dateTo || undefined,
-        per_page: 30,
+        page,
+        per_page: perPage,
       }),
   })
 
@@ -173,10 +183,19 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
                 }}
               />
               {canManage && (
-                <Button onClick={() => setDialogOpen(true)}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  {isLate ? t('attendanceFilteredPage.registerLate') : t('attendanceFilteredPage.registerAbsent')}
-                </Button>
+                <>
+                  <ContextualImportModal
+                    context={isLate ? 'lates' : 'unjustified_absences'}
+                    onSuccess={() => {
+                      qc.invalidateQueries({ queryKey: ['attendance-filtered'] })
+                      qc.invalidateQueries({ queryKey: ['attendance'] })
+                    }}
+                  />
+                  <Button onClick={() => setDialogOpen(true)}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    {isLate ? t('attendanceFilteredPage.registerLate') : t('attendanceFilteredPage.registerAbsent')}
+                  </Button>
+                </>
               )}
             </div>
           }
@@ -337,6 +356,13 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={query.data?.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

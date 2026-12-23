@@ -19,6 +19,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import type { OnboardingTemplate, OnboardingTask, Paginated } from '@/types'
 
 export function OnboardingPage({ view = 'templates' }: { view?: 'templates' | 'tasks' } = {}) {
@@ -28,15 +29,18 @@ export function OnboardingPage({ view = 'templates' }: { view?: 'templates' | 't
   const canUpdate = hasPermission(user, 'update_training')
 
   const tab = view
+  const [templatesPage, setTemplatesPage] = useState(1)
+  const [tasksPage, setTasksPage] = useState(1)
+  const [tasksPerPage, setTasksPerPage] = useState(30)
 
   const templates = useQuery({
-    queryKey: ['onboarding', 'templates'],
-    queryFn: () => api.get<Paginated<OnboardingTemplate>>('onboarding/templates', { per_page: 30 }),
+    queryKey: ['onboarding', 'templates', templatesPage],
+    queryFn: () => api.get<Paginated<OnboardingTemplate>>('onboarding/templates', { page: templatesPage, per_page: 20 }),
   })
 
   const tasks = useQuery({
-    queryKey: ['onboarding', 'tasks'],
-    queryFn: () => api.get<Paginated<OnboardingTask>>('onboarding/tasks', { per_page: 50 }),
+    queryKey: ['onboarding', 'tasks', tasksPage, tasksPerPage],
+    queryFn: () => api.get<Paginated<OnboardingTask>>('onboarding/tasks', { page: tasksPage, per_page: tasksPerPage }),
     enabled: tab === 'tasks',
   })
 
@@ -65,10 +69,13 @@ export function OnboardingPage({ view = 'templates' }: { view?: 'templates' | 't
           ) : (templates.data?.data?.length ?? 0) === 0 ? (
             <EmptyState title={t('onboarding.empty')} />
           ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              {templates.data?.data?.map((tpl) => (
-                <TemplateCard key={tpl.id} template={tpl} canUpdate={canUpdate} />
-              ))}
+            <div className="space-y-4">
+              <div className="grid gap-3 md:grid-cols-2">
+                {templates.data?.data?.map((tpl) => (
+                  <TemplateCard key={tpl.id} template={tpl} canUpdate={canUpdate} />
+                ))}
+              </div>
+              <PaginationBar meta={templates.data?.meta} page={templatesPage} onPageChange={setTemplatesPage} className="rounded-lg border" />
             </div>
           )}
         </div>
@@ -103,6 +110,13 @@ export function OnboardingPage({ view = 'templates' }: { view?: 'templates' | 't
                     </tbody>
                   </table>
                 </div>
+                <PaginationBar
+                  meta={tasks.data?.meta}
+                  page={tasksPage}
+                  onPageChange={setTasksPage}
+                  perPage={tasksPerPage}
+                  onPerPageChange={setTasksPerPage}
+                />
               </CardContent>
             </Card>
           )}

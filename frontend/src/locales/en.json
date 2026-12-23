@@ -5300,5 +5300,66 @@
         "symbols": "Symbols"
       }
     }
+  },
+  "contextualImport": {
+    "importExcel": "Import Excel",
+    "analyzing": "Analyzing file...",
+    "dropFile": "Click or drag the Excel file here",
+    "compatibility": "Supports .xlsx, .xls or .csv files (including legacy PT/ZH exports)",
+    "needTemplate": "Need an import template?",
+    "templateDescription": "Download the structured Excel template for this context.",
+    "downloadTemplate": "Download Template",
+    "analysisError": "Failed to analyze Excel file.",
+    "processError": "Failed to process import.",
+    "totalRows": "Excel Rows",
+    "readyRecords": "Ready Records",
+    "matchedEmployees": "Matched Employees",
+    "totalLateMinutes": "Late Minutes",
+    "totalDays": "Total Days",
+    "statusBreakdown": "File status breakdown",
+    "statuses": {
+      "approved": "Approved",
+      "pending": "Pending",
+      "rejected": "Rejected"
+    },
+    "qualityDiagnosis": "Quality Diagnosis & Anomalies",
+    "anomalies": {
+      "missingEmployeeName": "{{count}} row(s) missing employee name (skipped)",
+      "missingDate": "{{count}} row(s) missing valid date (skipped)",
+      "invertedDates": "{{count}} row(s) with start date after end date (auto-swapped)",
+      "rejectedSkipped": "{{count}} rejected record(s) skipped",
+      "duplicatesInFile": "{{count}} duplicate same-day entry(ies) consolidated",
+      "unmatchedEmployees": "{{count}} employee(s) not found in this company (skipped)"
+    },
+    "includeRejected": "Include records marked as rejected",
+    "chooseAnotherFile": "Choose another file",
+    "confirmImport": "Confirm Import ({{count}})",
+    "processing": "Importing records...",
+    "processingDescription": "Records are being saved without disrupting existing flows or closed payrolls.",
+    "successTitle": "Import Complete!",
+    "successDescription": "Records have been imported into this context successfully.",
+    "created": "Created",
+    "updated": "Updated",
+    "skipped": "Skipped",
+    "executionTime": "Duration",
+    "close": "Done",
+    "contexts": {
+      "lates": {
+        "title": "Import Lateness Records",
+        "description": "Import the lateness Excel sheet (迟到记录 / atraso_registo) directly into company lateness records."
+      },
+      "days_off": {
+        "title": "Import Days Off & Leave Records",
+        "description": "Import the days off Excel sheet (请假记录 / folga_registo) into the days off module."
+      },
+      "vacations": {
+        "title": "Import Vacation Records",
+        "description": "Import the annual vacation Excel sheet (年假记录 / ferias_registo) into the vacations module."
+      },
+      "unjustified_absences": {
+        "title": "Import Unjustified Absences",
+        "description": "Import the unjustified absences Excel sheet (旷工记录 / kuanggong_registo). Multi-day ranges are expanded day by day."
+      }
+    }
   }
 }

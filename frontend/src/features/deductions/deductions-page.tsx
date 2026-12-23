@@ -199,8 +199,14 @@ export function DeductionsPage({
           ? typeFilter
           : undefined
 
+  const [page, setPage] = useState(1)
+
+  useEffect(() => {
+    setPage(1)
+  }, [fixedType, search, statusFilter, effectiveTypeFilter, departmentFilter, monthFilter, employeeFilter])
+
   const deductions = useQuery({
-    queryKey: ['deductions', fixedType ?? 'all', search, statusFilter, effectiveTypeFilter, departmentFilter, monthFilter, employeeFilter],
+    queryKey: ['deductions', fixedType ?? 'all', search, statusFilter, effectiveTypeFilter, departmentFilter, monthFilter, employeeFilter, page],
     queryFn: () =>
       api.get<Paginated<Deduction>>('deductions', {
         search: search || undefined,
@@ -209,6 +215,7 @@ export function DeductionsPage({
         department_id: departmentFilter !== 'all' ? Number(departmentFilter) : undefined,
         reference_month: monthFilter || undefined,
         employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+        page,
         per_page: 30,
       }),
   })
@@ -407,6 +414,16 @@ export function DeductionsPage({
         rowKey={(r) => r.id}
         emptyTitle={t('deductionsPage.empty')}
         emptyDescription={t('deductionsPage.emptyDescription')}
+        pagination={
+          deductions.data?.meta
+            ? {
+                page: deductions.data.meta.current_page,
+                lastPage: deductions.data.meta.last_page,
+                total: deductions.data.meta.total,
+                onPageChange: setPage,
+              }
+            : undefined
+        }
         columns={[
           {
             id: 'select',

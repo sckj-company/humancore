@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { PageHeader, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import { KpiCard } from '@/components/shared/kpi-card'
 import { DataTable } from '@/components/data/data-table'
 import {
@@ -127,10 +128,11 @@ function ShiftsTab() {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Shift | null>(null)
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['shifts', search],
-    queryFn: () => api.get<Paginated<Shift>>('shifts', { per_page: 50, search }),
+    queryKey: ['shifts', search, page],
+    queryFn: () => api.get<Paginated<Shift>>('shifts', { page, per_page: 24, search }),
   })
 
   const totalShifts = data?.meta?.total ?? 0
@@ -149,7 +151,7 @@ function ShiftsTab() {
         <Input
           placeholder={t('schedules.searchShift')}
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           className="max-w-sm"
         />
         <Dialog open={open} onOpenChange={setOpen}>
@@ -175,10 +177,13 @@ function ShiftsTab() {
           description={t('schedules.createFirstShift')}
         />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {data?.data.map((shift) => (
-            <ShiftCard key={shift.id} shift={shift} onEdit={(s) => { setEditing(s); setOpen(true) }} />
-          ))}
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {data?.data.map((shift) => (
+              <ShiftCard key={shift.id} shift={shift} onEdit={(s) => { setEditing(s); setOpen(true) }} />
+            ))}
+          </div>
+          <PaginationBar meta={data?.meta} page={page} onPageChange={setPage} className="rounded-lg border" />
         </div>
       )}
     </div>
@@ -477,10 +482,11 @@ function AssignmentsTab() {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['employee-schedules', search],
-    queryFn: () => api.get<Paginated<EmployeeSchedule>>('employee-schedules', { per_page: 30, search }),
+    queryKey: ['employee-schedules', search, page],
+    queryFn: () => api.get<Paginated<EmployeeSchedule>>('employee-schedules', { page, per_page: 30, search }),
   })
 
   const { data: shifts } = useQuery({
@@ -508,7 +514,7 @@ function AssignmentsTab() {
         <Input
           placeholder={t('common.search')}
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           className="max-w-sm"
         />
         <Dialog open={open} onOpenChange={setOpen}>
@@ -598,6 +604,16 @@ function AssignmentsTab() {
         ]}
         emptyTitle={t('schedules.noAssignments')}
         emptyDescription={t('schedules.assignShiftsToEmployees')}
+        pagination={
+          data?.meta
+            ? {
+                page: data.meta.current_page,
+                lastPage: data.meta.last_page,
+                total: data.meta.total,
+                onPageChange: setPage,
+              }
+            : undefined
+        }
       />
     </div>
   )

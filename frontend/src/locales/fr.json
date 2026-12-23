@@ -1691,5 +1691,66 @@
       "activeShort": "Actifs"
     },
     "department": "Département"
+  },
+  "contextualImport": {
+    "importExcel": "Importer Excel",
+    "analyzing": "Analyse du fichier...",
+    "dropFile": "Cliquez ou glissez le fichier Excel ici",
+    "compatibility": "Compatible .xlsx, .xls ou .csv (y compris les exports PT/ZH)",
+    "needTemplate": "Besoin du modèle ?",
+    "templateDescription": "Téléchargez le modèle Excel structuré pour ce contexte.",
+    "downloadTemplate": "Télécharger le modèle",
+    "analysisError": "Erreur lors de l'analyse du fichier Excel.",
+    "processError": "Erreur lors du traitement de l'importation.",
+    "totalRows": "Lignes Excel",
+    "readyRecords": "Prêts à importer",
+    "matchedEmployees": "Employés trouvés",
+    "totalLateMinutes": "Minutes de retard",
+    "totalDays": "Total des jours",
+    "statusBreakdown": "Statuts dans le fichier",
+    "statuses": {
+      "approved": "Approuvés",
+      "pending": "En attente",
+      "rejected": "Rejetés"
+    },
+    "qualityDiagnosis": "Diagnostic de qualité et anomalies",
+    "anomalies": {
+      "missingEmployeeName": "{{count}} ligne(s) sans nom d'employé (ignorées)",
+      "missingDate": "{{count}} ligne(s) sans date valide (ignorées)",
+      "invertedDates": "{{count}} ligne(s) avec dates inversées (corrigées automatiquement)",
+      "rejectedSkipped": "{{count}} enregistrement(s) rejeté(s) ignoré(s)",
+      "duplicatesInFile": "{{count}} doublon(s) le même jour consolidé(s)",
+      "unmatchedEmployees": "{{count}} employé(s) introuvable(s) dans cette entreprise (ignorés)"
+    },
+    "includeRejected": "Inclure les enregistrements rejetés",
+    "chooseAnotherFile": "Choisir un autre fichier",
+    "confirmImport": "Confirmer l'importation ({{count}})",
+    "processing": "Importation en cours...",
+    "processingDescription": "Les données sont enregistrées sans perturber les flux existants.",
+    "successTitle": "Importation terminée !",
+    "successDescription": "Les enregistrements ont été importés avec succès.",
+    "created": "Créés",
+    "updated": "Mis à jour",
+    "skipped": "Ignorés",
+    "executionTime": "Durée",
+    "close": "Terminer",
+    "contexts": {
+      "lates": {
+        "title": "Importer les retards",
+        "description": "Importez la feuille Excel des retards (迟到记录 / atraso_registo)."
+      },
+      "days_off": {
+        "title": "Importer les congés / repos",
+        "description": "Importez la feuille Excel des demandes de congé (请假记录 / folga_registo)."
+      },
+      "vacations": {
+        "title": "Importer les vacances",
+        "description": "Importez la feuille Excel des vacances annuelles (年假记录 / ferias_registo)."
+      },
+      "unjustified_absences": {
+        "title": "Importer les absences injustifiées",
+        "description": "Importez la feuille Excel des absences injustifiées (旷工记录 / kuanggong_registo)."
+      }
+    }
   }
 }

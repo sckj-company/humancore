@@ -26,6 +26,7 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { AmountType, BonusStatus, BonusType, Department, EmployeeBonus, Paginated } from '@/types'
 
@@ -93,8 +94,15 @@ export function BonusesPage({ bonusType, embeddedEmployee }: BonusesPageProps) {
     }))
   }, [bonusType, embeddedEmployee, searchParams, t])
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
+
+  useEffect(() => {
+    setPage(1)
+  }, [bonusType, search, employeeId, departmentFilter, statusFilter, monthFilter])
+
   const query = useQuery({
-    queryKey: ['bonuses', bonusType, search, employeeId, departmentFilter, statusFilter, monthFilter],
+    queryKey: ['bonuses', bonusType, search, employeeId, departmentFilter, statusFilter, monthFilter, page, perPage],
     queryFn: () =>
       api.get<Paginated<EmployeeBonus>>('bonuses', {
         bonus_type: bonusType,
@@ -103,7 +111,8 @@ export function BonusesPage({ bonusType, embeddedEmployee }: BonusesPageProps) {
         department_id: departmentFilter !== 'all' ? Number(departmentFilter) : undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
         reference_month: monthFilter || undefined,
-        per_page: 30,
+        page,
+        per_page: perPage,
       }),
   })
 
@@ -438,6 +447,13 @@ export function BonusesPage({ bonusType, embeddedEmployee }: BonusesPageProps) {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={query.data?.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

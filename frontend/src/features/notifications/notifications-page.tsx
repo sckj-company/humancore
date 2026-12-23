@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { CheckCheck, Loader2, CalendarDays, CheckCircle2, XCircle } from 'lucide-react'
@@ -7,6 +8,7 @@ import { api, getApiErrorMessage } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import type { AppNotification, Paginated } from '@/types'
 
 export function NotificationsPage() {
@@ -14,9 +16,12 @@ export function NotificationsPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['notifications', 'all'],
-    queryFn: () => api.get<Paginated<AppNotification>>('notifications', { per_page: 30 }),
+    queryKey: ['notifications', 'all', page, perPage],
+    queryFn: () => api.get<Paginated<AppNotification>>('notifications', { page, per_page: perPage }),
   })
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['notifications'] })
@@ -86,6 +91,13 @@ export function NotificationsPage() {
                 </button>
               ))}
             </div>
+            <PaginationBar
+              meta={data.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

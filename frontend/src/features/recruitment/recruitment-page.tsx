@@ -59,6 +59,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import type {
   JobOpening,
   JobOpeningStatus,
@@ -75,14 +76,17 @@ export function RecruitmentPage() {
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(20)
 
   const jobs = useQuery({
-    queryKey: ['recruitment', 'jobs', search, statusFilter],
+    queryKey: ['recruitment', 'jobs', search, statusFilter, page, perPage],
     queryFn: () =>
       api.get<Paginated<JobOpening>>('recruitment/jobs', {
         search: search || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
-        per_page: 50,
+        page,
+        per_page: perPage,
       }),
   })
 
@@ -108,7 +112,7 @@ export function RecruitmentPage() {
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1) }}
                 placeholder={t('recruitmentPage.searchJobsPlaceholder')}
                 className="pl-9 h-9 text-xs"
               />
@@ -117,7 +121,7 @@ export function RecruitmentPage() {
 
           <div className="space-y-1.5 w-full sm:w-[200px]">
             <Label className="text-xs font-semibold">{t('recruitmentPage.jobStatus')}</Label>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1) }}>
               <SelectTrigger className="h-9 text-xs">
                 <SelectValue />
               </SelectTrigger>
@@ -182,6 +186,13 @@ export function RecruitmentPage() {
                 ))}
               </TableBody>
             </Table>
+            <PaginationBar
+              meta={jobs.data?.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </Card>
         )}
       </div>

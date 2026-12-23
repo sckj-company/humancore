@@ -27,6 +27,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
@@ -44,11 +45,19 @@ export function DocumentsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [previewDoc, setPreviewDoc] = useState<EmployeeDocument | null>(null)
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
+
   useEffect(() => {
     setEmployeeFilter(embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
+    setPage(1)
   }, [embeddedEmployee, searchParams])
 
-  const params: Record<string, string | number> = { per_page: 50 }
+  useEffect(() => {
+    setPage(1)
+  }, [employeeFilter, docTypeFilter])
+
+  const params: Record<string, string | number> = { page, per_page: perPage }
   if (employeeFilter) params.employee_id = Number(employeeFilter)
   if (docTypeFilter !== 'all') params.document_type = docTypeFilter
 
@@ -242,6 +251,13 @@ export function DocumentsPage({ embeddedEmployee }: { embeddedEmployee?: { id: n
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={data.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

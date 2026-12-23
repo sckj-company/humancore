@@ -25,6 +25,7 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import { PdfLanguageDialog, usePdfLanguagePrompt, type PdfLanguage } from '@/components/shared/pdf-language-dialog'
 import { AssetDocumentActions } from '@/features/assets/asset-document-actions'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -171,15 +172,23 @@ export function AssetsPage() {
     setForm((p) => ({ ...p, employee_id: paramEmp }))
   }, [searchParams])
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, employeeId, statusFilter, categoryFilter])
+
   const query = useQuery({
-    queryKey: ['assets-global', search, employeeId, statusFilter, categoryFilter],
+    queryKey: ['assets-global', search, employeeId, statusFilter, categoryFilter, page, perPage],
     queryFn: () =>
       api.get<Paginated<AssetRow>>('assets', {
         search: search || undefined,
         employee_id: employeeId ? Number(employeeId) : undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
         category: categoryFilter !== 'all' ? categoryFilter : undefined,
-        per_page: 30,
+        page,
+        per_page: perPage,
       }),
   })
 
@@ -709,6 +718,13 @@ export function AssetsPage() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={query.data?.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

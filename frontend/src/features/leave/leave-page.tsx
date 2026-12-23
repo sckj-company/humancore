@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import type { LeaveRequest, LeaveBalance, LeaveTypeSummary, Paginated } from '@/types'
 import { LeaveDocumentActions } from '@/features/leave/leave-document-actions'
 import { LeaveTypeCreateDialog } from '@/features/leave/leave-type-create-dialog'
@@ -61,10 +62,12 @@ export function LeavePage() {
     queryFn: () => api.get<LeaveBalance>('leave/balance'),
   })
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
   const endpoint = isAdmin ? 'leave' : 'leave/my-requests'
   const { data: requests, isLoading, isError, refetch } = useQuery({
-    queryKey: ['leave-requests', endpoint],
-    queryFn: () => api.get<Paginated<LeaveRequest>>(endpoint, { per_page: 30 }),
+    queryKey: ['leave-requests', endpoint, page, perPage],
+    queryFn: () => api.get<Paginated<LeaveRequest>>(endpoint, { page, per_page: perPage }),
   })
 
   return (
@@ -164,6 +167,13 @@ export function LeavePage() {
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={requests.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

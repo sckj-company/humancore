@@ -5306,5 +5306,66 @@
         "symbols": "Símbolos"
       }
     }
+  },
+  "contextualImport": {
+    "importExcel": "Importar Excel",
+    "analyzing": "A analisar ficheiro...",
+    "dropFile": "Clique ou arraste o ficheiro Excel para aqui",
+    "compatibility": "Compatível com ficheiros .xlsx, .xls ou .csv (incluindo registos legados PT/ZH)",
+    "needTemplate": "Precisa do modelo de importação?",
+    "templateDescription": "Descarregue o ficheiro Excel estruturado para este contexto.",
+    "downloadTemplate": "Descarregar Modelo",
+    "analysisError": "Erro ao analisar o ficheiro Excel.",
+    "processError": "Erro ao processar a importação.",
+    "totalRows": "Linhas no Excel",
+    "readyRecords": "Registos Prontos",
+    "matchedEmployees": "Funcionários Encontrados",
+    "totalLateMinutes": "Minutos de Atraso",
+    "totalDays": "Total de Dias",
+    "statusBreakdown": "Estado no ficheiro",
+    "statuses": {
+      "approved": "Aprovados",
+      "pending": "Pendentes",
+      "rejected": "Rejeitados"
+    },
+    "qualityDiagnosis": "Diagnóstico de Qualidade e Anomalias",
+    "anomalies": {
+      "missingEmployeeName": "{{count}} linha(s) sem nome de funcionário (ignoradas)",
+      "missingDate": "{{count}} linha(s) sem data válida (ignoradas)",
+      "invertedDates": "{{count}} linha(s) com data de início posterior à data de fim (corrigidas automaticamente)",
+      "rejectedSkipped": "{{count}} registo(s) rejeitado(s) ignorado(s)",
+      "duplicatesInFile": "{{count}} ocorrência(s) duplicada(s) no mesmo dia (consolidada a última)",
+      "unmatchedEmployees": "{{count}} funcionário(s) não encontrado(s) nesta empresa (ignorados)"
+    },
+    "includeRejected": "Incluir registos marcados como rejeitados",
+    "chooseAnotherFile": "Escolher outro ficheiro",
+    "confirmImport": "Confirmar Importação ({{count}})",
+    "processing": "A importar registos...",
+    "processingDescription": "Os dados estão a ser gravados sem afetar fluxos ou folhas fechadas.",
+    "successTitle": "Importação Concluída!",
+    "successDescription": "Os registos foram importados para este contexto com sucesso.",
+    "created": "Criados",
+    "updated": "Atualizados",
+    "skipped": "Ignorados",
+    "executionTime": "Tempo",
+    "close": "Concluir",
+    "contexts": {
+      "lates": {
+        "title": "Importar Registos de Atrasos",
+        "description": "Importe o ficheiro Excel de atrasos (迟到记录 / atraso_registo) diretamente para o histórico de atrasos da empresa."
+      },
+      "days_off": {
+        "title": "Importar Registos de Folgas e Licenças",
+        "description": "Importe o ficheiro Excel de folgas e licenças (请假记录 / folga_registo) para o módulo de folgas."
+      },
+      "vacations": {
+        "title": "Importar Registos de Férias",
+        "description": "Importe o ficheiro Excel de férias anuais (年假记录 / ferias_registo) para o módulo de férias."
+      },
+      "unjustified_absences": {
+        "title": "Importar Faltas Injustificadas",
+        "description": "Importe o ficheiro Excel de faltas injustificadas (旷工记录 / kuanggong_registo). Períodos multi-dia são expandidos dia a dia."
+      }
+    }
   }
 }

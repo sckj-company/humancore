@@ -18,6 +18,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -226,9 +227,10 @@ function EmployeeAttendanceView() {
     queryFn: () => api.get<AttendanceDTO | null>('attendance/today', selectedShiftId ? { shift_id: Number(selectedShiftId) } : undefined),
   })
 
+  const [historyPage, setHistoryPage] = useState(1)
   const { data: history } = useQuery({
-    queryKey: ['attendance-my-history'],
-    queryFn: () => api.get<Paginated<AttendanceDTO>>('attendance/my-history', { per_page: 15 }),
+    queryKey: ['attendance-my-history', historyPage],
+    queryFn: () => api.get<Paginated<AttendanceDTO>>('attendance/my-history', { page: historyPage, per_page: 15 }),
   })
 
   const invalidate = () => {
@@ -387,6 +389,7 @@ function EmployeeAttendanceView() {
               </table>
             </div>
           )}
+          <PaginationBar meta={history?.meta} page={historyPage} onPageChange={setHistoryPage} />
         </CardContent>
       </Card>
     </div>
@@ -416,13 +419,21 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
   })
   const queryClient = useQueryClient()
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
+
   useEffect(() => {
     const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeFilter(paramEmp)
+    setPage(1)
     setCreateForm((p) => ({ ...p, employee_id: paramEmp }))
   }, [embeddedEmployee, searchParams])
 
-  const params: Record<string, string | number> = { per_page: 30 }
+  useEffect(() => {
+    setPage(1)
+  }, [status, employeeFilter, search])
+
+  const params: Record<string, string | number> = { page, per_page: perPage }
   if (status !== 'all') params.status = status
   if (employeeFilter) params.employee_id = Number(employeeFilter)
   if (search) params.search = search
@@ -712,6 +723,13 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={data?.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

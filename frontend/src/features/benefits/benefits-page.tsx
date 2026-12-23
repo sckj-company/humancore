@@ -131,14 +131,21 @@ export function BenefitsPage({ embeddedEmployee }: { embeddedEmployee?: { id: nu
     setEmployeeFilter(embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   }, [embeddedEmployee, searchParams])
 
+  const [page, setPage] = useState(1)
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, statusFilter, typeFilter, employeeFilter])
+
   const benefits = useQuery({
-    queryKey: ['benefits', search, statusFilter, typeFilter, employeeFilter],
+    queryKey: ['benefits', search, statusFilter, typeFilter, employeeFilter, page],
     queryFn: () =>
       api.get<Paginated<Benefit>>('benefits', {
         search: search || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
         benefit_type: typeFilter !== 'all' ? typeFilter : undefined,
         employee_id: employeeFilter ? Number(employeeFilter) : undefined,
+        page,
         per_page: 30,
       }),
   })
@@ -267,6 +274,16 @@ export function BenefitsPage({ embeddedEmployee }: { embeddedEmployee?: { id: nu
         rowKey={(r) => r.id}
         emptyTitle={t('benefitsPage.empty')}
         emptyDescription={t('benefitsPage.emptyDescription')}
+        pagination={
+          benefits.data?.meta
+            ? {
+                page: benefits.data.meta.current_page,
+                lastPage: benefits.data.meta.last_page,
+                total: benefits.data.meta.total,
+                onPageChange: setPage,
+              }
+            : undefined
+        }
         columns={[
           {
             id: 'select',

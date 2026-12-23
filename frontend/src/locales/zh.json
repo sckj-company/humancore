@@ -5238,5 +5238,66 @@
         "symbols": "符号"
       }
     }
+  },
+  "contextualImport": {
+    "importExcel": "导入 Excel",
+    "analyzing": "正在分析文件...",
+    "dropFile": "点击或拖拽 Excel 文件到此处",
+    "compatibility": "支持 .xlsx、.xls 或 .csv 文件（兼容中葡历史导出表）",
+    "needTemplate": "需要导入模板？",
+    "templateDescription": "下载适用于当前模块的标准 Excel 模板。",
+    "downloadTemplate": "下载模板",
+    "analysisError": "解析 Excel 文件失败。",
+    "processError": "处理导入失败。",
+    "totalRows": "表格行数",
+    "readyRecords": "可导入记录",
+    "matchedEmployees": "匹配员工数",
+    "totalLateMinutes": "迟到总分钟",
+    "totalDays": "总天数",
+    "statusBreakdown": "文件中审批状态",
+    "statuses": {
+      "approved": "已批准",
+      "pending": "待审批",
+      "rejected": "已拒绝"
+    },
+    "qualityDiagnosis": "数据质量与异常诊断",
+    "anomalies": {
+      "missingEmployeeName": "{{count}} 行缺少员工姓名（已跳过）",
+      "missingDate": "{{count}} 行缺少有效日期（已跳过）",
+      "invertedDates": "{{count}} 行开始日期晚于结束日期（已自动互换）",
+      "rejectedSkipped": "{{count}} 条已拒绝记录被跳过",
+      "duplicatesInFile": "{{count}} 条同日重复记录已合并",
+      "unmatchedEmployees": "{{count}} 名员工未在本公司找到（已跳过）"
+    },
+    "includeRejected": "包含已拒绝的记录",
+    "chooseAnotherFile": "选择其他文件",
+    "confirmImport": "确认导入 ({{count}})",
+    "processing": "正在导入记录...",
+    "processingDescription": "正在安全写入数据，不影响现有流程及已结算工资单。",
+    "successTitle": "导入完成！",
+    "successDescription": "记录已成功导入到当前模块。",
+    "created": "新增",
+    "updated": "更新",
+    "skipped": "跳过",
+    "executionTime": "耗时",
+    "close": "完成",
+    "contexts": {
+      "lates": {
+        "title": "导入迟到记录",
+        "description": "直接导入迟到记录表（迟到记录 / atraso_registo）到迟到模块。"
+      },
+      "days_off": {
+        "title": "导入请假/调休记录",
+        "description": "导入请假记录表（请假记录 / folga_registo）到请假/调休模块。"
+      },
+      "vacations": {
+        "title": "导入年假记录",
+        "description": "导入年假记录表（年假记录 / ferias_registo）到年假模块。"
+      },
+      "unjustified_absences": {
+        "title": "导入旷工记录",
+        "description": "导入旷工记录表（旷工记录 / kuanggong_registo），多天区间将按天展开写入。"
+      }
+    }
   }
 }

@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { PageHeader, LoadingState, ErrorState } from '@/components/shared/page-header'
+import { PaginationBar } from '@/components/shared/pagination-bar'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { EmployeePayrollTab } from '@/features/employees/employee-payroll-tab'
 import type { Employee, EmployeeSummary, Paginated } from '@/types'
@@ -39,12 +40,16 @@ export function EmployeePayrollPage() {
     enabled: Boolean(selectedEmployeeId),
   })
 
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
+
   const directoryQuery = useQuery({
-    queryKey: ['employee-payroll-directory', quickSearch],
+    queryKey: ['employee-payroll-directory', quickSearch, page, perPage],
     queryFn: () =>
       api.get<Paginated<EmployeeSummary>>('employees', {
         search: quickSearch || undefined,
-        per_page: 30,
+        page,
+        per_page: perPage,
       }),
     enabled: !selectedEmployeeId,
   })
@@ -93,7 +98,7 @@ export function EmployeePayrollPage() {
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={quickSearch}
-                  onChange={(e) => setQuickSearch(e.target.value)}
+                  onChange={(e) => { setQuickSearch(e.target.value); setPage(1) }}
                   placeholder={t('employeePayrollPage.quickFilterPlaceholder')}
                   className="pl-9"
                 />
@@ -145,6 +150,13 @@ export function EmployeePayrollPage() {
                 </button>
               ))}
             </div>
+            <PaginationBar
+              meta={directoryQuery.data?.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}

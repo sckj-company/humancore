@@ -25,6 +25,8 @@ import {
 import { PageHeader, LoadingState, EmptyState, ErrorState } from '@/components/shared/page-header'
 import { EmployeeCombobox } from '@/components/shared/employee-combobox'
 import { ReportExportBar } from '@/components/shared/report-export-bar'
+import { PaginationBar } from '@/components/shared/pagination-bar'
+import { ContextualImportModal } from '@/features/attendance/components/contextual-import-modal'
 import { LeaveDocumentActions } from '@/features/leave/leave-document-actions'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
 import type { LeaveRequest, LeaveTypeSummary, Paginated } from '@/types'
@@ -72,6 +74,8 @@ export function LeaveCategoryPage({
   const [search, setSearch] = useState('')
   const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
   const [statusFilter, setStatusFilter] = useState('all')
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(30)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
 
@@ -91,9 +95,14 @@ export function LeaveCategoryPage({
   useEffect(() => {
     const paramEmp = embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? '')
     setEmployeeId(paramEmp)
+    setPage(1)
     setSelectedIds([])
     setForm((prev) => ({ ...prev, employee_id: paramEmp }))
   }, [category, embeddedEmployee, searchParams])
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, employeeId, statusFilter])
 
   const { data: leaveTypes } = useQuery({
     queryKey: ['leave-types'],
@@ -117,14 +126,15 @@ export function LeaveCategoryPage({
   }, [defaultLeaveTypeId, form.leave_type_id])
 
   const requests = useQuery({
-    queryKey: ['leave-category', category, search, employeeId, statusFilter],
+    queryKey: ['leave-category', category, search, employeeId, statusFilter, page, perPage],
     queryFn: () =>
       api.get<Paginated<LeaveRequest>>('leave', {
         occurrence_type: category,
         search: search || undefined,
         employee_id: employeeId ? Number(employeeId) : undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
-        per_page: 30,
+        page,
+        per_page: perPage,
       }),
   })
 
@@ -205,10 +215,19 @@ export function LeaveCategoryPage({
                 }}
               />
               {canCreate && (
-                <Button onClick={() => setDialogOpen(true)}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  {isDayOff ? t('leaveCategoryPage.scheduleDayOff') : t('leaveCategoryPage.scheduleVacation')}
-                </Button>
+                <>
+                  <ContextualImportModal
+                    context={isDayOff ? 'days_off' : 'vacations'}
+                    onSuccess={() => {
+                      qc.invalidateQueries({ queryKey: ['leave-category'] })
+                      qc.invalidateQueries({ queryKey: ['leave'] })
+                    }}
+                  />
+                  <Button onClick={() => setDialogOpen(true)}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    {isDayOff ? t('leaveCategoryPage.scheduleDayOff') : t('leaveCategoryPage.scheduleVacation')}
+                  </Button>
+                </>
               )}
             </div>
           }
@@ -393,6 +412,13 @@ export function LeaveCategoryPage({
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              meta={requests.data?.meta}
+              page={page}
+              onPageChange={setPage}
+              perPage={perPage}
+              onPerPageChange={setPerPage}
+            />
           </CardContent>
         </Card>
       )}
