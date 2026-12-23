@@ -150,6 +150,24 @@ class PayrollPeriodReport extends Model
         return $this->isFlagNotNeeded($type, 'sent');
     }
 
+    public function inssGuideDocument(): ?PayrollPeriodReportDocument
+    {
+        $direct = $this->latestDocumentOfType('inss_guide');
+        if ($direct !== null) {
+            return $direct;
+        }
+
+        $complete = $this->completeReportDocument();
+        if ($complete !== null && (
+            in_array('inss_guide', $this->includedCompleteReportItems(), true)
+            || $this->inss_guide_sent
+        )) {
+            return $complete;
+        }
+
+        return null;
+    }
+
     public function inssPaymentProofDocument(): ?PayrollPeriodReportDocument
     {
         $direct = $this->latestDocumentOfType('inss_payment_proof');

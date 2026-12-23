@@ -65,24 +65,27 @@ class PayslipPdfService
     }
 
     /**
-     * Render large batches of payslips in bounded memory chunks and merge them into one PDF binary.
+     * Render large batches of payslips in bounded memory chunks and return the ordered PDF binaries.
      *
      * @param  Collection<int, PayrollRecord>  $records
+     * @return array<int, string>
      */
-    public function renderBulkBinary(Collection $records, ?string $lang = null, int $chunkSize = 15): string
+    public function renderBulkChunks(Collection $records, ?string $lang = null, int $chunkSize = 10): array
     {
         PdfDocument::ensureExecutionHeadroom(300, '768M');
 
         $sortedRecords = EmployeeNameSorter::sortPayrollRecords($records);
+        if ($sortedRecords->isEmpty()) {
+            return [];
+        }
+
         $digitalSignatures = PdfSignatureResolver::resolveFromViewData(['records' => $sortedRecords]);
 
         if ($sortedRecords->count() <= $chunkSize) {
-            return $this->renderBulk($sortedRecords, $lang, $digitalSignatures)->output();
+            return [$this->renderBulk($sortedRecords, $lang, $digitalSignatures)->output()];
         }
 
-        $merger = $this->merger ?? app(PdfMergerService::class);
         $chunks = [];
-
         foreach ($sortedRecords->chunk(max(1, $chunkSize)) as $slice) {
             if ((int) ini_get('max_execution_time') > 0) {
                 @set_time_limit(300);
@@ -92,6 +95,23 @@ class PayslipPdfService
             unset($pdf);
             gc_collect_cycles();
         }
+
+        return $chunks;
+    }
+
+    /**
+     * Render large batches of payslips in bounded memory chunks and merge them into one PDF binary.
+     *
+     * @param  Collection<int, PayrollRecord>  $records
+     */
+    public function renderBulkBinary(Collection $records, ?string $lang = null, int $chunkSize = 10): string
+    {
+        $chunks = $this->renderBulkChunks($records, $lang, $chunkSize);
+        if (count($chunks) === 1) {
+            return $chunks[0];
+        }
+
+        $merger = $this->merger ?? app(PdfMergerService::class);
 
         return $merger->merge($chunks);
     }

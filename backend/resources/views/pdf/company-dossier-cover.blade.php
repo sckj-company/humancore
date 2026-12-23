@@ -17,6 +17,7 @@
             'payslips' => ['Recibos de Vencimento (Espelhados)', '员工工资单汇总'],
             'inss_map' => ['Mapa de Contribuições INSS', '社会保险明细表'],
             'irt_map' => ['Mapa de Retenção de IRT', '个人所得税明细表'],
+            'inss_guide' => ['Guia de Pagamento do INSS', '社保缴费单'],
             'inss_payment_proof' => ['Comprovativo de Pagamento do INSS', '社保付款凭证'],
             'attendance' => ['Relatório de Assiduidade e Presenças', '考勤汇总报告'],
         ];

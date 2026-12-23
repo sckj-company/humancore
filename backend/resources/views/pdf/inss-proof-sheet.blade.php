@@ -2,7 +2,7 @@
 <html lang="pt">
 <head>
     <meta charset="UTF-8">
-    <title>Comprovativo INSS — {{ $tenant->name }}</title>
+    <title>{{ $docTitle ?? 'Comprovativo INSS' }} — {{ $tenant->name }}</title>
     @php
         $isBilingual = $isBilingual ?? (($lang ?? 'bilingual') !== 'pt');
         $bi = static fn (string $pt, string $zh): string => $isBilingual
@@ -60,8 +60,8 @@
 </head>
 <body>
     @include('pdf.partials.company-header', [
-        'docTitle' => 'COMPROVATIVO DE PAGAMENTO INSS',
-        'docTitleZh' => $isBilingual ? '社保付款凭证' : null,
+        'docTitle' => $docTitle ?? 'COMPROVATIVO DE PAGAMENTO INSS',
+        'docTitleZh' => $isBilingual ? ($docTitleZh ?? '社保付款凭证') : null,
         'docMeta' => [($isBilingual ? 'Período / 期间: ' : 'Período: ').$period->displayName()],
         'rightWidth' => '44%',
     ])
@@ -122,7 +122,7 @@
     @elseif($hasAttachedPdf)
         <div class="note-box">
             <strong>{!! $bi('Documento PDF Anexado:', '已附PDF原件:') !!}</strong>
-            {!! $bi('O comprovativo original em formato PDF segue imediatamente nas páginas seguintes deste dossiê.', '社保付款凭证原件PDF附于本页之后。') !!}
+            {!! $bi('O documento original em formato PDF segue imediatamente nas páginas seguintes deste dossiê.', '原件PDF附于本页之后。') !!}
         </div>
     @else
         <div class="note-box">

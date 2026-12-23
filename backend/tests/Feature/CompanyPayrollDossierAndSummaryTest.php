@@ -719,6 +719,136 @@ class CompanyPayrollDossierAndSummaryTest extends TestCase
         $this->assertGreaterThanOrEqual(2, count($pageMatches[0]));
     }
 
+    public function test_company_dossier_includes_inss_guide_and_all_employee_payslips_across_chunks_and_soft_deleted_employees(): void
+    {
+        $this->actingAs($this->superAdmin, 'sanctum');
+
+        $tenant = Tenant::factory()->create([
+            'name' => 'Gama Serviços Lda',
+            'slug' => 'gama-servicos',
+            'tax_id' => '5000300300',
+            'inss_number' => 'INSS-3003',
+        ]);
+        app(TenantManager::class)->set($tenant);
+
+        // Create 12 employees (crosses the 10-employee payslip chunk boundary)
+        $employees = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $emp = Employee::factory()->create([
+                'tenant_id' => $tenant->id,
+                'first_name' => sprintf('Worker%02d', $i),
+                'last_name' => 'DossierTest',
+                'status' => 'active',
+            ]);
+            EmployeeContract::factory()->create([
+                'tenant_id' => $tenant->id,
+                'employee_id' => $emp->id,
+                'base_salary' => 200000 + ($i * 1000),
+                'is_active' => true,
+                'start_date' => '2026-01-01',
+            ]);
+            $employees[] = $emp;
+        }
+
+        $period = PayrollPeriod::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Agosto/2026',
+            'period_type' => 'monthly',
+            'period_start' => '2026-08-01',
+            'period_end' => '2026-08-31',
+            'status' => 'open',
+        ]);
+
+        $headers = ['X-Tenant-ID' => (string) $tenant->id];
+        $this->postJson("/api/v1/payroll/periods/{$period->id}/process", [], $headers)->assertOk();
+        $this->postJson("/api/v1/payroll/periods/{$period->id}/approve", [], $headers)->assertOk();
+        $period = $period->fresh();
+
+        // Soft-delete one employee after payroll approval — their payslip must still render with their name!
+        $employees[11]->delete();
+
+        $samplePdf = PdfDocument::make('pdf.inss-map', [
+            'tenant' => $tenant,
+            'period' => $period,
+            'rows' => [],
+            'totals' => [
+                'total_inss_base' => 0,
+                'total_inss_employee' => 0,
+                'total_inss_employer' => 0,
+                'total_inss' => 0,
+            ],
+            'inssPaid' => true,
+            'inssProofSent' => true,
+            'operatorName' => 'Operador',
+        ], 'a4', 'portrait', 'pt')->output();
+
+        // Upload BOTH inss_guide (marked sent & paid) and inss_payment_proof
+        $tmpGuide = tempnam(sys_get_temp_dir(), 'inss_guide_').'.pdf';
+        file_put_contents($tmpGuide, $samplePdf);
+        $guideReq = Request::create('/', 'POST', [], [], [
+            'file' => new UploadedFile($tmpGuide, 'guia-pagamento-inss.pdf', 'application/pdf', null, true),
+        ]);
+        app(PayrollPeriodReportService::class)->addDocument(
+            period: $period,
+            validated: [
+                'document_type' => 'inss_guide',
+                'title' => 'Guia de Pagamento INSS Agosto',
+                'is_paid' => true,
+                'is_sent' => true,
+            ],
+            request: $guideReq,
+            actor: $this->superAdmin,
+        );
+
+        $tmpProof = tempnam(sys_get_temp_dir(), 'inss_proof_').'.pdf';
+        file_put_contents($tmpProof, $samplePdf);
+        $proofReq = Request::create('/', 'POST', [], [], [
+            'file' => new UploadedFile($tmpProof, 'comprovativo-inss.pdf', 'application/pdf', null, true),
+        ]);
+        app(PayrollPeriodReportService::class)->addDocument(
+            period: $period,
+            validated: [
+                'document_type' => 'inss_payment_proof',
+                'title' => 'Comprovativo INSS Agosto',
+                'is_paid' => true,
+                'is_sent' => true,
+            ],
+            request: $proofReq,
+            actor: $this->superAdmin,
+        );
+
+        // Generate dossier PDF with payslips + inss_guide + inss_payment_proof
+        $response = $this->post("/api/v1/superadmin/payroll-reports/tenants/{$tenant->id}/dossier.pdf", [
+            'year' => 2026,
+            'month' => 8,
+            'lang' => 'pt',
+            'sections' => ['payslips', 'inss_guide', 'inss_payment_proof'],
+        ]);
+        $response->assertOk();
+        $binary = $response->getContent();
+        $this->assertStringStartsWith('%PDF-', $binary);
+
+        // Inspect generated PDF pages and text using pdftotext if available
+        $outPath = tempnam(sys_get_temp_dir(), 'dossier_verify_').'.pdf';
+        file_put_contents($outPath, $binary);
+        try {
+            $txtOut = shell_exec('pdftotext '.escapeshellarg($outPath).' - 2>/dev/null');
+            if (is_string($txtOut) && trim($txtOut) !== '') {
+                $this->assertStringContainsString('GUIA DE PAGAMENTO INSS', $txtOut);
+                $this->assertStringContainsString('Guia de Pagamento INSS Agosto', $txtOut);
+                $this->assertStringContainsString('COMPROVATIVO DE PAGAMENTO INSS', $txtOut);
+                // Every single one of the 12 employees (including the soft-deleted #12) must appear!
+                for ($i = 1; $i <= 12; $i++) {
+                    $this->assertStringContainsString(sprintf('Worker%02d DossierTest', $i), $txtOut);
+                }
+            }
+        } finally {
+            @unlink($outPath);
+            @unlink($tmpGuide);
+            @unlink($tmpProof);
+        }
+    }
+
     private function createApprovedPeriodForTenant(
         Tenant $tenant,
         string $name,

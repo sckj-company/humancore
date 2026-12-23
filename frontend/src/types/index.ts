@@ -863,6 +863,7 @@ export type CompanyDossierSection =
   | 'payslips'
   | 'inss_map'
   | 'irt_map'
+  | 'inss_guide'
   | 'inss_payment_proof'
   | 'attendance'
 

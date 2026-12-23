@@ -32,6 +32,7 @@ class CompanyPayrollDossierService
         'payslips',
         'inss_map',
         'irt_map',
+        'inss_guide',
         'inss_payment_proof',
         'attendance',
     ];
@@ -459,9 +460,17 @@ class CompanyPayrollDossierService
                 'tenant',
                 'processedBy:id,name',
                 'approvedBy:id,name',
-                'records.employee.department',
-                'records.contract.position',
-                'records.items.deduction',
+                'records' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->orderBy('id'),
+                'records.employee' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->withTrashed()->with([
+                    'department' => fn ($dq) => $dq->withoutGlobalScope(TenantScope::class),
+                    'branch' => fn ($bq) => $bq->withoutGlobalScope(TenantScope::class),
+                ]),
+                'records.contract' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'records.contract.position' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'records.items' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'records.items.deduction' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'report' => fn ($q) => $q->withoutGlobalScope(TenantScope::class),
+                'report.documents' => fn ($q) => $q->withoutGlobalScope(TenantScope::class)->orderBy('id'),
                 'report.documents.uploadedBy:id,name',
                 'report.updatedBy:id,name',
             ]);
@@ -475,6 +484,7 @@ class CompanyPayrollDossierService
             if ($report) {
                 $report->setRelation('period', $period);
             }
+            $inssGuideDoc = $report?->inssGuideDocument();
             $inssProofDoc = $report?->inssPaymentProofDocument();
             $inssProofNotNeeded = $report?->isDocumentNotNeeded('inss_payment_proof') ?? false;
             if (! $inssProofDoc && ! $inssProofNotNeeded) {
@@ -496,6 +506,8 @@ class CompanyPayrollDossierService
             $mandatoryStatus = $report ? $report->mandatoryStatus() : [];
             $inssPaidNotNeeded = (bool) ($mandatoryStatus['inss_paid_not_needed'] ?? false);
             $inssProofSentNotNeeded = (bool) ($mandatoryStatus['inss_payment_proof_not_needed'] ?? false);
+            $inssGuideSent = (bool) (($report?->inss_guide_sent ?? false) || ($inssGuideDoc?->is_sent ?? false));
+            $inssGuidePaid = (bool) (($inssGuideDoc?->is_paid ?? false) || ($report?->inss_paid ?? false));
             $inssPaid = ! $inssPaidNotNeeded && (bool) (($report?->inss_paid ?? false) || ($inssProofDoc?->is_paid ?? false));
             $inssProofSent = ! $inssProofSentNotNeeded && (bool) (($report?->inss_payment_proof_sent ?? false) || ($inssProofDoc?->is_sent ?? false));
             $operatorName = $actor->name ?: 'Sistema';
@@ -554,11 +566,13 @@ class CompanyPayrollDossierService
                 }
             }
 
-            // 3. Employee Payslips (Portrait, mirrored)
+            // 3. Employee Payslips (Portrait, mirrored — push chunks directly to avoid double-merge timeouts)
             if (in_array('payslips', $normalizedSections, true)) {
                 if ($period->records->isNotEmpty()) {
                     $sortedRecords = EmployeeNameSorter::sortPayrollRecords($period->records);
-                    $chunks[] = $this->payslipPdf->renderBulkBinary($sortedRecords, $lang);
+                    foreach ($this->payslipPdf->renderBulkChunks($sortedRecords, $lang) as $payslipChunk) {
+                        $chunks[] = $payslipChunk;
+                    }
                 } else {
                     $uploadedPayslips = $this->extractUploadedPdfBinary($report, 'payslips_summary_pdf');
                     if ($uploadedPayslips !== null) {
@@ -603,47 +617,42 @@ class CompanyPayrollDossierService
                 )->output();
             }
 
-            // 6. INSS Payment Proof (Cover + Embedded image or appended PDF)
-            if (in_array('inss_payment_proof', $normalizedSections, true) && $inssProofDoc !== null) {
-                $proofFile = $this->storage->readBinary($inssProofDoc->file_path);
-                $imageDataUri = null;
-                $externalPdfBinary = null;
-
-                if ($proofFile !== null) {
-                    if (in_array($proofFile['extension'], ['png', 'jpg', 'jpeg', 'webp'], true) || str_starts_with($proofFile['mime'], 'image/')) {
-                        $mime = $proofFile['mime'] !== 'application/octet-stream'
-                            ? $proofFile['mime']
-                            : 'image/'.($proofFile['extension'] === 'jpg' ? 'jpeg' : $proofFile['extension']);
-                        $imageDataUri = 'data:'.$mime.';base64,'.base64_encode($proofFile['contents']);
-                    } elseif (
-                        ($proofFile['extension'] === 'pdf' || str_contains($proofFile['mime'], 'pdf'))
-                        && $this->merger->isValidPdf($proofFile['contents'])
-                    ) {
-                        $externalPdfBinary = $proofFile['contents'];
-                    }
-                }
-
-                $chunks[] = PdfDocument::make(
-                    view: 'pdf.inss-proof-sheet',
-                    data: [
-                        'tenant' => $tenant,
-                        'period' => $period,
-                        'document' => $inssProofDoc,
-                        'inssPaid' => $inssPaid,
-                        'inssProofSent' => $inssProofSent,
-                        'imageDataUri' => $imageDataUri,
-                        'hasAttachedPdf' => $externalPdfBinary !== null,
-                        'hasFile' => $proofFile !== null,
-                        'operatorName' => $operatorName,
-                    ],
-                    paper: 'a4',
-                    orientation: 'portrait',
+            // 6. INSS Payment Guide (Guia de Pagamento do INSS — Cover + Embedded image or appended PDF)
+            $includeInssGuide = in_array('inss_guide', $normalizedSections, true)
+                || in_array('inss_payment_proof', $normalizedSections, true);
+            if ($includeInssGuide && $inssGuideDoc !== null) {
+                $this->appendUploadedDocumentSection(
+                    chunks: $chunks,
+                    tenant: $tenant,
+                    period: $period,
+                    document: $inssGuideDoc,
+                    docTitle: 'GUIA DE PAGAMENTO INSS',
+                    docTitleZh: '社保缴费单',
+                    isPaid: $inssGuidePaid,
+                    isSent: $inssGuideSent,
+                    operatorName: $operatorName,
                     lang: $lang,
-                )->output();
+                );
+            }
 
-                if ($externalPdfBinary !== null) {
-                    $chunks[] = $externalPdfBinary;
-                }
+            // 7. INSS Payment Proof (Comprovativo de Pagamento do INSS — Cover + Embedded image or appended PDF)
+            if (
+                in_array('inss_payment_proof', $normalizedSections, true)
+                && $inssProofDoc !== null
+                && $inssProofDoc->id !== $inssGuideDoc?->id
+            ) {
+                $this->appendUploadedDocumentSection(
+                    chunks: $chunks,
+                    tenant: $tenant,
+                    period: $period,
+                    document: $inssProofDoc,
+                    docTitle: 'COMPROVATIVO DE PAGAMENTO INSS',
+                    docTitleZh: '社保付款凭证',
+                    isPaid: $inssPaid,
+                    isSent: $inssProofSent,
+                    operatorName: $operatorName,
+                    lang: $lang,
+                );
             }
 
             // 7. Attendance Report (Landscape)
@@ -1564,6 +1573,63 @@ class CompanyPayrollDossierService
     }
 
 
+    /**
+     * Render a cover sheet + embedded image or normalized original PDF for an uploaded compliance document.
+     *
+     * @param  array<int, string>  $chunks
+     */
+    private function appendUploadedDocumentSection(
+        array &$chunks,
+        Tenant $tenant,
+        PayrollPeriod $period,
+        \App\Models\PayrollPeriodReportDocument $document,
+        string $docTitle,
+        string $docTitleZh,
+        bool $isPaid,
+        bool $isSent,
+        string $operatorName,
+        ?string $lang,
+    ): void {
+        $file = $this->storage->readBinary($document->file_path);
+        $imageDataUri = null;
+        $externalPdfBinary = null;
+
+        if ($file !== null) {
+            if (in_array($file['extension'], ['png', 'jpg', 'jpeg', 'webp'], true) || str_starts_with($file['mime'], 'image/')) {
+                $mime = $file['mime'] !== 'application/octet-stream'
+                    ? $file['mime']
+                    : 'image/'.($file['extension'] === 'jpg' ? 'jpeg' : $file['extension']);
+                $imageDataUri = 'data:'.$mime.';base64,'.base64_encode($file['contents']);
+            } elseif ($file['extension'] === 'pdf' || str_contains($file['mime'], 'pdf') || $this->merger->isValidPdf($file['contents'])) {
+                $externalPdfBinary = $this->merger->normalizeExternalPdf($file['contents']);
+            }
+        }
+
+        $chunks[] = PdfDocument::make(
+            view: 'pdf.inss-proof-sheet',
+            data: [
+                'tenant' => $tenant,
+                'period' => $period,
+                'document' => $document,
+                'docTitle' => $docTitle,
+                'docTitleZh' => $docTitleZh,
+                'inssPaid' => $isPaid,
+                'inssProofSent' => $isSent,
+                'imageDataUri' => $imageDataUri,
+                'hasAttachedPdf' => $externalPdfBinary !== null,
+                'hasFile' => $file !== null,
+                'operatorName' => $operatorName,
+            ],
+            paper: 'a4',
+            orientation: 'portrait',
+            lang: $lang,
+        )->output();
+
+        if ($externalPdfBinary !== null) {
+            $chunks[] = $externalPdfBinary;
+        }
+    }
+
     private function extractUploadedPdfBinary(?PayrollPeriodReport $report, string $docType): ?string
     {
         $doc = $report?->latestDocumentOfType($docType);
@@ -1576,8 +1642,8 @@ class CompanyPayrollDossierService
             return null;
         }
 
-        if (($file['extension'] === 'pdf' || str_contains($file['mime'], 'pdf')) && $this->merger->isValidPdf($file['contents'])) {
-            return $file['contents'];
+        if ($file['extension'] === 'pdf' || str_contains($file['mime'], 'pdf') || $this->merger->isValidPdf($file['contents'])) {
+            return $this->merger->normalizeExternalPdf($file['contents']);
         }
 
         return null;

@@ -9,7 +9,79 @@ class PdfMergerService
 {
     public function isValidPdf(string $binary): bool
     {
-        return strlen($binary) > 32 && str_starts_with(ltrim($binary), '%PDF-');
+        $trimmed = $this->stripLeadingJunk($binary);
+
+        return strlen($trimmed) > 32 && str_starts_with($trimmed, '%PDF-');
+    }
+
+    /**
+     * Strip any UTF-8 BOM or leading whitespace/junk before the %PDF- header.
+     */
+    public function stripLeadingJunk(string $binary): string
+    {
+        $pos = strpos($binary, '%PDF-');
+        if ($pos !== false && $pos > 0 && $pos < 1024) {
+            return substr($binary, $pos);
+        }
+
+        return ltrim($binary);
+    }
+
+    /**
+     * Normalize an external PDF (e.g., from INSS portal) through Ghostscript when available
+     * so pdfunite / downstream mergers never fail on compressed xref streams or PDF 1.7/2.0 quirks.
+     */
+    public function normalizeExternalPdf(string $binary): ?string
+    {
+        $clean = $this->stripLeadingJunk($binary);
+        if (! $this->isValidPdf($clean)) {
+            return null;
+        }
+
+        if (! $this->binaryExists('gs')) {
+            return $clean;
+        }
+
+        $inBase = tempnam(sys_get_temp_dir(), 'hrms_pdf_ext_in_');
+        $outBase = tempnam(sys_get_temp_dir(), 'hrms_pdf_ext_out_');
+        if ($inBase === false || $outBase === false) {
+            return $clean;
+        }
+
+        $inPath = $inBase.'.pdf';
+        $outPath = $outBase.'.pdf';
+        @unlink($inBase);
+        @unlink($outBase);
+
+        try {
+            file_put_contents($inPath, $clean);
+            $process = new Process([
+                'gs',
+                '-dBATCH',
+                '-dNOPAUSE',
+                '-q',
+                '-sDEVICE=pdfwrite',
+                '-dCompatibilityLevel=1.4',
+                "-sOutputFile={$outPath}",
+                $inPath,
+            ]);
+            $process->setTimeout(60);
+            $process->run();
+
+            if ($process->isSuccessful() && file_exists($outPath) && filesize($outPath) > 32) {
+                $normalized = file_get_contents($outPath);
+                if (is_string($normalized) && $this->isValidPdf($normalized)) {
+                    return $normalized;
+                }
+            }
+        } catch (\Throwable) {
+            // Fall back to original cleaned binary
+        } finally {
+            @unlink($inPath);
+            @unlink($outPath);
+        }
+
+        return $clean;
     }
 
     /**
@@ -22,10 +94,16 @@ class PdfMergerService
      */
     public function merge(array $pdfBinaries): string
     {
-        $chunks = array_values(array_filter(
-            $pdfBinaries,
-            fn ($bin) => is_string($bin) && $this->isValidPdf($bin)
-        ));
+        $chunks = [];
+        foreach ($pdfBinaries as $bin) {
+            if (! is_string($bin)) {
+                continue;
+            }
+            $clean = $this->stripLeadingJunk($bin);
+            if ($this->isValidPdf($clean)) {
+                $chunks[] = $clean;
+            }
+        }
 
         if ($chunks === []) {
             throw new RuntimeException('Nenhum documento PDF válido disponível para junção.');
@@ -116,7 +194,7 @@ class PdfMergerService
 
         if ($this->binaryExists('pdfunite')) {
             $process = new Process(array_merge(['pdfunite'], $inputPaths, [$outputPath]));
-            $process->setTimeout(120);
+            $process->setTimeout(180);
             $process->run();
             if ($process->isSuccessful() && file_exists($outputPath) && filesize($outputPath) > 32) {
                 return true;
@@ -133,7 +211,7 @@ class PdfMergerService
                 '-sDEVICE=pdfwrite',
                 "-sOutputFile={$outputPath}",
             ], $inputPaths));
-            $process->setTimeout(120);
+            $process->setTimeout(180);
             $process->run();
             if ($process->isSuccessful() && file_exists($outputPath) && filesize($outputPath) > 32) {
                 return true;
@@ -161,7 +239,7 @@ class PdfMergerService
                 "-sOutputFile={$probeOut}",
                 $path,
             ]);
-            $process->setTimeout(20);
+            $process->setTimeout(90);
             $process->run();
             if (file_exists($probeOut)) {
                 @unlink($probeOut);

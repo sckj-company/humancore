@@ -72,6 +72,7 @@ const DOSSIER_SECTION_OPTIONS: Array<{
     { id: 'payslips', labelKey: 'companyReports.sections.payslips', defaultLabel: 'Recibos (espelhados de cada funcionário)' },
     { id: 'inss_map', labelKey: 'companyReports.sections.inss_map', defaultLabel: 'Mapa de INSS' },
     { id: 'irt_map', labelKey: 'companyReports.sections.irt_map', defaultLabel: 'Mapa de IRT' },
+    { id: 'inss_guide', labelKey: 'companyReports.sections.inss_guide', defaultLabel: 'Guia de Pagamento de INSS' },
     { id: 'inss_payment_proof', labelKey: 'companyReports.sections.inss_payment_proof', defaultLabel: 'Comprovativo de Pagamento de INSS' },
     { id: 'attendance', labelKey: 'companyReports.sections.attendance', defaultLabel: 'Assiduidade' },
   ]
