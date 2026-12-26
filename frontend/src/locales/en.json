@@ -98,7 +98,10 @@
       "Sat"
     ],
     "description": "Description",
-    "error": "Error"
+    "error": "Error",
+    "pageOf": "Page {{current}} of {{total}}",
+    "paginationSummary": "Page {{current}} of {{pages}} ({{total}} records)",
+    "success": "Success"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -1221,7 +1224,13 @@
         "paid": "Payment recorded",
         "payError": "Failed to record payment",
         "loadError": "Could not load payroll period."
-      }
+      },
+      "discard": "Discard",
+      "employeeAlertsTitle": "Employee alerts",
+      "payslipGenerating": "Generating payslip...",
+      "pendingDraftPreview": "Preview: Gross {{gross}} · Net {{net}}",
+      "recalculateDraftHint": "Unapplied changes exist. Recalculate to update official totals.",
+      "recalculateEmployee": "Recalculate employee"
     },
     "periodsPage": {
       "emptyTitle": "No payroll periods",
@@ -1337,6 +1346,9 @@
       "grossEarnings": "Earnings (Gross)",
       "deductionsSummary": "Deductions (INSS / IRT / Others)",
       "net": "Net"
+    },
+    "duplicate": {
+      "description": "Duplicate period {{name}} ({{count}} employee(s)) into a new period."
     }
   },
   "payslips": {
@@ -1411,7 +1423,8 @@
       "withoutDeduction": "No Deduction",
       "deductSubtitle": "Deducted from salary/bonus",
       "noDeductSubtitle": "No salary impact"
-    }
+    },
+    "overtimeAmount": "Overtime Pay"
   },
   "leave": {
     "title": "Leaves & Absences",
@@ -2654,7 +2667,8 @@
     },
     "plansTab": "Custom Plans",
     "hierarchyTab": "Hierarchy & Subscriptions",
-    "billingTab": "SaaS Billing"
+    "billingTab": "SaaS Billing",
+    "role": "Role"
   },
   "tenant": {
     "current": "Current company",
@@ -3220,7 +3234,8 @@
         "departments": "Departments",
         "permissions": "System permissions",
         "actions": "Actions"
-      }
+      },
+      "employeeCount": "{{count}} employee(s)"
     },
     "positions": {
       "title": "Positions",
@@ -3394,7 +3409,8 @@
       "headquartersDescription": "Select this option if this branch is the company’s main headquarters.",
       "managerLabel": "Manager: {{name}}",
       "departmentCount_one": "{{count}} department",
-      "departmentCount_other": "{{count}} departments"
+      "departmentCount_other": "{{count}} departments",
+      "departmentCount": "{{count}} department(s)"
     }
   },
   "settingsPage": {
@@ -4600,7 +4616,8 @@
       "payslips": "Payslips",
       "sheet": "Sheet",
       "summary": "Summary"
-    }
+    },
+    "uploadingProgress": "Uploading {{done}} of {{total}}..."
   },
   "companyReports": {
     "tabTitleShort": "Reports & Summaries",
@@ -4785,7 +4802,8 @@
       "internship": "Internship",
       "probation": "Probation",
       "freelance": "Freelance / Services"
-    }
+    },
+    "uploadClosureDesc": "Upload signed termination document for {{name}}"
   },
   "assetsPage": {
     "eyebrow": "People",

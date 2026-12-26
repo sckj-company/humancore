@@ -98,7 +98,10 @@
       "周六"
     ],
     "description": "描述",
-    "error": "错误"
+    "error": "错误",
+    "pageOf": "第 {{current}} / {{total}} 页",
+    "paginationSummary": "第 {{current}} / {{pages}} 页（共 {{total}} 条）",
+    "success": "成功"
   },
   "nav": {
     "dashboard": "仪表板",
@@ -1221,7 +1224,13 @@
       "standardComponentValidation": "请选择项目并输入有效金额。",
       "validationAlerts": "校验提醒",
       "viewEmployee": "查看档案",
-      "workDays": "出勤天数"
+      "workDays": "出勤天数",
+      "discard": "放弃",
+      "employeeAlertsTitle": "员工校验提醒",
+      "payslipGenerating": "正在生成工资条...",
+      "pendingDraftPreview": "预览：应发 {{gross}} · 实发 {{net}}",
+      "recalculateDraftHint": "存在未应用的更改，请重新计算以更新正式金额。",
+      "recalculateEmployee": "重新计算该员工"
     },
     "periodsPage": {
       "emptyTitle": "暂无工资周期",
@@ -1337,6 +1346,9 @@
       "grossEarnings": "应发工资",
       "deductionsSummary": "扣款 (社保 / 个税 / 其他)",
       "net": "实发工资"
+    },
+    "duplicate": {
+      "description": "复制工资期 {{name}}（{{count}} 名员工）至新工资期。"
     }
   },
   "payslips": {
@@ -1369,7 +1381,7 @@
     "allDescription": "考勤记录概览",
     "clockIn": "签到",
     "clockOut": "签退",
-    "overtimeAmount": "加班金额",
+    "overtimeAmount": "加班费",
     "myHistory": "我的记录",
     "normalHours": "标准工时",
     "qr": {
@@ -2655,7 +2667,8 @@
     },
     "plansTab": "自定义套餐",
     "hierarchyTab": "层级与订阅",
-    "billingTab": "SaaS 账单"
+    "billingTab": "SaaS 账单",
+    "role": "角色"
   },
   "tenant": {
     "current": "当前公司",
@@ -3221,7 +3234,8 @@
         "departments": "所属部门",
         "permissions": "系统权限",
         "actions": "操作"
-      }
+      },
+      "employeeCount": "{{count}} 名员工"
     },
     "positions": {
       "title": "职位",
@@ -3395,7 +3409,8 @@
       "headquartersDescription": "如果此分支机构是公司的主要总部，请选中此项。",
       "managerLabel": "负责人：{{name}}",
       "departmentCount_one": "{{count}} 个部门",
-      "departmentCount_other": "{{count}} 个部门"
+      "departmentCount_other": "{{count}} 个部门",
+      "departmentCount": "{{count}} 个部门"
     }
   },
   "settingsPage": {
@@ -4601,7 +4616,8 @@
       "payslips": "工资单",
       "sheet": "工资表",
       "summary": "汇总状态"
-    }
+    },
+    "uploadingProgress": "正在上传 {{done}} / {{total}}..."
   },
   "companyReports": {
     "tabTitleShort": "报告与总览",
@@ -4786,7 +4802,8 @@
       "internship": "实习",
       "probation": "试用期",
       "freelance": "劳务服务"
-    }
+    },
+    "uploadClosureDesc": "上传 {{name}} 的已签署离职文件"
   },
   "assetsPage": {
     "eyebrow": "人员",

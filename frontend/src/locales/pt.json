@@ -126,7 +126,10 @@
       "Sáb"
     ],
     "description": "Descrição",
-    "error": "Erro"
+    "error": "Erro",
+    "pageOf": "Página {{current}} de {{total}}",
+    "paginationSummary": "Página {{current}} de {{pages}} ({{total}} registos)",
+    "success": "Sucesso"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -1331,7 +1334,13 @@
         "paid": "Pagamento registado",
         "payError": "Erro ao registar pagamento",
         "loadError": "Não foi possível carregar o período."
-      }
+      },
+      "discard": "Descartar",
+      "employeeAlertsTitle": "Alertas do funcionário",
+      "payslipGenerating": "A gerar recibo salarial...",
+      "pendingDraftPreview": "Pré-visualização: Bruto {{gross}} · Líquido {{net}}",
+      "recalculateDraftHint": "Existem alterações por aplicar. Recalcule para atualizar os totais oficiais.",
+      "recalculateEmployee": "Recalcular funcionário"
     },
     "periodsPage": {
       "emptyTitle": "Nenhum período de folha",
@@ -1447,6 +1456,9 @@
       "grossEarnings": "Recebimentos (Bruto)",
       "deductionsSummary": "Descontos (INSS / IRT / Outros)",
       "net": "Líquido"
+    },
+    "duplicate": {
+      "description": "Duplicar o período {{name}} ({{count}} funcionário(s)) para uma nova competência."
     }
   },
   "payslips": {
@@ -1521,7 +1533,8 @@
       "withoutDeduction": "Sem Desconto",
       "deductSubtitle": "Deduz do salário/bónus",
       "noDeductSubtitle": "Sem impacto salarial"
-    }
+    },
+    "overtimeAmount": "Valor H. Extra"
   },
   "leave": {
     "title": "Férias e Ausências",
@@ -2810,7 +2823,8 @@
     },
     "plansTab": "Planos Customizados",
     "hierarchyTab": "Hierarquia & Subscrições",
-    "billingTab": "Faturação SaaS"
+    "billingTab": "Faturação SaaS",
+    "role": "Papel"
   },
   "emailTemplates": {
     "eyebrow": "COMUNICAÇÃO",
@@ -3220,7 +3234,8 @@
         "departments": "Departamentos",
         "permissions": "Permissões no sistema",
         "actions": "Ações"
-      }
+      },
+      "employeeCount": "{{count}} funcionário(s)"
     },
     "positions": {
       "title": "Cargos",
@@ -3394,7 +3409,8 @@
       "headquartersDescription": "Marque esta opção se esta filial for a sede corporativa principal.",
       "managerLabel": "Responsável: {{name}}",
       "departmentCount_one": "{{count}} departamento",
-      "departmentCount_other": "{{count}} departamentos"
+      "departmentCount_other": "{{count}} departamentos",
+      "departmentCount": "{{count}} departamento(s)"
     }
   },
   "settingsPage": {
@@ -4600,7 +4616,8 @@
       "payslips": "Recibo de salário",
       "sheet": "Folha",
       "summary": "Resumo"
-    }
+    },
+    "uploadingProgress": "A enviar {{done}} de {{total}}..."
   },
   "companyReports": {
     "tabTitleShort": "Relatórios & Resumos",
@@ -4785,7 +4802,8 @@
       "internship": "Estágio",
       "probation": "Período Experimental",
       "freelance": "Prestação de Serviços"
-    }
+    },
+    "uploadClosureDesc": "Carregar documento de rescisão assinado para {{name}}"
   },
   "assetsPage": {
     "eyebrow": "Pessoas",
