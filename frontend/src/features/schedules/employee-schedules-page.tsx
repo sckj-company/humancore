@@ -352,30 +352,30 @@ export function EmployeeSchedulesPage({ embeddedEmployee }: { embeddedEmployee?:
       {query.data?.summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
-            label="Total de Escalas"
+            label={t('employeeSchedulesPage.kpi.totalSchedules')}
             value={query.data.summary.total_records}
-            subtitle={`${query.data.summary.unique_shifts} turno(s)`}
+            subtitle={t('employeeSchedulesPage.kpi.shiftsCount', { count: query.data.summary.unique_shifts })}
             icon={CalendarDays}
             accent="primary"
           />
           <KpiCard
-            label="Funcionários"
+            label={t('employeeSchedulesPage.kpi.employees')}
             value={query.data.summary.unique_employees}
-            subtitle="Com escala no filtro"
+            subtitle={t('employeeSchedulesPage.kpi.withSchedule')}
             icon={Users}
             accent="info"
           />
           <KpiCard
-            label="Ativas"
+            label={t('employeeSchedulesPage.kpi.active')}
             value={query.data.summary.active_count}
-            subtitle="Em vigor"
+            subtitle={t('employeeSchedulesPage.kpi.inEffect')}
             icon={CheckCircle2}
             accent="success"
           />
           <KpiCard
-            label="Inativas"
+            label={t('employeeSchedulesPage.kpi.inactive')}
             value={query.data.summary.inactive_count}
-            subtitle="Histórico / desativadas"
+            subtitle={t('employeeSchedulesPage.kpi.historyDisabled')}
             icon={XCircle}
             accent="warning"
           />

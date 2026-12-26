@@ -317,13 +317,13 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
             <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-[150px]" />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Desconto</Label>
+            <Label className="text-xs">{t('leaveCategoryPage.discount.label')}</Label>
             <Select value={deductFilter} onValueChange={(v) => setDeductFilter(v as 'all' | '1' | '0')}>
               <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="1">Com desconto</SelectItem>
-                <SelectItem value="0">Sem desconto</SelectItem>
+                <SelectItem value="all">{t('leaveCategoryPage.discount.all')}</SelectItem>
+                <SelectItem value="1">{t('leaveCategoryPage.discount.with')}</SelectItem>
+                <SelectItem value="0">{t('leaveCategoryPage.discount.without')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -333,40 +333,40 @@ export function AttendanceFilteredPage({ statusFilter, embeddedEmployee }: Atten
       {query.data?.summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
-            label={isLate ? 'Total de Atrasos' : 'Total de Faltas'}
+            label={isLate ? t('attendanceFilteredPage.kpi.totalLates') : t('attendanceFilteredPage.kpi.totalAbsences')}
             value={query.data.summary.total_records}
-            subtitle={`${query.data.summary.unique_employees} funcionário(s)`}
+            subtitle={t('attendance.kpi.employeesCount', { count: query.data.summary.unique_employees })}
             icon={Users}
             accent="primary"
           />
           {isLate ? (
             <KpiCard
-              label="Minutos de Atraso"
+              label={t('attendanceFilteredPage.kpi.lateMinutes')}
               value={`${query.data.summary.total_late_minutes} min`}
-              subtitle={`${(query.data.summary.total_late_minutes / 60).toFixed(1)} horas acumuladas`}
+              subtitle={t('attendanceFilteredPage.kpi.accumulatedHours', { hours: (query.data.summary.total_late_minutes / 60).toFixed(1) })}
               icon={Clock}
               accent="warning"
             />
           ) : (
             <KpiCard
-              label="Funcionários Afetados"
+              label={t('attendanceFilteredPage.kpi.affectedEmployees')}
               value={query.data.summary.unique_employees}
-              subtitle="Com falta no filtro atual"
+              subtitle={t('attendanceFilteredPage.kpi.absentInFilter')}
               icon={AlertCircle}
               accent="warning"
             />
           )}
           <KpiCard
-            label="Com Desconto"
+            label={t('attendance.kpi.withDeduction')}
             value={query.data.summary.deduct_count}
-            subtitle="Deduz do salário/bónus"
+            subtitle={t('attendance.kpi.deductSubtitle')}
             icon={Receipt}
             accent="destructive"
           />
           <KpiCard
-            label="Sem Desconto"
+            label={t('attendance.kpi.withoutDeduction')}
             value={query.data.summary.no_deduct_count}
-            subtitle="Sem impacto salarial"
+            subtitle={t('attendance.kpi.noDeductSubtitle')}
             icon={CheckCircle2}
             accent="success"
           />

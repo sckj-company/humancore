@@ -132,6 +132,7 @@ function fmtMoney(value: number) {
 }
 
 function EmployeePayrollHistorySection({ employeeId }: { employeeId: number }) {
+  const { t } = useTranslation()
   const [selectedYear, setSelectedYear] = useState<string>('all')
   const [expandedRecords, setExpandedRecords] = useState<Set<number>>(() => new Set())
 
@@ -247,12 +248,12 @@ function EmployeePayrollHistorySection({ employeeId }: { employeeId: number }) {
                 <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="w-9 px-3 py-2.5" />
-                    <th className="px-3 py-2.5 font-medium">Período</th>
-                    <th className="px-3 py-2.5 font-medium">Estado</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Salário Base</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Recebimentos (Bruto)</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Descontos (INSS / IRT / Outros)</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Líquido</th>
+                    <th className="px-3 py-2.5 font-medium">{t('payroll.tableExtra.period')}</th>
+                    <th className="px-3 py-2.5 font-medium">{t('payroll.tableExtra.status')}</th>
+                    <th className="px-3 py-2.5 text-right font-medium">{t('payroll.tableExtra.baseSalary')}</th>
+                    <th className="px-3 py-2.5 text-right font-medium">{t('payroll.tableExtra.grossEarnings')}</th>
+                    <th className="px-3 py-2.5 text-right font-medium">{t('payroll.tableExtra.deductionsSummary')}</th>
+                    <th className="px-3 py-2.5 text-right font-medium">{t('payroll.tableExtra.net')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">

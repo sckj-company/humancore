@@ -2028,9 +2028,9 @@ function NewEvaluationDialog({
                       <table className="w-full text-xs">
                         <thead className="bg-muted/40 border-b text-left">
                           <tr>
-                            <th className="px-3 py-2 font-medium">Dimensão</th>
-                            <th className="px-3 py-2 font-medium">Supervisor (60%)</th>
-                            <th className="px-3 py-2 font-medium">Gerente (40%)</th>
+                            <th className="px-3 py-2 font-medium">{t('performance.monthlyUi.colDimension')}</th>
+                            <th className="px-3 py-2 font-medium">{t('performance.monthlyUi.colSupervisor')}</th>
+                            <th className="px-3 py-2 font-medium">{t('performance.monthlyUi.colManager')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y">

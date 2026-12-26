@@ -1324,6 +1324,19 @@
       "paymentRegistered": "付款已登记",
       "reopened": "周期已重新打开",
       "processed": "处理完成"
+    },
+    "tableExtra": {
+      "inssBreakdown": "社保 INSS (3% / 8% / 11%)",
+      "totalIrt": "个税 IRT 总额",
+      "cappedDeduction": "限额扣款",
+      "requestedAmount": "申请金额",
+      "deductedThisMonth": "本月实扣",
+      "period": "工资期",
+      "status": "状态",
+      "baseSalary": "基本工资",
+      "grossEarnings": "应发工资",
+      "deductionsSummary": "扣款 (社保 / 个税 / 其他)",
+      "net": "实发工资"
     }
   },
   "payslips": {
@@ -1372,7 +1385,34 @@
     "editTitle": "编辑考勤或缺勤",
     "selectShift": "选择班次",
     "shift": "班次",
-    "updated": "考勤记录已更新。"
+    "updated": "考勤记录已更新。",
+    "table": {
+      "selectAll": "全选",
+      "employee": "员工",
+      "clockIn": "上班打卡",
+      "clockOut": "下班打卡",
+      "hours": "工时",
+      "late": "迟到",
+      "deduction": "扣薪",
+      "receipt": "证明文件",
+      "lateReceipt": "迟到证明",
+      "adjust": "调整",
+      "registerAttendance": "登记考勤",
+      "loadError": "无法加载考勤记录。",
+      "emptyTitle": "暂无考勤记录",
+      "emptyMyDesc": "请打卡开始记录。",
+      "emptyAdminDesc": "该时间范围内暂无员工考勤记录。"
+    },
+    "kpi": {
+      "totalRecords": "考勤总数",
+      "employeesCount": "{{count}} 名员工",
+      "latesAbsences": "迟到 / 缺勤",
+      "lateMinutesSubtitle": "累计迟到 {{minutes}} 分钟",
+      "withDeduction": "扣薪",
+      "withoutDeduction": "不扣薪",
+      "deductSubtitle": "从工资/奖金扣除",
+      "noDeductSubtitle": "不影响工资"
+    }
   },
   "leave": {
     "title": "休假与缺勤",
@@ -1420,7 +1460,21 @@
     "saveChanges": "保存更改",
     "submitRequest": "提交申请",
     "updateError": "更新请假记录失败",
-    "updated": "请假记录已更新"
+    "updated": "请假记录已更新",
+    "table": {
+      "employee": "员工",
+      "type": "类型",
+      "period": "日期区间",
+      "days": "天数",
+      "documents": "文件",
+      "actions": "操作"
+    },
+    "summary": {
+      "annualEntitlement": "年度总额",
+      "used": "已使用",
+      "remaining": "剩余",
+      "pending": "待审批"
+    }
   },
   "managerDashboard": {
     "title": "经理仪表板",
@@ -4927,7 +4981,15 @@
     "deductSalaryDesc": "在薪酬核算中计算扣款影响",
     "notesLabel": "备注",
     "cancel": "取消",
-    "save": "保存"
+    "save": "保存",
+    "kpi": {
+      "totalLates": "迟到总数",
+      "totalAbsences": "旷工总数",
+      "lateMinutes": "迟到分钟数",
+      "accumulatedHours": "累计 {{hours}} 小时",
+      "affectedEmployees": "涉及员工",
+      "absentInFilter": "当前筛选中缺勤"
+    }
   },
   "biometricDevices": {
     "heading": "考勤机终端 (Deli ES172)",
@@ -5146,7 +5208,17 @@
     "endDateOptional": "结束日期（可选）",
     "notesLabel": "备注",
     "cancel": "取消",
-    "save": "保存"
+    "save": "保存",
+    "kpi": {
+      "totalSchedules": "排班总数",
+      "shiftsCount": "{{count}} 个班次",
+      "employees": "员工",
+      "withSchedule": "已排班员工",
+      "active": "生效中",
+      "inEffect": "当前有效",
+      "inactive": "已停用",
+      "historyDisabled": "历史 / 已停用"
+    }
   },
   "bonusesPage": {
     "eyebrow": "奖金",
@@ -5653,6 +5725,14 @@
       "resetFallback": "恢复系统默认标准",
       "save": "保存公司标准",
       "savedToast": "公司年度奖金标准已保存并生效。"
+    }
+  },
+  "contractTermination": {
+    "assetsTable": {
+      "item": "物品 / 资产",
+      "status": "离职状态",
+      "condition": "完好程度",
+      "notes": "归还备注"
     }
   }
 }

@@ -338,7 +338,7 @@ function EmployeeAttendanceView() {
         <CardContent className="p-0">
           <div className="border-b border-border px-6 py-4 text-sm font-medium">{t('attendance.myHistory')}</div>
           {history && history.data.length === 0 ? (
-            <EmptyState title="Sem registos de presença" description="Registe a sua entrada para começar." />
+            <EmptyState title={t('attendance.table.emptyTitle')} description={t('attendance.table.emptyMyDesc')} />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -346,15 +346,15 @@ function EmployeeAttendanceView() {
                   <tr>
                     <th className="px-6 py-3 font-medium">{t('common.date')}</th>
                     <th className="px-6 py-3 font-medium">{t('attendance.shift')}</th>
-                    <th className="px-6 py-3 font-medium">Entrada</th>
-                    <th className="px-6 py-3 font-medium">Saída</th>
+                    <th className="px-6 py-3 font-medium">{t('attendance.table.clockIn')}</th>
+                    <th className="px-6 py-3 font-medium">{t('attendance.table.clockOut')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('attendance.normalHours')}</th>
-                    <th className="px-6 py-3 font-medium text-right">Horas</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('attendance.table.hours')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('employeeDetail.text.overtime')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('attendance.overtimeAmount')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('employeeDetail.text.lateArrivals')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.status')}</th>
-                    <th className="px-6 py-3 font-medium text-right">Comprovativo</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('attendance.table.receipt')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
@@ -686,7 +686,7 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
               />
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
-                Registar Presença
+                {t('attendance.table.registerAttendance')}
               </Button>
             </div>
           </div>
@@ -696,30 +696,30 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
       {data?.summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
-            label="Total de Registos"
+            label={t('attendance.kpi.totalRecords')}
             value={data.summary.total_records}
-            subtitle={`${data.summary.unique_employees} funcionário(s)`}
+            subtitle={t('attendance.kpi.employeesCount', { count: data.summary.unique_employees })}
             icon={Users}
             accent="primary"
           />
           <KpiCard
-            label="Atrasos / Faltas"
+            label={t('attendance.kpi.latesAbsences')}
             value={`${data.summary.late_count} / ${data.summary.absent_count}`}
-            subtitle={`${data.summary.total_late_minutes} min de atraso`}
+            subtitle={t('attendance.kpi.lateMinutesSubtitle', { minutes: data.summary.total_late_minutes })}
             icon={AlertCircle}
             accent="warning"
           />
           <KpiCard
-            label="Com Desconto"
+            label={t('attendance.kpi.withDeduction')}
             value={data.summary.deduct_count}
-            subtitle="Deduz do salário/bónus"
+            subtitle={t('attendance.kpi.deductSubtitle')}
             icon={Receipt}
             accent="destructive"
           />
           <KpiCard
-            label="Sem Desconto"
+            label={t('attendance.kpi.withoutDeduction')}
             value={data.summary.no_deduct_count}
-            subtitle="Sem impacto salarial"
+            subtitle={t('attendance.kpi.noDeductSubtitle')}
             icon={CheckCircle2}
             accent="success"
           />
@@ -727,10 +727,10 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
       )}
 
       {isLoading && <LoadingState />}
-      {isError && <ErrorState message="Não foi possível carregar as presenças." onRetry={refetch} />}
+      {isError && <ErrorState message={t('attendance.table.loadError')} onRetry={refetch} />}
 
       {data && data.data.length === 0 && (
-        <EmptyState title="Sem registos de presença" description="Os funcionários ainda não registaram presenças neste intervalo." />
+        <EmptyState title={t('attendance.table.emptyTitle')} description={t('attendance.table.emptyAdminDesc')} />
       )}
 
       {data && data.data.length > 0 && (
@@ -741,22 +741,22 @@ function AdminAttendanceView({ embeddedEmployee }: { embeddedEmployee?: { id: nu
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="w-10 px-4 py-3">
-                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Selecionar todos" />
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={t('attendance.table.selectAll')} />
                     </th>
-                    <th className="px-6 py-3 font-medium">Funcionário</th>
+                    <th className="px-6 py-3 font-medium">{t('attendance.table.employee')}</th>
                     <th className="px-6 py-3 font-medium">{t('common.date')}</th>
                     <th className="px-6 py-3 font-medium">{t('attendance.shift')}</th>
-                    <th className="px-6 py-3 font-medium">Entrada</th>
-                    <th className="px-6 py-3 font-medium">Saída</th>
+                    <th className="px-6 py-3 font-medium">{t('attendance.table.clockIn')}</th>
+                    <th className="px-6 py-3 font-medium">{t('attendance.table.clockOut')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('attendance.normalHours')}</th>
-                    <th className="px-6 py-3 font-medium text-right">Horas</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('attendance.table.hours')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('employeeDetail.text.overtime')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('attendance.overtimeAmount')}</th>
-                    <th className="px-6 py-3 font-medium text-right">Atraso</th>
-                    <th className="px-6 py-3 font-medium text-center">Desconto</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('attendance.table.late')}</th>
+                    <th className="px-6 py-3 font-medium text-center">{t('attendance.table.deduction')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.status')}</th>
-                    <th className="px-6 py-3 font-medium text-right">Comprovativo Atraso</th>
-                    <th className="px-6 py-3 font-medium text-right">Ajustar</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('attendance.table.lateReceipt')}</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('attendance.table.adjust')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">

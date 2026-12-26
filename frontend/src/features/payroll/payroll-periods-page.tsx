@@ -548,8 +548,8 @@ export function PayrollPeriodsPage() {
                     <th className="px-4 py-3 font-medium">{t('payrollReport.columnHeader', { defaultValue: 'Relatório' })}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('payroll.periodsPage.employees')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('payroll.periodsPage.grossTotal')}</th>
-                    <th className="px-6 py-3 font-medium text-right">INSS (3% / 8% / 11%)</th>
-                    <th className="px-6 py-3 font-medium text-right">Total IRT</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('payroll.tableExtra.inssBreakdown')}</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('payroll.tableExtra.totalIrt')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('payroll.periodsPage.netTotal')}</th>
                     <th className="px-6 py-3 text-right font-medium">{t('common.actions')}</th>
                   </tr>

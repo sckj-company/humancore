@@ -1324,6 +1324,19 @@
       "paymentRegistered": "Payment registered",
       "reopened": "Period reopened",
       "processed": "Processing complete"
+    },
+    "tableExtra": {
+      "inssBreakdown": "INSS (3% / 8% / 11%)",
+      "totalIrt": "Total IRT",
+      "cappedDeduction": "Capped Deduction",
+      "requestedAmount": "Requested Amount",
+      "deductedThisMonth": "Deducted This Month",
+      "period": "Period",
+      "status": "Status",
+      "baseSalary": "Base Salary",
+      "grossEarnings": "Earnings (Gross)",
+      "deductionsSummary": "Deductions (INSS / IRT / Others)",
+      "net": "Net"
     }
   },
   "payslips": {
@@ -1371,6 +1384,33 @@
       "refresh": "Generate new code",
       "regenerating": "Regenerating…",
       "scanSuccess": "Clock recorded successfully"
+    },
+    "table": {
+      "selectAll": "Select all",
+      "employee": "Employee",
+      "clockIn": "Clock In",
+      "clockOut": "Clock Out",
+      "hours": "Hours",
+      "late": "Late",
+      "deduction": "Deduction",
+      "receipt": "Receipt",
+      "lateReceipt": "Late Receipt",
+      "adjust": "Adjust",
+      "registerAttendance": "Record Attendance",
+      "loadError": "Could not load attendance records.",
+      "emptyTitle": "No attendance records",
+      "emptyMyDesc": "Clock in to get started.",
+      "emptyAdminDesc": "No employee attendance records found in this range."
+    },
+    "kpi": {
+      "totalRecords": "Total Records",
+      "employeesCount": "{{count}} employee(s)",
+      "latesAbsences": "Lates / Absences",
+      "lateMinutesSubtitle": "{{minutes}} min late",
+      "withDeduction": "With Deduction",
+      "withoutDeduction": "No Deduction",
+      "deductSubtitle": "Deducted from salary/bonus",
+      "noDeductSubtitle": "No salary impact"
     }
   },
   "leave": {
@@ -1419,7 +1459,21 @@
     "replaceSignedShort": "Replace Signed",
     "downloadSignedShort": "Download Signed",
     "signedDocumentUploaded": "Signed receipt uploaded successfully.",
-    "receiptDownloadError": "Error generating receipt PDF."
+    "receiptDownloadError": "Error generating receipt PDF.",
+    "table": {
+      "employee": "Employee",
+      "type": "Type",
+      "period": "Period",
+      "days": "Days",
+      "documents": "Documents",
+      "actions": "Actions"
+    },
+    "summary": {
+      "annualEntitlement": "Annual entitlement",
+      "used": "Used",
+      "remaining": "Remaining",
+      "pending": "Pending"
+    }
   },
   "managerDashboard": {
     "title": "Manager Dashboard",
@@ -4926,7 +4980,15 @@
     "deductSalaryDesc": "Apply financial impact in payroll processing",
     "notesLabel": "Notes",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "kpi": {
+      "totalLates": "Total Lates",
+      "totalAbsences": "Total Absences",
+      "lateMinutes": "Late Minutes",
+      "accumulatedHours": "{{hours}} accumulated hours",
+      "affectedEmployees": "Affected Employees",
+      "absentInFilter": "Absent in current filter"
+    }
   },
   "biometricDevices": {
     "heading": "Biometric Terminals (Deli ES172)",
@@ -5145,7 +5207,17 @@
     "endDateOptional": "End Date (optional)",
     "notesLabel": "Notes",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "kpi": {
+      "totalSchedules": "Total Schedules",
+      "shiftsCount": "{{count}} shift(s)",
+      "employees": "Employees",
+      "withSchedule": "With schedule in filter",
+      "active": "Active",
+      "inEffect": "In effect",
+      "inactive": "Inactive",
+      "historyDisabled": "History / disabled"
+    }
   },
   "bonusesPage": {
     "eyebrow": "Bonuses",
@@ -5652,6 +5724,14 @@
       "resetFallback": "Reset to System Default",
       "save": "Save Company Standard",
       "savedToast": "Company annual bonus standard saved and activated."
+    }
+  },
+  "contractTermination": {
+    "assetsTable": {
+      "item": "Item / Asset",
+      "status": "Termination Status",
+      "condition": "Condition",
+      "notes": "Return Notes"
     }
   }
 }

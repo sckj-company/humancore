@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import {
   Scale,
   Calculator,
@@ -108,6 +109,7 @@ export function ContractTerminationDialog({
   open,
   onOpenChange,
 }: ContractTerminationDialogProps) {
+  const { t } = useTranslation()
   const qc = useQueryClient()
   const todayStr = new Date().toISOString().slice(0, 10)
 
@@ -690,10 +692,10 @@ export function ContractTerminationDialog({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/20 border-b border-border text-left uppercase text-muted-foreground">
                     <tr>
-                      <th className="px-3 py-2">Artigo / Bem</th>
-                      <th className="px-3 py-2">Estado na Rescisão</th>
-                      <th className="px-3 py-2">Condição</th>
-                      <th className="px-3 py-2">Observações de Devolução</th>
+                      <th className="px-3 py-2">{t('contractTermination.assetsTable.item')}</th>
+                      <th className="px-3 py-2">{t('contractTermination.assetsTable.status')}</th>
+                      <th className="px-3 py-2">{t('contractTermination.assetsTable.condition')}</th>
+                      <th className="px-3 py-2">{t('contractTermination.assetsTable.notes')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">

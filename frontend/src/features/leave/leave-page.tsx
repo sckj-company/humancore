@@ -79,10 +79,10 @@ export function LeavePage() {
       />
       {balance && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <SummaryCard label="Direito anual" value={balance.annual_entitlement} suffix="dias" />
-          <SummaryCard label="Usados" value={balance.days_used} suffix="dias" />
-          <SummaryCard label="Restantes" value={balance.days_remaining} suffix="dias" highlight />
-          <SummaryCard label="Pendentes" value={balance.days_pending} suffix="dias" />
+          <SummaryCard label={t('leave.summary.annualEntitlement')} value={balance.annual_entitlement} suffix={t('leave.table.days').toLowerCase()} />
+          <SummaryCard label={t('leave.summary.used')} value={balance.days_used} suffix={t('leave.table.days').toLowerCase()} />
+          <SummaryCard label={t('leave.summary.remaining')} value={balance.days_remaining} suffix={t('leave.table.days').toLowerCase()} highlight />
+          <SummaryCard label={t('leave.summary.pending')} value={balance.days_pending} suffix={t('leave.table.days').toLowerCase()} />
         </div>
       )}
 
@@ -100,13 +100,13 @@ export function LeavePage() {
               <table className="w-full min-w-[980px]">
                 <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase text-muted-foreground">
                   <tr>
-                    {isAdmin && <th className="px-6 py-3 font-medium">Funcionário</th>}
-                    <th className="px-6 py-3 font-medium">Tipo</th>
-                    <th className="px-6 py-3 font-medium">Período</th>
-                    <th className="px-6 py-3 font-medium text-right">Dias</th>
-                    <th className="px-6 py-3 font-medium">Documentos</th>
+                    {isAdmin && <th className="px-6 py-3 font-medium">{t('leave.table.employee')}</th>}
+                    <th className="px-6 py-3 font-medium">{t('leave.table.type')}</th>
+                    <th className="px-6 py-3 font-medium">{t('leave.table.period')}</th>
+                    <th className="px-6 py-3 font-medium text-right">{t('leave.table.days')}</th>
+                    <th className="px-6 py-3 font-medium">{t('leave.table.documents')}</th>
                     <th className="px-6 py-3 font-medium text-right">{t('common.status')}</th>
-                    {canManageLeaveActions && <th className="px-6 py-3 font-medium text-right">Ações</th>}
+                    {canManageLeaveActions && <th className="px-6 py-3 font-medium text-right">{t('leave.table.actions')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">

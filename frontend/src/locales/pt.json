@@ -1434,6 +1434,19 @@
       "paymentRegistered": "Pagamento registado",
       "reopened": "Período reaberto",
       "processed": "Processamento concluído"
+    },
+    "tableExtra": {
+      "inssBreakdown": "INSS (3% / 8% / 11%)",
+      "totalIrt": "Total IRT",
+      "cappedDeduction": "Desconto Limitado",
+      "requestedAmount": "Valor Solicitado",
+      "deductedThisMonth": "Descontado Neste Mês",
+      "period": "Período",
+      "status": "Estado",
+      "baseSalary": "Salário Base",
+      "grossEarnings": "Recebimentos (Bruto)",
+      "deductionsSummary": "Descontos (INSS / IRT / Outros)",
+      "net": "Líquido"
     }
   },
   "payslips": {
@@ -1481,6 +1494,33 @@
       "refresh": "Gerar novo código",
       "regenerating": "A regenerar…",
       "scanSuccess": "Registo efetuado com sucesso"
+    },
+    "table": {
+      "selectAll": "Selecionar todos",
+      "employee": "Funcionário",
+      "clockIn": "Entrada",
+      "clockOut": "Saída",
+      "hours": "Horas",
+      "late": "Atraso",
+      "deduction": "Desconto",
+      "receipt": "Comprovativo",
+      "lateReceipt": "Comprovativo Atraso",
+      "adjust": "Ajustar",
+      "registerAttendance": "Registar Presença",
+      "loadError": "Não foi possível carregar as presenças.",
+      "emptyTitle": "Sem registos de presença",
+      "emptyMyDesc": "Registe a sua entrada para começar.",
+      "emptyAdminDesc": "Os funcionários ainda não registaram presenças neste intervalo."
+    },
+    "kpi": {
+      "totalRecords": "Total de Registos",
+      "employeesCount": "{{count}} funcionário(s)",
+      "latesAbsences": "Atrasos / Faltas",
+      "lateMinutesSubtitle": "{{minutes}} min de atraso",
+      "withDeduction": "Com Desconto",
+      "withoutDeduction": "Sem Desconto",
+      "deductSubtitle": "Deduz do salário/bónus",
+      "noDeductSubtitle": "Sem impacto salarial"
     }
   },
   "leave": {
@@ -1529,7 +1569,21 @@
     "replaceSignedShort": "Substituir Assinado",
     "downloadSignedShort": "Baixar Assinado",
     "signedDocumentUploaded": "Comprovativo assinado carregado com sucesso.",
-    "receiptDownloadError": "Erro ao gerar comprovativo PDF."
+    "receiptDownloadError": "Erro ao gerar comprovativo PDF.",
+    "table": {
+      "employee": "Funcionário",
+      "type": "Tipo",
+      "period": "Período",
+      "days": "Dias",
+      "documents": "Documentos",
+      "actions": "Ações"
+    },
+    "summary": {
+      "annualEntitlement": "Direito anual",
+      "used": "Usados",
+      "remaining": "Restantes",
+      "pending": "Pendentes"
+    }
   },
   "managerDashboard": {
     "title": "Dashboard do Gestor",
@@ -4926,7 +4980,15 @@
     "deductSalaryDesc": "Aplicar impacto financeiro no processamento salarial",
     "notesLabel": "Observações",
     "cancel": "Cancelar",
-    "save": "Guardar"
+    "save": "Guardar",
+    "kpi": {
+      "totalLates": "Total de Atrasos",
+      "totalAbsences": "Total de Faltas",
+      "lateMinutes": "Minutos de Atraso",
+      "accumulatedHours": "{{hours}} horas acumuladas",
+      "affectedEmployees": "Funcionários Afetados",
+      "absentInFilter": "Com falta no filtro atual"
+    }
   },
   "biometricDevices": {
     "heading": "Terminais Biométricos (Deli ES172)",
@@ -5145,7 +5207,17 @@
     "endDateOptional": "Data de Fim (opcional)",
     "notesLabel": "Observações",
     "cancel": "Cancelar",
-    "save": "Guardar"
+    "save": "Guardar",
+    "kpi": {
+      "totalSchedules": "Total de Escalas",
+      "shiftsCount": "{{count}} turno(s)",
+      "employees": "Funcionários",
+      "withSchedule": "Com escala no filtro",
+      "active": "Ativas",
+      "inEffect": "Em vigor",
+      "inactive": "Inativas",
+      "historyDisabled": "Histórico / desativadas"
+    }
   },
   "bonusesPage": {
     "eyebrow": "Bónus",
@@ -5652,6 +5724,14 @@
       "resetFallback": "Repor Padrão Atual (Fallback)",
       "save": "Guardar Padrão da Empresa",
       "savedToast": "Padrão de bónus anual da empresa guardado e ativado."
+    }
+  },
+  "contractTermination": {
+    "assetsTable": {
+      "item": "Artigo / Bem",
+      "status": "Estado na Rescisão",
+      "condition": "Condição",
+      "notes": "Observações de Devolução"
     }
   }
 }

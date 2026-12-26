@@ -2827,9 +2827,9 @@ function SummaryTab({
                         <table className="w-full text-[11px]">
                           <thead className="bg-muted/40 text-left uppercase text-muted-foreground">
                             <tr>
-                              <th className="px-2.5 py-1.5 font-semibold">Desconto Limitado</th>
-                              <th className="px-2.5 py-1.5 font-semibold text-right">Valor Solicitado</th>
-                              <th className="px-2.5 py-1.5 font-semibold text-right">Descontado Neste Mês</th>
+                              <th className="px-2.5 py-1.5 font-semibold">{t('payroll.tableExtra.cappedDeduction')}</th>
+                              <th className="px-2.5 py-1.5 font-semibold text-right">{t('payroll.tableExtra.requestedAmount')}</th>
+                              <th className="px-2.5 py-1.5 font-semibold text-right">{t('payroll.tableExtra.deductedThisMonth')}</th>
                               <th className="px-2.5 py-1.5 font-semibold text-right">Excedente Transitado ({r.details?.deduction_cap?.target_month})</th>
                             </tr>
                           </thead>
