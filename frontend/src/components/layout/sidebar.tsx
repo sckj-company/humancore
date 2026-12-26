@@ -12,6 +12,7 @@ import {
   UserPlus,
   TrendingUp,
   GraduationCap,
+  ArrowLeftRight,
   BarChart3,
   Settings,
   ChevronsLeft,
@@ -130,6 +131,7 @@ const tenantGroups: NavGroup[] = [
       { titleKey: 'nav.attendance_lates', defaultTitle: 'Atrasos', href: '/attendance/lates', icon: AlertTriangle, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'attendance_manual' },
       { titleKey: 'nav.attendance_days_off', defaultTitle: 'Folgas', href: '/attendance/days-off', icon: Coffee, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_leave', planFeature: 'leave_management' },
       { titleKey: 'nav.attendance_vacations', defaultTitle: 'Férias', href: '/attendance/vacations', icon: Palmtree, permission: 'view_any_leave', planFeature: 'leave_management' },
+      { titleKey: 'nav.attendance_workday_swaps', defaultTitle: 'Troca de Dias', href: '/attendance/workday-swaps', icon: ArrowLeftRight, planFeature: 'leave_management' },
       { titleKey: 'nav.attendance_unjustified', defaultTitle: 'Faltas Injustificadas', href: '/attendance/unjustified-absences', icon: UserX, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'attendance_manual' },
       { titleKey: 'nav.schedules', defaultTitle: 'Turnos & Horários', href: '/schedules', icon: Clock, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'schedules_shifts' },
       { titleKey: 'nav.employee_schedules', defaultTitle: 'Escalas dos Funcionários', href: '/employee-schedules', icon: CalendarDays, roles: ['admin', 'hr-manager', 'manager'], permission: 'view_any_attendance', planFeature: 'schedules_shifts' },
@@ -217,6 +219,7 @@ const tenantGroups: NavGroup[] = [
     icon: Settings,
     items: [
       { titleKey: 'nav.settings_discounts', defaultTitle: 'Regras de Descontos', href: '/settings/discounts', icon: Receipt, roles: ['admin'], permission: 'view_any_setting' },
+      { titleKey: 'nav.settings_leave_rules', defaultTitle: 'Férias & Troca de Dias', href: '/settings/leave-rules', icon: CalendarDays, roles: ['admin', 'hr-manager'], permission: 'view_any_setting' },
       { titleKey: 'nav.settings_documents', defaultTitle: 'Modelos de Documentos', href: '/settings/documents', icon: FileText, roles: ['admin'], permission: 'view_any_setting' },
       { titleKey: 'nav.emailTemplates', defaultTitle: 'Templates de Email', href: '/email-templates', icon: Mail, roles: ['admin'], permission: 'view_any_email-template', planFeature: 'email_templates' },
       { titleKey: 'nav.team', defaultTitle: 'Equipa & Acessos', href: '/settings/team', icon: UserCog, roles: ['admin'], permission: 'view_any_user' },

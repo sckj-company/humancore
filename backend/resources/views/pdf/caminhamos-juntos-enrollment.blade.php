@@ -41,13 +41,13 @@
         </tr>
         <tr>
             <td class="info-label">Departamento</td>
-            <td>{{ $employee->department?->name ?? '—' }}</td>
+            <td>{{ ($latestContract?->department?->name ?? $employee->department?->name) ?? '—' }}</td>
             <td class="info-label">Cargo</td>
-            <td>{{ $employee->position?->title ?? '—' }}</td>
+            <td>{{ ($latestContract?->position?->title ?? $employee->position?->title) ?? '—' }}</td>
         </tr>
         <tr>
-            <td class="info-label">Data de Admissão</td>
-            <td>{{ $employee->hired_at ? \Carbon\Carbon::parse($employee->hired_at)->format('d/m/Y') : '—' }}</td>
+            <td class="info-label">Data de Entrada</td>
+            <td>{{ ($latestContract?->start_date ?? $employee->hired_at) ? \Carbon\Carbon::parse($latestContract?->start_date ?? $employee->hired_at)->format('d/m/Y') : '—' }}</td>
             <td class="info-label">Data de Adesão</td>
             <td>{{ $employee->caminhamos_juntos_enrolled_at ? \Carbon\Carbon::parse($employee->caminhamos_juntos_enrolled_at)->format('d/m/Y') : now()->format('d/m/Y') }}</td>
         </tr>

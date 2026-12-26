@@ -1323,11 +1323,39 @@ export interface AttendanceRecord {
 }
 
 export interface LeaveBalance {
+  employee_id?: number
+  employee_name?: string
   annual_entitlement: number
   days_used: number
   days_remaining: number
   days_pending: number
   year?: number
+  require_vacation_exhausted_before_day_off?: boolean
+  can_request_day_off?: boolean
+}
+
+export interface LeavePolicies {
+  vacation_days_per_year: number
+  require_vacation_exhausted_before_day_off: boolean
+  allow_workday_swap: boolean
+}
+
+export interface WorkdaySwapRequest {
+  id: number
+  tenant_id: number
+  employee_id: number
+  original_work_date: string
+  compensation_date: string
+  reason?: string | null
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled'
+  approved_by?: { id: number; name: string } | null
+  approved_at?: string | null
+  rejected_reason?: string | null
+  has_signed_document: boolean
+  signed_document_name?: string | null
+  signed_document_uploaded_at?: string | null
+  employee?: Pick<EmployeeSummary, 'id' | 'full_name' | 'employee_code'> | null
+  created_at?: string | null
 }
 
 export type LeaveStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'cancelled'
@@ -1792,7 +1820,12 @@ export interface CaminhamosJuntosOverviewRow {
   employee_id: number
   employee_code: string
   full_name: string
+  is_enrolled?: boolean
   hired_at?: string | null
+  entry_date?: string | null
+  contract_id?: number | null
+  contract_base_salary?: number | null
+  contract_updated_at?: string | null
   department?: string | null
   position?: string | null
   position_category: PositionBonusCategory
@@ -1820,6 +1853,9 @@ export interface CaminhamosJuntosOverviewRow {
   annual_performance_factor: number
   projected_monthly_amount: number
   projected_annual_amount: number
+  has_enrollment_document?: boolean
+  enrollment_document_name?: string | null
+  enrollment_document_url?: string | null
   annual_bonus?: CaminhamosJuntosBonusRecord | null
 }
 

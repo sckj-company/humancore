@@ -178,7 +178,9 @@
     "admin_permissions": "权限组",
     "admin_users": "平台用户",
     "user_menu": "用户菜单",
-    "toggle_sidebar": "切换侧边栏"
+    "toggle_sidebar": "切换侧边栏",
+    "attendance_workday_swaps": "调班申请",
+    "settings_leave_rules": "年假与调班规则"
   },
   "dashboard": {
     "title": "仪表板",
@@ -383,7 +385,10 @@
       "employeeSetPending": "员工已切换为待审批状态。",
       "approvalError": "无法更新审批状态。",
       "employeeReactivated": "员工已成功重新激活。",
-      "reactivateError": "无法重新激活员工。"
+      "reactivateError": "无法重新激活员工。",
+      "contractSaveError": "保存合同失败。",
+      "contractSaved": "合同保存成功。",
+      "leaveUpdated": "请假记录已更新。"
     },
     "text": {
       "absences": "缺勤",
@@ -967,7 +972,8 @@
     "periodCustom": "自定义日期范围（开始 - 结束）",
     "month": "月份",
     "effectiveTo": "有效期至",
-    "replacePrevious": "在开始前一天结束上一班次"
+    "replacePrevious": "在开始前一天结束上一班次",
+    "overtimeAmount": "加班费率"
   },
   "payroll": {
     "title": "工资",
@@ -1146,7 +1152,10 @@
         "reopenTitle": "重新打开周期",
         "reopenDescription": "此操作会创建周期的新版本，并保留之前的结果。",
         "reopenWarning": "周期将返回开放状态以便重新计算。之前批准的合计仍保留在历史记录中。",
-        "reopenPlaceholder": "请输入重新打开的原因…"
+        "reopenPlaceholder": "请输入重新打开的原因…",
+        "close": "关闭",
+        "processButton": "处理",
+        "processingButton": "处理中..."
       },
       "searchEmployeePlaceholder": "按员工姓名或编号筛选...",
       "allDepartments": "所有部门",
@@ -1180,7 +1189,39 @@
         "paid": "已登记付款",
         "payError": "登记付款失败",
         "loadError": "无法加载工资周期。"
-      }
+      },
+      "absentDays": "缺勤（天）",
+      "addComponentOrItem": "添加津贴 / 奖金 / 扣款",
+      "addCustomItemHint": "用于标准津贴以外的一次性金额（例如项目奖金或临时扣款）。",
+      "addCustomItemTitle": "添加自定义项目（收入或扣款）",
+      "addStandardComponentHint": "选择尚未列入该员工工资表的正式津贴或奖金。",
+      "addStandardComponentTitle": "添加标准薪酬项目（津贴 / 奖金）",
+      "collapseAll": "全部收起",
+      "customItemValidation": "请输入项目说明及大于零的金额。",
+      "deduction": "扣款",
+      "discardChanges": "放弃更改",
+      "earning": "收入",
+      "editQuantitiesHint": "调整下方的缺勤、加班、迟到或项目金额，然后点击重新计算工资单。",
+      "editQuantitiesTitle": "数量与考勤（直接编辑）",
+      "expandAll": "全部展开",
+      "extraItemAmount": "金额 (Kz)",
+      "extraItemName": "说明",
+      "extraItemType": "类型",
+      "lateMinutes": "迟到（分钟）",
+      "manageRemuneration": "管理薪酬",
+      "netNegativeRealtimeWarning": "注意：预计扣款及税费总额 ({{deductions}}) 超过预计应发工资 ({{gross}})。",
+      "outdatedRecord": "待更新",
+      "overtimeHours": "加班小时",
+      "pendingRecalculation": "待重新计算",
+      "recalculateBatch": "重新计算工资单 ({{count}})",
+      "recalculateError": "无法重新计算工资单。",
+      "recalculateOutdated": "重新计算待更新项 ({{count}})",
+      "recalculatedSuccess": "工资单重新计算成功。",
+      "selectAllowanceToAdd": "选择项目...",
+      "standardComponentValidation": "请选择项目并输入有效金额。",
+      "validationAlerts": "校验提醒",
+      "viewEmployee": "查看档案",
+      "workDays": "出勤天数"
     },
     "periodsPage": {
       "emptyTitle": "暂无工资周期",
@@ -1271,7 +1312,10 @@
       "tryAgain": "重试",
       "close": "关闭",
       "expiredContract": "合同已过期",
-      "salaryUnavailable": "—"
+      "salaryUnavailable": "—",
+      "approve": "批准",
+      "processButton": "处理",
+      "processingButton": "处理中..."
     },
     "feedback": {
       "approved": "工资已批准",
@@ -1323,7 +1367,12 @@
       "refresh": "刷新",
       "regenerating": "正在刷新…",
       "scanSuccess": "打卡成功！"
-    }
+    },
+    "editError": "更新考勤记录失败。",
+    "editTitle": "编辑考勤或缺勤",
+    "selectShift": "选择班次",
+    "shift": "班次",
+    "updated": "考勤记录已更新。"
   },
   "leave": {
     "title": "休假与缺勤",
@@ -1364,7 +1413,14 @@
     "replaceSignedShort": "替换签字件",
     "downloadSignedShort": "下载签字件",
     "signedDocumentUploaded": "已签字凭证上传成功。",
-    "receiptDownloadError": "生成 PDF 凭证失败。"
+    "receiptDownloadError": "生成 PDF 凭证失败。",
+    "createError": "创建申请失败",
+    "editRequest": "编辑缺勤或年假",
+    "requestCreated": "请假申请已创建",
+    "saveChanges": "保存更改",
+    "submitRequest": "提交申请",
+    "updateError": "更新请假记录失败",
+    "updated": "请假记录已更新"
   },
   "managerDashboard": {
     "title": "经理仪表板",
@@ -1780,6 +1836,83 @@
         "08": "8月",
         "09": "9月"
       }
+    },
+    "monthlyUi": {
+      "pdfAll": "PDF（全部）",
+      "pdfSelected": "PDF（已选）",
+      "autoLaunch": "自动生成 ({{month}})",
+      "autoLaunchEmpty": "生成 {{month}} 月考核",
+      "emptyForMonth": "{{month}} 月暂无考核记录",
+      "monthLabel": "月份",
+      "allMonths": "全部月份",
+      "yearLabel": "年份",
+      "selectedCount": "已选择 {{count}} 条考核",
+      "selectAll": "全选 ({{count}})",
+      "clearSelection": "清除选择",
+      "inlineHint": "点击行内的主管、经理或人事按钮按权限直接行内评分，或点击整行查看完整汇总。",
+      "bulkEdit": "批量编辑",
+      "bulkSubmit": "批量提交",
+      "bulkApprove": "批量批准",
+      "bulkReject": "批量拒绝",
+      "bulkDelete": "批量删除",
+      "chefe": "主管",
+      "gerente": "经理",
+      "rh": "人事",
+      "attShort": "考勤 (70%)：",
+      "veto": "否决",
+      "finalScoreBadge": "最终得分：{{score}}% · 等级 {{grade}}",
+      "journeyTitle": "月度考勤汇总 ({{month}})",
+      "journeySubtitle": "本月考勤事件与自动扣分比例",
+      "recalculate": "重新计算",
+      "apply": "应用",
+      "loadingJourney": "正在加载考勤汇总...",
+      "journeyUnavailable": "该期间暂无考勤汇总。",
+      "systemDeduced": "系统推算得分：",
+      "kpiPresent": "出勤",
+      "kpiLates": "迟到",
+      "kpiUnexcused": "旷工",
+      "kpiLeaves": "请假",
+      "kpiWarnings": "警告",
+      "kpiFinesBonuses": "罚款 / 奖金",
+      "importantOccurrences": "重要事件",
+      "noNegativeOccurrences": "本月无负面考勤记录（系统推算 100%）。",
+      "sectionAttendance": "1. 考勤与纪律 (70%)",
+      "editableHr": "可编辑（人事）",
+      "readOnly": "只读",
+      "attendanceScoreLabel": "考勤得分 (0–100%)",
+      "vetoCheckbox": "纪律一票否决 / 严重违纪 (-100%)",
+      "vetoReasonLabel": "纪律否决原因",
+      "vetoReasonPlaceholder": "请说明否决原因...",
+      "sectionQualitative": "2. 定性考核 (30%)",
+      "percentRange": "分值范围 0–100%",
+      "colDimension": "考核维度",
+      "colSupervisor": "主管评分 (60%)",
+      "colManager": "经理评分 (40%)",
+      "dimResults": "工作业绩 (10%)",
+      "dimQuality": "工作质量 (10%)",
+      "dimAttitude": "工作态度 (10%)",
+      "strengths": "优势亮点",
+      "improvements": "待改进项",
+      "comments": "备注评语",
+      "saveAndRecalc": "重新计算并保存",
+      "bulkEditTitle": "批量编辑月度考核",
+      "bulkEditDesc": "按您的权限对选中的 {{count}} 条月度考核批量评分。",
+      "bulkEditChefe": "主管评分 (60%)",
+      "bulkEditGerente": "经理评分 (40%)",
+      "bulkEditRh": "考勤与否决（人事 — 70%）",
+      "bulkEditSubmitAfter": "保存后自动提交草稿状态的考核",
+      "bulkEditApply": "批量应用",
+      "resultsShort": "业绩",
+      "qualityShort": "质量",
+      "attitudeShort": "态度",
+      "bulkRejectTitle": "批量拒绝所选考核",
+      "bulkRejectDesc": "所选 {{count}} 条考核中处于草稿或已提交状态的将被拒绝。",
+      "bulkRejectReason": "拒绝原因（可选）",
+      "bulkRejectConfirm": "确认拒绝",
+      "bulkDeleteTitle": "批量删除所选考核",
+      "bulkDeleteDesc": "确定永久删除选中的 {{count}} 条考核吗？此操作无法撤销。",
+      "bulkDeleteConfirm": "确认删除",
+      "deleteOneTitle": "删除考核"
     }
   },
   "onboarding": {
@@ -2123,7 +2256,10 @@
       "impersonate_user": "以其他用户身份登录",
       "manage_platform": "管理平台",
       "manage_super_admins": "管理超级管理员",
-      "view_system_logs": "查看系统日志"
+      "view_system_logs": "查看系统日志",
+      "evaluate_performance_hr": "月度考核 — 人事评分（考勤70%及否决权）",
+      "evaluate_performance_manager": "月度考核 — 经理评分（40%）",
+      "evaluate_performance_supervisor": "月度考核 — 主管评分（60%）"
     },
     "activeUser": "启用用户",
     "addCompanyScope": "添加公司",
@@ -2619,7 +2755,9 @@
     "installmentsDetailHeading": "详细分期列表",
     "viewInstallments": "查看分期",
     "paidAmount": "已付",
-    "downloadSignedShort": "下载已签名"
+    "downloadSignedShort": "下载已签名",
+    "startPeriod": "起始工资期",
+    "startPeriodDescription": "第一期扣款计入本期工资，其余期数延续至后续工资单直至扣清。"
   },
   "emailTemplates": {
     "eyebrow": "沟通",
@@ -3222,7 +3360,8 @@
       "discounts": "扣款",
       "salaryComponents": "薪资项目",
       "taxRules": "税务规则与 INSS",
-      "documents": "入职文件"
+      "documents": "入职文件",
+      "remuneration": "全局薪酬"
     },
     "loadError": "无法加载设置。",
     "emptyTitle": "暂无可用设置",
@@ -3258,7 +3397,9 @@
       "dayOffDaily": "每日休息日",
       "dayOffDailyDescription": "按天给予或扣除休息日时所应用的金额。",
       "default": "默认扣款",
-      "defaultDescription": "非特定扣款情形的基础金额。"
+      "defaultDescription": "非特定扣款情形的基础金额。",
+      "latenessToleranceMinutes": "累计迟到宽限时间（分钟）",
+      "latenessToleranceMinutesDescription": "在扣款并重置宽限前的累计迟到宽限分钟数（默认 0 = 关闭；例如 15）。当扣款阈值（分钟）为 0 时生效。"
     },
     "discountFallbackDescription": "存在与此情形关联的扣款时所应用的金额。",
     "add": "添加",
@@ -3295,7 +3436,29 @@
     "clearDocuments": "清空选择",
     "documentMandatory": "必填",
     "documentOptional": "可选",
-    "toggleMandatoryAria": "切换是否为必填文件"
+    "toggleMandatoryAria": "切换是否为必填文件",
+    "affectedPeriodsNotice": "有 {{count}} 个未关闭工资期使用这些全局规则，并已标记为待更新：",
+    "openPeriodsRecalculated": "未关闭工资期已成功重新计算。",
+    "recalculateOpenPeriods": "重新计算未关闭工资期",
+    "remunerationDescription": "配置自动应用于未单独设置薪酬参数的员工的默认标准值。",
+    "remunerationOvertimeHourlyRate": "全局加班时薪 (Kz)",
+    "remunerationOvertimeHourlyRateHint": "当员工未设置单独加班费率时用于计算加班费。若为 0，则按基本工资标准计算。",
+    "remunerationSave": "保存全局薪酬",
+    "remunerationSaveError": "无法保存全局薪酬设置。",
+    "remunerationSaved": "全局薪酬设置已保存。",
+    "remunerationTitle": "全局薪酬标准",
+    "leaveRules": {
+      "title": "年假、调休与调班规则",
+      "description": "配置本公司的法定年假天数（安哥拉劳动法）、调休限制条件及调班/补班许可规则。",
+      "vacationDaysLabel": "年度年假总天数（安哥拉劳动法）",
+      "vacationDaysHint": "根据安哥拉劳动法，默认每年为 22 个工作日。",
+      "requireExhaustedLabel": "要求用完年度年假后方可申请调休",
+      "requireExhaustedHint": "启用后，员工必须用完本年度所有配置的年假天数后才可申请调休。",
+      "allowSwapLabel": "允许提交调班 / 补班申请",
+      "allowSwapHint": "启用后，员工可申请将排班工作日（如周四）与补班日（如周六）互换，不记缺勤且不扣薪，需签署确认文件。",
+      "saveButton": "保存规则",
+      "savedToast": "年假、调休与调班规则已保存。"
+    }
   },
   "payrollTaxRulesPage": {
     "assignToCompanies": "应用到多家公司",
@@ -4899,6 +5062,46 @@
       "approved": "已批准",
       "rejected": "已拒绝",
       "cancelled": "已取消"
+    },
+    "balance": {
+      "title": "年度年假余额（安哥拉劳动法）— {{name}}",
+      "subtitle": "{{year}} 年法定年假 {{days}} 天",
+      "exhaustRuleHint": "公司规则：用完年假后方可申请调休",
+      "year": "年份",
+      "totalAnnual": "年度总额",
+      "used": "已休年假",
+      "remaining": "剩余天数",
+      "pending": "待审批天数",
+      "progress": "年度休假进度",
+      "usedPct": "已使用 {{pct}}%",
+      "modalSummary": "{{year}} 年年假：已休 {{used}} / {{total}} 天",
+      "modalRemaining": "剩余 {{remaining}} 天",
+      "dayOffBlocked": "本公司规定员工须先用完 {{total}} 天年度年假后方可申请调休。"
+    },
+    "discount": {
+      "label": "薪资扣除",
+      "all": "全部",
+      "with": "扣薪",
+      "without": "不扣薪"
+    },
+    "summary": {
+      "totalDaysOff": "调休总数",
+      "totalVacations": "年假总数",
+      "employeesCount": "{{count}} 名员工",
+      "totalDays": "总天数",
+      "approvedPending": "{{approved}} 已批 · {{pending}} 待审",
+      "deductSubtitle": "从工资扣除",
+      "noDeductSubtitle": "不影响工资"
+    },
+    "delete": {
+      "button": "删除 ({{count}})",
+      "title": "删除记录",
+      "confirmOne": "确定删除 {{name}} ({{date}}) 的此条记录吗？",
+      "confirmBulk": "确定要删除选中的 {{count}} 条记录吗？此操作无法撤销。",
+      "successOne": "记录已成功删除。",
+      "successBulk": "已成功删除 {{count}} 条记录。",
+      "errorOne": "删除记录失败。",
+      "errorBulk": "批量删除记录失败。"
     }
   },
   "employeeSchedulesPage": {
@@ -5298,6 +5501,158 @@
         "title": "导入旷工记录",
         "description": "导入旷工记录表（旷工记录 / kuanggong_registo），多天区间将按天展开写入。"
       }
+    }
+  },
+  "pagination": {
+    "singleRecord": "条记录",
+    "multipleRecords": "条记录",
+    "showing": "显示第 {{from}}–{{to}} 条，共 {{total}} 条记录",
+    "zeroRecords": "0 条记录",
+    "pageOf": "第 {{current}} / {{last}} 页",
+    "perPage": "每页显示：",
+    "firstPage": "首页",
+    "previousPage": "上一页",
+    "nextPage": "下一页",
+    "lastPage": "末页"
+  },
+  "workdaySwaps": {
+    "eyebrow": "考勤与排班",
+    "title": "调班 / 补班申请",
+    "description": "申请将排班工作日（如周四）调整至补班日（如周六），不记缺勤且不扣薪。",
+    "newRequest": "申请调班",
+    "disabledTitle": "本公司尚未启用此功能",
+    "disabledDesc": "公司尚未在设置中开启调班/补班功能。",
+    "enableInSettings": "前往设置开启",
+    "search": "搜索",
+    "searchPlaceholder": "姓名、工号或原因...",
+    "employee": "员工",
+    "status": "状态",
+    "all": "全部",
+    "statuses": {
+      "pending": "待审批",
+      "approved": "已批准",
+      "rejected": "已拒绝",
+      "cancelled": "已取消"
+    },
+    "kpi": {
+      "total": "申请总数",
+      "pending": "待审批",
+      "approved": "已批准",
+      "signed": "已上传签署件"
+    },
+    "loadError": "无法加载调班申请记录。",
+    "emptyTitle": "暂无调班申请",
+    "emptyDesc": "当员工提交调班申请（如周四换周六）时，将显示在此处。",
+    "col": {
+      "employee": "员工",
+      "originalDate": "原工作日（免出勤）",
+      "compensationDate": "补班日期",
+      "reason": "原因",
+      "document": "签署文件",
+      "status": "状态",
+      "actions": "操作"
+    },
+    "noAbsenceHint": "不计缺勤",
+    "countsAsWorkdayHint": "计为正常工作日",
+    "generatePdf": "生成 PDF",
+    "generatePdfTitle": "生成待签署 PDF（员工及公司签字）",
+    "uploadSigned": "上传签署件",
+    "replaceSigned": "替换文件",
+    "signedBadge": "已签署",
+    "approveTitle": "批准调班",
+    "rejectTitle": "拒绝申请",
+    "deleteTitle": "删除",
+    "confirmDelete": "确定删除此调班申请吗？",
+    "modal": {
+      "title": "提交调班申请",
+      "description": "请填写员工无法出勤的原排班日期及补班日期。提交后可生成 PDF 供双方签字并上传回系统。",
+      "employeeRequired": "员工 *",
+      "originalRequired": "原工作日（免出勤）*",
+      "compensationRequired": "补班日期（出勤）*",
+      "reasonLabel": "原因 / 备注",
+      "reasonPlaceholder": "例如：周四因私请假，周六全天补班。",
+      "submit": "提交申请"
+    },
+    "toasts": {
+      "created": "调班申请已提交。",
+      "createError": "提交调班申请失败。",
+      "approved": "调班已批准：原工作日不计缺勤，补班日计为正常出勤。",
+      "approveError": "批准失败。",
+      "rejected": "申请已拒绝。",
+      "rejectError": "拒绝失败。",
+      "deleted": "记录已删除。",
+      "deleteError": "删除失败。",
+      "uploaded": "签署文件上传成功。",
+      "uploadError": "上传签署文件失败。"
+    }
+  },
+  "caminhamosJuntos": {
+    "tabTitle": "并肩前行奖 (Caminhamos Juntos)",
+    "classicTabTitle": "合同年度奖金（经典）",
+    "headerTitle": "并肩前行奖 — 考核年度",
+    "regulationPublished": "制度已发布",
+    "formulaHint": "计算公式：工龄基数（自2023-01-01起）× 岗位系数 × (A1 × A2 × B) × 12 · 发放日期：{{payYear}}/12/24",
+    "filterAll": "全部 ({{count}})",
+    "filterEnrolled": "已加入 ({{count}})",
+    "filterPending": "未加入 ({{count}})",
+    "showRegulation": "查看制度",
+    "hideRegulation": "隐藏制度",
+    "configurePattern": "配置标准",
+    "preEvaluateBatch": "1. 批量初评",
+    "preEvaluateOne": "1. 员工初评",
+    "selectedCount": "已选择 {{count}} 名员工",
+    "bulkEnrollBtn": "批量加入奖金 ({{count}})",
+    "bulkRemoveBtn": "批量移除 ({{count}})",
+    "clearSelection": "清除选择",
+    "col": {
+      "employee": "员工",
+      "entryDate": "入职日期",
+      "monthlyBase": "月度基数",
+      "positionFactor": "岗位系数",
+      "scores": "A1 / A2 / B",
+      "annualBonus": "年度奖金",
+      "stage": "阶段",
+      "actions": "操作"
+    },
+    "badgeEnrolled": "已加入",
+    "badgeNotEnrolled": "未加入",
+    "stagePendingEnroll": "待加入",
+    "stageProjection": "预估",
+    "stages": {
+      "pre_evaluated": "1. 财务初评",
+      "director_reviewed": "2. 总经理复评",
+      "observation": "3–4. 观察期（5–12月）",
+      "revoked": "已撤销",
+      "forfeited": "离职失效",
+      "paid": "5. 已发放 (12/24)",
+      "paid_partial_50": "已发50%（协商离职）"
+    },
+    "addToBonus": "加入奖金",
+    "termPdf": "协议 PDF",
+    "uploadSigned": "上传签署件",
+    "replaceSigned": "替换签署件",
+    "signed": "已签署",
+    "preEvaluate": "初评",
+    "reviewDg": "2. 总经理评分",
+    "approvePublish": "3. 批准公示",
+    "signature": "签字确认",
+    "pay": "5. 发放",
+    "revoke": "撤销",
+    "loadError": "加载并肩前行奖数据失败。",
+    "emptyTitle": "未找到员工",
+    "config": {
+      "title": "配置公司年度奖金标准 ({{year}})",
+      "description": "保存后将成为本公司的最新标准并自动沿用至后续年度（若未配置则使用系统默认标准）。",
+      "name": "制度名称",
+      "seniorityStart": "工龄起算日期",
+      "paymentDate": "发放日期 (MM-DD)",
+      "tiersTitle": "工龄阶梯基数 (Kz / 月)",
+      "factorsTitle": "岗位系数",
+      "weightsTitle": "月度权重 (%)",
+      "evaluatorsTitle": "评分权重 (%) 与等级阈值",
+      "resetFallback": "恢复系统默认标准",
+      "save": "保存公司标准",
+      "savedToast": "公司年度奖金标准已保存并生效。"
     }
   }
 }

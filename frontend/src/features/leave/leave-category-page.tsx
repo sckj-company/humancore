@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { CalendarDays, Check, CheckCircle2, Clock, FileDown, Loader2, Plus, Receipt, Trash2, Users, X } from 'lucide-react'
+import { AlertTriangle, CalendarDays, Check, CheckCircle2, Clock, FileDown, Loader2, Palmtree, Plus, Receipt, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useAuthStore, hasAnyRole, hasPermission } from '@/stores/auth-store'
@@ -30,7 +30,7 @@ import { PaginationBar } from '@/components/shared/pagination-bar'
 import { ContextualImportModal } from '@/features/attendance/components/contextual-import-modal'
 import { LeaveDocumentActions } from '@/features/leave/leave-document-actions'
 import { DocumentSignaturesButton } from '@/features/signatures/mobile-signature-dialog'
-import type { LeaveRequest, LeaveTypeSummary, Paginated } from '@/types'
+import type { LeaveBalance, LeaveRequest, LeaveTypeSummary, Paginated } from '@/types'
 
 const statusStyle: Record<string, string> = {
   pending: 'bg-warning/10 text-warning',
@@ -86,6 +86,7 @@ export function LeaveCategoryPage({
 
   const [search, setSearch] = useState('')
   const [employeeId, setEmployeeId] = useState(() => embeddedEmployee ? String(embeddedEmployee.id) : (searchParams.get('employee_id') ?? ''))
+  const [balanceYear, setBalanceYear] = useState<number>(() => new Date().getFullYear())
   const [statusFilter, setStatusFilter] = useState('all')
   const [deductFilter, setDeductFilter] = useState<'all' | '1' | '0'>('all')
   const [page, setPage] = useState(1)
@@ -123,6 +124,37 @@ export function LeaveCategoryPage({
     queryFn: () => api.get<LeaveTypeSummary[]>('leave/types'),
   })
 
+  const selectedBalanceQuery = useQuery({
+    queryKey: ['leave-balance', employeeId, balanceYear],
+    queryFn: () =>
+      api.get<LeaveBalance>('leave/balance', {
+        employee_id: Number(employeeId),
+        year: balanceYear,
+      }),
+    enabled: Boolean(employeeId),
+  })
+
+  const modalYear = useMemo(() => {
+    const parsed = Number(form.start_date?.slice(0, 4))
+    return Number.isFinite(parsed) && parsed >= 2000 ? parsed : new Date().getFullYear()
+  }, [form.start_date])
+
+  const modalBalanceQuery = useQuery({
+    queryKey: ['leave-balance', form.employee_id, modalYear],
+    queryFn: () =>
+      api.get<LeaveBalance>('leave/balance', {
+        employee_id: Number(form.employee_id),
+        year: modalYear,
+      }),
+    enabled: dialogOpen && Boolean(form.employee_id),
+  })
+
+  const dayOffBlockedByVacationRule = Boolean(
+    category === 'day_off'
+    && modalBalanceQuery.data?.require_vacation_exhausted_before_day_off
+    && (modalBalanceQuery.data?.days_remaining ?? 0) > 0,
+  )
+
   const defaultLeaveTypeId = useMemo(() => {
     if (!leaveTypes || leaveTypes.length === 0) return ''
     if (category === 'vacation') {
@@ -156,28 +188,28 @@ export function LeaveCategoryPage({
   const deleteOneMutation = useMutation({
     mutationFn: (id: number) => api.delete(`leave/${id}`),
     onSuccess: (_res, id) => {
-      toast.success('Registo eliminado com sucesso.')
+      toast.success(t('leaveCategoryPage.delete.successOne'))
       setSelectedIds((prev) => prev.filter((x) => x !== id))
       qc.invalidateQueries({ queryKey: ['leave-category'] })
       qc.invalidateQueries({ queryKey: ['leave'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao eliminar registo.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('leaveCategoryPage.delete.errorOne'))),
   })
 
   const bulkDeleteMutation = useMutation({
     mutationFn: (ids: number[]) => api.post<{ deleted_count: number }>('leave/bulk-delete', { ids }),
     onSuccess: (res) => {
-      toast.success(`${res.deleted_count} registo(s) eliminado(s) com sucesso.`)
+      toast.success(t('leaveCategoryPage.delete.successBulk', { count: res.deleted_count }))
       setSelectedIds([])
       qc.invalidateQueries({ queryKey: ['leave-category'] })
       qc.invalidateQueries({ queryKey: ['leave'] })
     },
-    onError: (e) => toast.error(getApiErrorMessage(e, 'Erro ao eliminar registos selecionados.')),
+    onError: (e) => toast.error(getApiErrorMessage(e, t('leaveCategoryPage.delete.errorBulk'))),
   })
 
   const handleBulkDelete = () => {
     if (selectedIds.length === 0) return
-    if (window.confirm(`Tem a certeza que deseja eliminar os ${selectedIds.length} registo(s) selecionado(s)? Esta ação não pode ser desfeita.`)) {
+    if (window.confirm(t('leaveCategoryPage.delete.confirmBulk', { count: selectedIds.length }))) {
       bulkDeleteMutation.mutate(selectedIds)
     }
   }
@@ -200,6 +232,7 @@ export function LeaveCategoryPage({
       toast.success(category === 'day_off' ? t('leaveCategoryPage.dayOffCreatedToast') : t('leaveCategoryPage.vacationCreatedToast'))
       setDialogOpen(false)
       qc.invalidateQueries({ queryKey: ['leave-category'] })
+      qc.invalidateQueries({ queryKey: ['leave-balance'] })
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('leaveCategoryPage.saveError'))),
   })
@@ -210,6 +243,7 @@ export function LeaveCategoryPage({
     onSuccess: () => {
       toast.success(t('leaveCategoryPage.statusUpdatedToast'))
       qc.invalidateQueries({ queryKey: ['leave-category'] })
+      qc.invalidateQueries({ queryKey: ['leave-balance'] })
     },
     onError: (e) => toast.error(getApiErrorMessage(e, t('leaveCategoryPage.statusUpdateError'))),
   })
@@ -269,7 +303,7 @@ export function LeaveCategoryPage({
                   ) : (
                     <Trash2 className="mr-2 h-4 w-4" />
                   )}
-                  Eliminar ({selectedIds.length})
+                  {t('leaveCategoryPage.delete.button', { count: selectedIds.length })}
                 </Button>
               )}
               {canCreate && (
@@ -352,46 +386,143 @@ export function LeaveCategoryPage({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Desconto</Label>
+            <Label className="text-xs">{t('leaveCategoryPage.discount.label')}</Label>
             <Select value={deductFilter} onValueChange={(v) => setDeductFilter(v as 'all' | '1' | '0')}>
               <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="1">Com desconto</SelectItem>
-                <SelectItem value="0">Sem desconto</SelectItem>
+                <SelectItem value="all">{t('leaveCategoryPage.discount.all')}</SelectItem>
+                <SelectItem value="1">{t('leaveCategoryPage.discount.with')}</SelectItem>
+                <SelectItem value="0">{t('leaveCategoryPage.discount.without')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
         </CardContent>
       </Card>
 
+      {employeeId && selectedBalanceQuery.data && (
+        <Card className="border-primary/30 bg-primary/[0.03]">
+          <CardContent className="pt-5 pb-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Palmtree className="h-4 w-4 text-primary" />
+                <div>
+                  <h3 className="text-sm font-semibold">
+                    {t('leaveCategoryPage.balance.title', { name: selectedBalanceQuery.data.employee_name ?? `#${employeeId}` })}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {t('leaveCategoryPage.balance.subtitle', {
+                      days: selectedBalanceQuery.data.annual_entitlement,
+                      year: selectedBalanceQuery.data.year ?? balanceYear,
+                    })}
+                    {selectedBalanceQuery.data.require_vacation_exhausted_before_day_off && (
+                      <> · {t('leaveCategoryPage.balance.exhaustRuleHint')}</>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Label className="text-xs text-muted-foreground">{t('leaveCategoryPage.balance.year')}</Label>
+                <Input
+                  type="number"
+                  min={2020}
+                  max={2100}
+                  className="h-8 w-[90px] bg-background text-xs"
+                  value={balanceYear}
+                  onChange={(e) => {
+                    const parsed = Number(e.target.value)
+                    if (Number.isFinite(parsed) && parsed >= 2000 && parsed <= 2100) {
+                      setBalanceYear(parsed)
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border bg-background p-3">
+                <p className="text-[11px] uppercase tracking-wider text-muted-foreground">{t('leaveCategoryPage.balance.totalAnnual')}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums">{selectedBalanceQuery.data.annual_entitlement} d</p>
+              </div>
+              <div className="rounded-lg border bg-background p-3">
+                <p className="text-[11px] uppercase tracking-wider text-muted-foreground">{t('leaveCategoryPage.balance.used')}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-info">{selectedBalanceQuery.data.days_used} d</p>
+              </div>
+              <div className="rounded-lg border border-primary/40 bg-background p-3">
+                <p className="text-[11px] uppercase tracking-wider text-muted-foreground">{t('leaveCategoryPage.balance.remaining')}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-primary">{selectedBalanceQuery.data.days_remaining} d</p>
+              </div>
+              <div className="rounded-lg border bg-background p-3">
+                <p className="text-[11px] uppercase tracking-wider text-muted-foreground">{t('leaveCategoryPage.balance.pending')}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-warning">{selectedBalanceQuery.data.days_pending} d</p>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>{t('leaveCategoryPage.balance.progress')}</span>
+                <span className="font-medium text-foreground">
+                  {t('leaveCategoryPage.balance.usedPct', {
+                    pct: Math.min(
+                      100,
+                      Math.round(
+                        ((selectedBalanceQuery.data.days_used || 0)
+                          / Math.max(1, selectedBalanceQuery.data.annual_entitlement || 22))
+                          * 100,
+                      ),
+                    ),
+                  })}
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        ((selectedBalanceQuery.data.days_used || 0)
+                          / Math.max(1, selectedBalanceQuery.data.annual_entitlement || 22))
+                          * 100,
+                      ),
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {requests.data?.summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
-            label={isDayOff ? 'Total de Folgas' : 'Total de Férias'}
+            label={isDayOff ? t('leaveCategoryPage.summary.totalDaysOff') : t('leaveCategoryPage.summary.totalVacations')}
             value={requests.data.summary.total_records}
-            subtitle={`${requests.data.summary.unique_employees} funcionário(s)`}
+            subtitle={t('leaveCategoryPage.summary.employeesCount', { count: requests.data.summary.unique_employees })}
             icon={Users}
             accent="primary"
           />
           <KpiCard
-            label="Total de Dias"
+            label={t('leaveCategoryPage.summary.totalDays')}
             value={`${requests.data.summary.total_days} d`}
-            subtitle={`${requests.data.summary.approved_count} aprov. · ${requests.data.summary.pending_count} pend.`}
+            subtitle={t('leaveCategoryPage.summary.approvedPending', {
+              approved: requests.data.summary.approved_count,
+              pending: requests.data.summary.pending_count,
+            })}
             icon={CalendarDays}
             accent="info"
           />
           <KpiCard
-            label="Com Desconto"
+            label={t('leaveCategoryPage.discount.with')}
             value={requests.data.summary.deduct_count}
-            subtitle="Deduz do salário"
+            subtitle={t('leaveCategoryPage.summary.deductSubtitle')}
             icon={Receipt}
             accent="destructive"
           />
           <KpiCard
-            label="Sem Desconto"
+            label={t('leaveCategoryPage.discount.without')}
             value={requests.data.summary.no_deduct_count}
-            subtitle="Sem impacto salarial"
+            subtitle={t('leaveCategoryPage.summary.noDeductSubtitle')}
             icon={CheckCircle2}
             accent="success"
           />
@@ -420,7 +551,7 @@ export function LeaveCategoryPage({
                     <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colEmployee')}</th>
                     <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colPeriodSchedule')}</th>
                     <th className="px-4 py-3 font-medium text-right">{t('leaveCategoryPage.colDuration')}</th>
-                    <th className="px-4 py-3 font-medium text-center">Desconto</th>
+                    <th className="px-4 py-3 font-medium text-center">{t('leaveCategoryPage.discount.label')}</th>
                     <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colDocuments')}</th>
                     <th className="px-4 py-3 font-medium">{t('leaveCategoryPage.colStatus')}</th>
                     <th className="px-4 py-3 font-medium text-right">{t('leaveCategoryPage.colActions')}</th>
@@ -463,7 +594,7 @@ export function LeaveCategoryPage({
                       </td>
                       <td className="px-4 py-3 text-center">
                         <Badge variant={r.deduct_from_salary ? 'destructive' : 'secondary'}>
-                          {r.deduct_from_salary ? 'Com desconto' : 'Sem desconto'}
+                          {r.deduct_from_salary ? t('leaveCategoryPage.discount.with') : t('leaveCategoryPage.discount.without')}
                         </Badge>
                       </td>
                       <td className="px-4 py-3">
@@ -519,10 +650,10 @@ export function LeaveCategoryPage({
                               variant="ghost"
                               size="icon-sm"
                               className="text-destructive"
-                              title="Eliminar registo"
+                              title={t('leaveCategoryPage.delete.title')}
                               disabled={deleteOneMutation.isPending}
                               onClick={() => {
-                                if (window.confirm(`Eliminar este registo de ${r.employee?.full_name ?? `#${r.employee_id}`} (${r.start_date})?`)) {
+                                if (window.confirm(t('leaveCategoryPage.delete.confirmOne', { name: r.employee?.full_name ?? `#${r.employee_id}`, date: r.start_date }))) {
                                   deleteOneMutation.mutate(r.id)
                                 }
                               }}
@@ -566,6 +697,32 @@ export function LeaveCategoryPage({
                 onChange={(v) => setForm((p) => ({ ...p, employee_id: v }))}
               />
             </div>
+
+            {form.employee_id && modalBalanceQuery.data && (
+              <div className={`rounded-lg border p-3 text-xs ${dayOffBlockedByVacationRule ? 'border-destructive/50 bg-destructive/10 text-destructive' : 'border-border bg-muted/30 text-muted-foreground'}`}>
+                <div className="flex items-start gap-2">
+                  {dayOffBlockedByVacationRule && <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-foreground">
+                      {t('leaveCategoryPage.balance.modalSummary', {
+                        year: modalYear,
+                        used: modalBalanceQuery.data.days_used,
+                        total: modalBalanceQuery.data.annual_entitlement,
+                      })}{' '}
+                      ·{' '}
+                      <span className="text-primary">
+                        {t('leaveCategoryPage.balance.modalRemaining', { remaining: modalBalanceQuery.data.days_remaining })}
+                      </span>
+                    </p>
+                    {dayOffBlockedByVacationRule && (
+                      <p>
+                        {t('leaveCategoryPage.balance.dayOffBlocked', { total: modalBalanceQuery.data.annual_entitlement })}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {isDayOff && (
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
@@ -705,7 +862,7 @@ export function LeaveCategoryPage({
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>{t('leaveCategoryPage.cancel')}</Button>
             <Button
-              disabled={!form.employee_id || !form.start_date || createMutation.isPending}
+              disabled={!form.employee_id || !form.start_date || dayOffBlockedByVacationRule || createMutation.isPending}
               onClick={() => createMutation.mutate()}
             >
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

@@ -58,6 +58,26 @@ class LeaveController extends BaseController
         return $this->success($type, 'Tipo de ausência criado com sucesso.', 201);
     }
 
+    public function policies(): JsonResponse
+    {
+        $annual = (int) ($this->setting('leave.vacation_days_per_year') ?? 22);
+        if ($annual <= 0) {
+            $annual = 22;
+        }
+
+        return $this->success([
+            'vacation_days_per_year' => $annual,
+            'require_vacation_exhausted_before_day_off' => filter_var(
+                $this->setting('leave.require_vacation_exhausted_before_day_off') ?? false,
+                FILTER_VALIDATE_BOOLEAN
+            ),
+            'allow_workday_swap' => filter_var(
+                $this->setting('leave.allow_workday_swap') ?? false,
+                FILTER_VALIDATE_BOOLEAN
+            ),
+        ]);
+    }
+
     public function balance(Request $request): JsonResponse
     {
         $employeeId = $request->filled('employee_id')
@@ -70,13 +90,30 @@ class LeaveController extends BaseController
         }
 
         $year = $request->integer('year', now()->year);
+
+        return $this->success($this->annualVacationSummary($employee, $year));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function annualVacationSummary(Employee $employee, int $year): array
+    {
         $annual = (int) ($this->setting('leave.vacation_days_per_year') ?? 22);
+        if ($annual <= 0) {
+            $annual = 22;
+        }
+
         $vacationRequests = LeaveRequest::where('employee_id', $employee->id)
             ->where('status', 'approved')
-            ->whereHas('leaveType', fn ($q) => $q->where('code', 'vacation'))
+            ->where(function ($q): void {
+                $q->where('occurrence_type', 'vacation')
+                    ->orWhereHas('leaveType', fn ($lt) => $lt->where('code', 'vacation'));
+            })
             ->whereDate('start_date', '<=', "{$year}-12-31")
             ->whereDate('end_date', '>=', "{$year}-01-01")
-            ->get(['start_date', 'end_date', 'total_days']);
+            ->get(['start_date', 'end_date', 'total_days', 'is_hourly']);
+
         $yearStart = Carbon::create($year, 1, 1)->startOfDay();
         $yearEnd = Carbon::create($year, 12, 31)->startOfDay();
         $daysUsed = $vacationRequests->sum(function (LeaveRequest $leave) use ($yearStart, $yearEnd): float {
@@ -91,17 +128,32 @@ class LeaveController extends BaseController
 
         $pending = LeaveRequest::where('employee_id', $employee->id)
             ->where('status', 'pending')
+            ->where(function ($q): void {
+                $q->where('occurrence_type', 'vacation')
+                    ->orWhereHas('leaveType', fn ($lt) => $lt->where('code', 'vacation'));
+            })
             ->whereDate('start_date', '<=', "{$year}-12-31")
             ->whereDate('end_date', '>=', "{$year}-01-01")
             ->sum('total_days');
 
-        return $this->success([
+        $daysUsedRounded = round((float) $daysUsed, 2);
+        $daysRemaining = max(0.0, round($annual - $daysUsedRounded, 2));
+        $requireExhausted = filter_var(
+            $this->setting('leave.require_vacation_exhausted_before_day_off') ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
+
+        return [
+            'employee_id' => $employee->id,
+            'employee_name' => $employee->full_name,
             'annual_entitlement' => $annual,
-            'days_used' => round((float) $daysUsed, 2),
-            'days_remaining' => max(0, round($annual - (float) $daysUsed, 2)),
+            'days_used' => $daysUsedRounded,
+            'days_remaining' => $daysRemaining,
             'days_pending' => round((float) $pending, 2),
             'year' => $year,
-        ]);
+            'require_vacation_exhausted_before_day_off' => $requireExhausted,
+            'can_request_day_off' => ! $requireExhausted || $daysRemaining <= 0,
+        ];
     }
 
     public function index(Request $request): JsonResponse
@@ -279,6 +331,21 @@ class LeaveController extends BaseController
         }
         if (! $employee->isApproved()) {
             return $this->error('Funcionário aguarda aprovação e verificação dos documentos.', 422);
+        }
+
+        $occurrenceType = $validated['occurrence_type'] ?? 'absence';
+        $leaveType = LeaveType::find($validated['leave_type_id']);
+        $isDayOffRequest = $occurrenceType === 'day_off' || $leaveType?->code === 'day_off';
+
+        if ($isDayOffRequest) {
+            $requestYear = Carbon::parse($validated['start_date'])->year;
+            $vacSummary = $this->annualVacationSummary($employee, $requestYear);
+            if ($vacSummary['require_vacation_exhausted_before_day_off'] && $vacSummary['days_remaining'] > 0) {
+                return $this->error(
+                    "Esta empresa exige que o funcionário termine os seus {$vacSummary['annual_entitlement']} dias de férias anuais antes de solicitar folga. Em {$requestYear}, ainda faltam {$vacSummary['days_remaining']} dia(s) de férias.",
+                    422
+                );
+            }
         }
 
         $duration = $this->computeDuration($validated, $employee);

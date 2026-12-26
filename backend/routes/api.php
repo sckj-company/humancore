@@ -59,6 +59,7 @@ use App\Http\Controllers\Api\V1\SaaS\TeamController;
 use App\Http\Controllers\Api\V1\Schedule\EmployeeScheduleController;
 use App\Http\Controllers\Api\V1\Schedule\HolidayController;
 use App\Http\Controllers\Api\V1\Schedule\ShiftController;
+use App\Http\Controllers\Api\V1\Schedule\WorkdaySwapRequestController;
 use App\Http\Controllers\Api\V1\Search\GlobalSearchController;
 use App\Http\Controllers\Api\V1\Setting\EmailTemplateController;
 use App\Http\Controllers\Api\V1\Setting\SettingController;
@@ -525,6 +526,7 @@ Route::prefix('v1')->group(function () {
             Route::middleware('plan.feature:leave_management')->group(function () {
                 Route::get('leave/types', [LeaveController::class, 'types']);
                 Route::post('leave/types', [LeaveController::class, 'storeType']);
+                Route::get('leave/policies', [LeaveController::class, 'policies']);
                 Route::get('leave/balance', [LeaveController::class, 'balance']);
                 Route::get('leave/my-requests', [LeaveController::class, 'myRequests']);
                 Route::get('leave', [LeaveController::class, 'index']);
@@ -606,6 +608,16 @@ Route::prefix('v1')->group(function () {
                 Route::post('employee-schedules/report.pdf', [EmployeeScheduleController::class, 'reportPdf']);
                 Route::get('my-schedule', [EmployeeScheduleController::class, 'mySchedule']);
             });
+            Route::middleware('plan.feature:leave_management')->group(function () {
+                Route::get('workday-swaps', [WorkdaySwapRequestController::class, 'index']);
+                Route::post('workday-swaps', [WorkdaySwapRequestController::class, 'store']);
+                Route::post('workday-swaps/{swap}/approve', [WorkdaySwapRequestController::class, 'approve']);
+                Route::post('workday-swaps/{swap}/reject', [WorkdaySwapRequestController::class, 'reject']);
+                Route::delete('workday-swaps/{swap}', [WorkdaySwapRequestController::class, 'destroy']);
+                Route::get('workday-swaps/{swap}/document.pdf', [WorkdaySwapRequestController::class, 'documentPdf']);
+                Route::post('workday-swaps/{swap}/signed-document', [WorkdaySwapRequestController::class, 'uploadSignedDocument']);
+                Route::get('workday-swaps/{swap}/signed-document', [WorkdaySwapRequestController::class, 'downloadSignedDocument']);
+            });
             Route::apiResource('holidays', HolidayController::class)
                 ->except(['show'])
                 ->middleware('plan.feature:holidays');
@@ -616,6 +628,8 @@ Route::prefix('v1')->group(function () {
                 Route::get('performance/monthly-attendance-score', [PerformanceEvaluationController::class, 'monthlyAttendanceScore']);
                 Route::post('performance/monthly-bulk', [PerformanceEvaluationController::class, 'monthlyBulk']);
                 Route::post('performance/monthly-auto-generate', [PerformanceEvaluationController::class, 'autoGenerateMonthly']);
+                Route::post('performance/bulk-update', [PerformanceEvaluationController::class, 'bulkUpdate']);
+                Route::post('performance/bulk-submit', [PerformanceEvaluationController::class, 'bulkSubmit']);
                 Route::post('performance/bulk-approve', [PerformanceEvaluationController::class, 'bulkApprove']);
                 Route::post('performance/bulk-reject', [PerformanceEvaluationController::class, 'bulkReject']);
                 Route::post('performance/bulk-delete', [PerformanceEvaluationController::class, 'bulkDelete']);
@@ -627,6 +641,9 @@ Route::prefix('v1')->group(function () {
                 Route::get('performance/caminhamos-juntos/overview', [CaminhamosJuntosController::class, 'overview']);
                 Route::post('performance/caminhamos-juntos/enroll', [CaminhamosJuntosController::class, 'enroll']);
                 Route::delete('performance/caminhamos-juntos/enroll/{employee}', [CaminhamosJuntosController::class, 'unenroll']);
+                Route::post('performance/caminhamos-juntos/bulk-remove', [CaminhamosJuntosController::class, 'bulkRemove']);
+                Route::post('performance/caminhamos-juntos/report.pdf', [CaminhamosJuntosController::class, 'reportPdf']);
+                Route::patch('performance/caminhamos-juntos/employees/{employee}/entry-date', [CaminhamosJuntosController::class, 'updateEntryDate']);
                 Route::get('performance/caminhamos-juntos/enroll/{employee}/pdf', [CaminhamosJuntosController::class, 'enrollmentPdf']);
                 Route::post('performance/caminhamos-juntos/enroll/{employee}/signed-document', [CaminhamosJuntosController::class, 'uploadEnrollmentDocument']);
                 Route::get('performance/caminhamos-juntos/enroll/{employee}/signed-document', [CaminhamosJuntosController::class, 'downloadEnrollmentDocument']);
@@ -641,7 +658,8 @@ Route::prefix('v1')->group(function () {
                 Route::put('performance/loyalty-regulations/{regulation}', [CaminhamosJuntosController::class, 'regulationsUpdate']);
                 Route::post('performance/loyalty-regulations/{regulation}/publish', [CaminhamosJuntosController::class, 'regulationsPublish']);
 
-                Route::apiResource('performance', PerformanceEvaluationController::class);
+                Route::apiResource('performance', PerformanceEvaluationController::class)
+                    ->parameters(['performance' => 'evaluation']);
                 Route::get('performance/{evaluation}/pdf', [PerformanceEvaluationController::class, 'pdf']);
                 Route::post('performance/{evaluation}/approve', [PerformanceEvaluationController::class, 'approve']);
                 Route::post('performance/{evaluation}/reject', [PerformanceEvaluationController::class, 'reject']);

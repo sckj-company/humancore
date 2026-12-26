@@ -117,27 +117,37 @@ class LoyaltyBonusRegulation extends Model
             ->where('tenant_id', $tenantId)
             ->where('reference_year', $year)
             ->where('is_active', true)
-            ->latest('id')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
             ->first();
 
         if ($existing) {
             return $existing;
         }
 
+        // Herdar sempre o padrão mais recente configurado para esta empresa; se não existir, usar o padrão atual do sistema como fallback
+        $latestCompanyPattern = static::query()
+            ->where('tenant_id', $tenantId)
+            ->where('is_active', true)
+            ->orderByDesc('updated_at')
+            ->orderByDesc('reference_year')
+            ->orderByDesc('id')
+            ->first();
+
         return static::query()->create([
             'tenant_id' => $tenantId,
             'reference_year' => $year,
             'name' => sprintf('Prémio Caminhamos Juntos %d', $year),
-            'seniority_start_date' => '2023-01-01',
-            'seniority_tiers' => self::DEFAULT_SENIORITY_TIERS,
-            'position_factors' => self::DEFAULT_POSITION_FACTORS,
-            'monthly_weights' => self::DEFAULT_MONTHLY_WEIGHTS,
-            'evaluator_weights' => self::DEFAULT_EVALUATOR_WEIGHTS,
-            'attendance_rules' => self::DEFAULT_ATTENDANCE_RULES,
-            'grade_thresholds' => self::DEFAULT_GRADE_THRESHOLDS,
-            'mutual_agreement_cutoff_mmdd' => '05-01',
-            'mutual_agreement_payout_rate' => 0.5000,
-            'payment_mmdd' => '12-24',
+            'seniority_start_date' => $latestCompanyPattern?->seniority_start_date?->toDateString() ?? '2023-01-01',
+            'seniority_tiers' => $latestCompanyPattern?->seniority_tiers ?? self::DEFAULT_SENIORITY_TIERS,
+            'position_factors' => $latestCompanyPattern?->position_factors ?? self::DEFAULT_POSITION_FACTORS,
+            'monthly_weights' => $latestCompanyPattern?->monthly_weights ?? self::DEFAULT_MONTHLY_WEIGHTS,
+            'evaluator_weights' => $latestCompanyPattern?->evaluator_weights ?? self::DEFAULT_EVALUATOR_WEIGHTS,
+            'attendance_rules' => $latestCompanyPattern?->attendance_rules ?? self::DEFAULT_ATTENDANCE_RULES,
+            'grade_thresholds' => $latestCompanyPattern?->grade_thresholds ?? self::DEFAULT_GRADE_THRESHOLDS,
+            'mutual_agreement_cutoff_mmdd' => $latestCompanyPattern?->mutual_agreement_cutoff_mmdd ?? '05-01',
+            'mutual_agreement_payout_rate' => $latestCompanyPattern?->mutual_agreement_payout_rate ?? 0.5000,
+            'payment_mmdd' => $latestCompanyPattern?->payment_mmdd ?? '12-24',
             'is_active' => true,
         ]);
     }

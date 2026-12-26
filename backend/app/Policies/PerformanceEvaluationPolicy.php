@@ -45,7 +45,12 @@ class PerformanceEvaluationPolicy
 
     public function update(User $user, PerformanceEvaluation $evaluation): bool
     {
-        if (! $user->can('update_performance') || ! $user->canAccessTenant($evaluation->tenant_id)) {
+        $canEditAny = $user->can('update_performance')
+            || $user->can('evaluate_performance_supervisor')
+            || $user->can('evaluate_performance_manager')
+            || $user->can('evaluate_performance_hr');
+
+        if (! $canEditAny || ! $user->canAccessTenant($evaluation->tenant_id)) {
             return false;
         }
 

@@ -7,6 +7,7 @@ use App\Models\AnnualPerformanceBonus;
 use App\Models\LoyaltyBonusRegulation;
 use App\Models\PerformanceEvaluation;
 use App\Services\Performance\CaminhamosJuntosBonusService;
+use App\Services\Report\ModuleReportPdfService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -45,18 +46,90 @@ class CaminhamosJuntosController extends BaseController
             'employee_ids.*' => ['integer', \Illuminate\Validation\Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
         ]);
 
-        $count = \App\Models\Employee::query()
+        $employees = \App\Models\Employee::query()
             ->where('tenant_id', tenant_id())
             ->whereIn('id', $validated['employee_ids'])
-            ->update([
+            ->get();
+
+        $count = 0;
+        foreach ($employees as $employee) {
+            $latestContract = \App\Models\EmployeeContract::query()
+                ->where('employee_id', $employee->id)
+                ->orderByDesc('is_active')
+                ->orderByDesc('updated_at')
+                ->orderByDesc('id')
+                ->first();
+
+            $updates = [
                 'caminhamos_juntos_enrolled' => true,
                 'caminhamos_juntos_enrolled_at' => now(),
-            ]);
+            ];
+
+            if ($latestContract) {
+                if ($latestContract->department_id) {
+                    $updates['department_id'] = $latestContract->department_id;
+                }
+                if ($latestContract->position_id) {
+                    $updates['position_id'] = $latestContract->position_id;
+                }
+                if ($latestContract->start_date) {
+                    $updates['hired_at'] = $latestContract->start_date->toDateString();
+                }
+            }
+
+            $employee->update($updates);
+            $count++;
+        }
 
         return $this->success(
             ['enrolled_count' => $count],
-            "{$count} funcionário(s) adicionado(s) ao Bónus Caminhamos Juntos."
+            "{$count} funcionário(s) adicionado(s) ao Bónus Caminhamos Juntos com dados da última atualização contratual."
         );
+    }
+
+    public function updateEntryDate(Request $request, \App\Models\Employee $employee): JsonResponse
+    {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        if ((int) $employee->tenant_id !== (int) tenant_id()) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'entry_date' => ['nullable', 'date'],
+            'entry_year' => ['nullable', 'integer', 'min:1970', 'max:2100'],
+        ]);
+
+        $latestContract = \App\Models\EmployeeContract::query()
+            ->where('employee_id', $employee->id)
+            ->orderByDesc('is_active')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->first();
+
+        $targetDate = null;
+        if (! empty($validated['entry_date'])) {
+            $targetDate = \Carbon\Carbon::parse($validated['entry_date'])->toDateString();
+        } elseif (! empty($validated['entry_year'])) {
+            $base = $latestContract?->start_date ?? $employee->hired_at;
+            $month = $base ? (int) \Carbon\Carbon::parse($base)->format('m') : 1;
+            $day = $base ? min((int) \Carbon\Carbon::parse($base)->format('d'), 28) : 1;
+            $targetDate = sprintf('%04d-%02d-%02d', (int) $validated['entry_year'], $month, $day);
+        }
+
+        if (! $targetDate) {
+            return $this->error('Informe a data ou ano de entrada.', 422);
+        }
+
+        $employee->update(['hired_at' => $targetDate]);
+        if ($latestContract) {
+            $latestContract->update(['start_date' => $targetDate]);
+        }
+
+        return $this->success([
+            'employee_id' => $employee->id,
+            'entry_date' => $targetDate,
+        ], 'Data de entrada atualizada com sucesso.');
     }
 
     public function unenroll(Request $request, \App\Models\Employee $employee): JsonResponse
@@ -72,7 +145,173 @@ class CaminhamosJuntosController extends BaseController
             'caminhamos_juntos_enrolled_at' => null,
         ]);
 
-        return $this->success(null, 'Funcionário removido do Bónus Caminhamos Juntos.');
+        $bonusQuery = AnnualPerformanceBonus::query()
+            ->where('tenant_id', tenant_id())
+            ->where('employee_id', $employee->id)
+            ->where('calculation_mode', CaminhamosJuntosBonusService::MODE)
+            ->whereNotIn('status', ['paid', 'paid_partial_50']);
+
+        if ($request->filled('year')) {
+            $bonusQuery->where('reference_year', $request->integer('year'));
+        }
+
+        $deletedBonuses = $bonusQuery->delete();
+
+        return $this->success(
+            ['deleted_bonuses_count' => $deletedBonuses],
+            'Funcionário removido do Bónus Caminhamos Juntos.'
+        );
+    }
+
+    public function bulkRemove(Request $request): JsonResponse
+    {
+        $this->authorize('create', PerformanceEvaluation::class);
+
+        $validated = $request->validate([
+            'employee_ids' => ['required', 'array', 'min:1'],
+            'employee_ids.*' => ['integer', \Illuminate\Validation\Rule::exists('employees', 'id')->where('tenant_id', tenant_id())],
+            'year' => ['nullable', 'integer', 'min:2020', 'max:2100'],
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $validated['employee_ids'])));
+
+        $removedCount = \App\Models\Employee::query()
+            ->where('tenant_id', tenant_id())
+            ->whereIn('id', $ids)
+            ->update([
+                'caminhamos_juntos_enrolled' => false,
+                'caminhamos_juntos_enrolled_at' => null,
+            ]);
+
+        $bonusQuery = AnnualPerformanceBonus::query()
+            ->where('tenant_id', tenant_id())
+            ->whereIn('employee_id', $ids)
+            ->where('calculation_mode', CaminhamosJuntosBonusService::MODE)
+            ->whereNotIn('status', ['paid', 'paid_partial_50']);
+
+        if (! empty($validated['year'])) {
+            $bonusQuery->where('reference_year', (int) $validated['year']);
+        }
+
+        $deletedBonuses = $bonusQuery->delete();
+
+        return $this->success(
+            [
+                'removed_count' => $removedCount,
+                'deleted_bonuses_count' => $deletedBonuses,
+            ],
+            "{$removedCount} funcionário(s) removido(s) do Bónus Caminhamos Juntos."
+        );
+    }
+
+    public function reportPdf(
+        Request $request,
+        CaminhamosJuntosBonusService $service,
+        ModuleReportPdfService $pdfService
+    ): \Symfony\Component\HttpFoundation\Response {
+        $this->authorize('viewAny', PerformanceEvaluation::class);
+
+        $year = $request->integer('year', (int) now()->format('Y'));
+        $search = $request->filled('search') ? (string) $request->input('search') : null;
+        $enrolledFilter = (string) $request->input('enrolled_filter', 'all');
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
+        $ids = array_values(array_filter(array_map('intval', (array) $request->input('ids', [])), fn ($v) => $v > 0));
+
+        $result = $service->getAnnualOverview(
+            tenant_id(),
+            $year,
+            null,
+            $search,
+            $allowedDepartmentIds
+        );
+
+        $items = $result['employees'];
+        if (count($ids) > 0) {
+            $items = $items->whereIn('employee_id', $ids)->values();
+        } elseif ($enrolledFilter === 'enrolled') {
+            $items = $items->where('is_enrolled', true)->values();
+        } elseif ($enrolledFilter === 'pending') {
+            $items = $items->where('is_enrolled', false)->values();
+        }
+
+        $stageLabels = [
+            'pre_evaluated' => '1. Pré-avaliado',
+            'director_reviewed' => '2. Reavaliado (DG)',
+            'observation' => '3-4. Observação',
+            'revoked' => 'Revogado',
+            'forfeited' => 'Perdido por Saída',
+            'paid' => '5. Pago',
+            'paid_partial_50' => 'Pago 50%',
+        ];
+
+        $totalAnnual = 0.0;
+        $enrolledTotal = 0;
+
+        $rows = $items->map(function (array $row) use ($stageLabels, &$totalAnnual, &$enrolledTotal): array {
+            $b = $row['annual_bonus'] ?? null;
+            $annualVal = (float) ($b ? $b['calculated_amount'] : $row['projected_annual_amount']);
+            $a1 = (float) ($b ? $b['a1_score'] : $row['a1_score']);
+            $a2 = (float) ($b ? $b['a2_score'] : $row['a2_score']);
+            $bScore = (float) ($b ? $b['b_score'] : $row['b_score']);
+            $entry = $row['entry_date'] ?? $row['hired_at'] ?? null;
+            $entryFmt = $entry ? \Carbon\Carbon::parse($entry)->format('d/m/Y') : '—';
+            $isEnrolled = (bool) ($row['is_enrolled'] ?? false);
+            if ($isEnrolled) {
+                $enrolledTotal++;
+            }
+            $totalAnnual += $annualVal;
+
+            $statusLabel = ! $isEnrolled
+                ? 'Não Adicionado'
+                : ($b ? ($stageLabels[$b['status']] ?? $b['status']) : 'No Bónus (Projeção)');
+
+            $deptPos = trim(implode(' · ', array_filter([$row['department'] ?? null, $row['position'] ?? null])));
+
+            return [
+                $row['employee_code'] ?: '—',
+                $row['full_name'],
+                $deptPos ?: '—',
+                $entryFmt,
+                number_format((float) $row['seniority_base_amount'], 2, ',', '.'),
+                number_format((float) $row['position_factor'], 2, ',', '.'),
+                sprintf('%.2f / %.2f / %.2f', $a1, $a2, $bScore),
+                number_format($annualVal, 2, ',', '.').' Kz',
+                $statusLabel,
+            ];
+        })->values()->all();
+
+        return $pdfService->download(
+            request: $request,
+            title: "Relatório — Prémio Caminhamos Juntos ({$year})",
+            subtitle: 'Avaliação anual de fidelização e desempenho por colaborador',
+            filename: "relatorio-caminhamos-juntos-{$year}-".now()->format('Ymd-His').'.pdf',
+            columns: [
+                ['label' => 'Código'],
+                ['label' => 'Colaborador'],
+                ['label' => 'Depto / Cargo'],
+                ['label' => 'Data Entrada'],
+                ['label' => 'Base Mensal', 'align' => 'right'],
+                ['label' => 'Fator', 'align' => 'right'],
+                ['label' => 'A1 / A2 / B', 'align' => 'center'],
+                ['label' => 'Prémio Anual', 'align' => 'right'],
+                ['label' => 'Estado'],
+            ],
+            rows: $rows,
+            isSelectedScope: count($ids) > 0,
+            filtersSummary: [
+                'Exercício' => (string) $year,
+                'Filtro' => match ($enrolledFilter) {
+                    'enrolled' => 'No Bónus',
+                    'pending' => 'Por Adicionar',
+                    default => 'Todos',
+                },
+            ],
+            totals: [
+                ['label' => 'Colaboradores', 'value' => (string) count($rows)],
+                ['label' => 'No Bónus', 'value' => (string) $enrolledTotal],
+                ['label' => 'Total Prémio Anual', 'value' => number_format($totalAnnual, 2, ',', '.').' Kz'],
+            ],
+        );
     }
 
     public function enrollmentPdf(Request $request, \App\Models\Employee $employee): \Symfony\Component\HttpFoundation\Response
@@ -86,11 +325,19 @@ class CaminhamosJuntosController extends BaseController
         $year = $request->integer('year', (int) now()->format('Y'));
         $regulation = LoyaltyBonusRegulation::defaultForTenant(tenant_id(), $year);
         $employee->load(['department:id,name', 'position:id,title']);
+        $latestContract = \App\Models\EmployeeContract::query()
+            ->where('employee_id', $employee->id)
+            ->with(['department:id,name', 'position:id,title'])
+            ->orderByDesc('is_active')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->first();
 
         $pdf = \App\Support\PdfDocument::make(
             view: 'pdf.caminhamos-juntos-enrollment',
             data: [
                 'employee' => $employee,
+                'latestContract' => $latestContract,
                 'regulation' => $regulation,
                 'year' => $year,
                 'tenant' => tenant(),

@@ -62,7 +62,7 @@ function SuperAdminTenantBanner() {
 }
 
 // ─── Settings Page ─────────────────────────────────────────────────────────────
-export function SettingsPage({ section = 'remuneration' }: { section?: 'remuneration' | 'discounts' | 'documents' } = {}) {
+export function SettingsPage({ section = 'remuneration' }: { section?: 'remuneration' | 'discounts' | 'documents' | 'leave' } = {}) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const isSuperAdmin = user?.roles?.includes('super-admin') ?? false
@@ -199,6 +199,45 @@ export function SettingsPage({ section = 'remuneration' }: { section?: 'remunera
         defaultValue: 'Obrigatoriedade de documentos na folha salarial atualizada.',
       }))
       queryClient.invalidateQueries({ queryKey: ['settings'] })
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, t('settingsPage.saveError'))),
+  })
+
+  const [leavePolicies, setLeavePolicies] = useState({
+    vacationDaysPerYear: '22',
+    requireVacationExhaustedBeforeDayOff: false,
+    allowWorkdaySwap: false,
+  })
+
+  useEffect(() => {
+    const leaveList = data?.leave ?? []
+    const map = new Map(leaveList.map((s) => [s.key, s.value]))
+    const rawDays = map.get('vacation_days_per_year')
+    setLeavePolicies({
+      vacationDaysPerYear: rawDays !== undefined && rawDays !== null && String(rawDays) !== '' ? String(rawDays) : '22',
+      requireVacationExhaustedBeforeDayOff: Boolean(map.get('require_vacation_exhausted_before_day_off')),
+      allowWorkdaySwap: Boolean(map.get('allow_workday_swap')),
+    })
+  }, [data])
+
+  const saveLeavePolicies = useMutation({
+    mutationFn: () => {
+      const days = Math.max(1, Math.min(365, Number(leavePolicies.vacationDaysPerYear) || 22))
+      return api.put('settings/bulk', {
+        group: 'leave',
+        values: {
+          vacation_days_per_year: days,
+          require_vacation_exhausted_before_day_off: leavePolicies.requireVacationExhaustedBeforeDayOff,
+          allow_workday_swap: leavePolicies.allowWorkdaySwap,
+        },
+      })
+    },
+    onSuccess: () => {
+      toast.success(t('settingsPage.leaveRules.savedToast'))
+      queryClient.invalidateQueries({ queryKey: ['settings'] })
+      queryClient.invalidateQueries({ queryKey: ['leave-policies'] })
+      queryClient.invalidateQueries({ queryKey: ['leave-balance'] })
+      queryClient.invalidateQueries({ queryKey: ['workday-swaps'] })
     },
     onError: (error) => toast.error(getApiErrorMessage(error, t('settingsPage.saveError'))),
   })
@@ -504,6 +543,69 @@ export function SettingsPage({ section = 'remuneration' }: { section?: 'remunera
                   <Save className="mr-2 h-4 w-4" />
                 )}
                 {t('settingsPage.save')}
+              </Button>
+            </CardFooter>
+          </Card>
+          )}
+          </div>
+        )}
+
+        {section === 'leave' && (
+          <div>
+          {isLoading && <LoadingState />}
+          {isError && <ErrorState message={t('settingsPage.loadError')} onRetry={refetch} />}
+          {!isLoading && !isError && (
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('settingsPage.leaveRules.title')}</CardTitle>
+              <CardDescription>{t('settingsPage.leaveRules.description')}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border border-border p-4 space-y-2">
+                <Label htmlFor="leave-vacation-days-per-year">{t('settingsPage.leaveRules.vacationDaysLabel')}</Label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    id="leave-vacation-days-per-year"
+                    type="number"
+                    min="1"
+                    max="365"
+                    value={leavePolicies.vacationDaysPerYear}
+                    onChange={(e) => setLeavePolicies((p) => ({ ...p, vacationDaysPerYear: e.target.value }))}
+                  />
+                  <p className="self-center text-xs text-muted-foreground">
+                    {t('settingsPage.leaveRules.vacationDaysHint')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">{t('settingsPage.leaveRules.requireExhaustedLabel')}</p>
+                  <p className="text-xs text-muted-foreground">{t('settingsPage.leaveRules.requireExhaustedHint')}</p>
+                </div>
+                <Switch
+                  checked={leavePolicies.requireVacationExhaustedBeforeDayOff}
+                  onCheckedChange={(checked) => setLeavePolicies((p) => ({ ...p, requireVacationExhaustedBeforeDayOff: checked }))}
+                  aria-label={t('settingsPage.leaveRules.requireExhaustedLabel')}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">{t('settingsPage.leaveRules.allowSwapLabel')}</p>
+                  <p className="text-xs text-muted-foreground">{t('settingsPage.leaveRules.allowSwapHint')}</p>
+                </div>
+                <Switch
+                  checked={leavePolicies.allowWorkdaySwap}
+                  onCheckedChange={(checked) => setLeavePolicies((p) => ({ ...p, allowWorkdaySwap: checked }))}
+                  aria-label={t('settingsPage.leaveRules.allowSwapLabel')}
+                />
+              </div>
+            </CardContent>
+            <CardFooter className="justify-end border-t px-6 py-4">
+              <Button onClick={() => saveLeavePolicies.mutate()} disabled={saveLeavePolicies.isPending}>
+                {saveLeavePolicies.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                {t('settingsPage.leaveRules.saveButton')}
               </Button>
             </CardFooter>
           </Card>

@@ -21,6 +21,29 @@ class CaminhamosJuntosBonusService
 {
     public const MODE = 'caminhamos_juntos';
 
+    public function resolveLatestContract(Employee $employee): ?EmployeeContract
+    {
+        return EmployeeContract::query()
+            ->where('employee_id', $employee->id)
+            ->with(['department:id,name', 'position:id,title,bonus_category,bonus_factor'])
+            ->orderByDesc('is_active')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    public function resolveEffectiveEntryDate(Employee $employee, ?EmployeeContract $contract = null): ?Carbon
+    {
+        if ($contract?->start_date !== null) {
+            return Carbon::parse($contract->start_date)->startOfDay();
+        }
+        if ($employee->hired_at !== null) {
+            return Carbon::parse($employee->hired_at)->startOfDay();
+        }
+
+        return null;
+    }
+
     /**
      * Calculate completed years of seniority starting from regulation seniority_start_date (2023-01-01).
      * Employees with < 1 full year are ineligible (returns 0).
@@ -28,17 +51,18 @@ class CaminhamosJuntosBonusService
     public function calculateSeniorityYears(
         Employee $employee,
         int $referenceYear,
-        ?LoyaltyBonusRegulation $regulation = null
+        ?LoyaltyBonusRegulation $regulation = null,
+        ?EmployeeContract $contract = null
     ): int {
-        if ($employee->hired_at === null) {
+        $entryDate = $this->resolveEffectiveEntryDate($employee, $contract);
+        if ($entryDate === null) {
             return 0;
         }
 
         $startDateFloor = $regulation?->seniority_start_date?->copy()->startOfDay()
             ?? Carbon::create(2023, 1, 1, 0, 0, 0);
 
-        $hiredAt = Carbon::parse($employee->hired_at)->startOfDay();
-        $effectiveStart = $hiredAt->greaterThan($startDateFloor) ? $hiredAt : $startDateFloor;
+        $effectiveStart = $entryDate->greaterThan($startDateFloor) ? $entryDate : $startDateFloor;
 
         $yearEndPlusOne = Carbon::create($referenceYear, 12, 31, 0, 0, 0)->addDay();
         if ($effectiveStart->greaterThanOrEqualTo($yearEndPlusOne)) {
@@ -78,7 +102,6 @@ class CaminhamosJuntosBonusService
         $employees = Employee::query()
             ->where('tenant_id', $tenantId)
             ->where('status', 'active')
-            ->where('caminhamos_juntos_enrolled', true)
             ->with([
                 'department:id,name',
                 'position:id,title,bonus_category,bonus_factor',
@@ -93,6 +116,7 @@ class CaminhamosJuntosBonusService
                         ->orWhere('employee_code', 'like', "%{$search}%");
                 });
             })
+            ->orderByDesc('caminhamos_juntos_enrolled')
             ->orderBy('first_name')
             ->orderBy('last_name')
             ->get();
@@ -105,6 +129,16 @@ class CaminhamosJuntosBonusService
         }
 
         $employeeIds = $employees->pluck('id')->all();
+
+        $latestContractsByEmployee = EmployeeContract::query()
+            ->whereIn('employee_id', $employeeIds)
+            ->with(['department:id,name', 'position:id,title,bonus_category,bonus_factor'])
+            ->orderByDesc('is_active')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->get()
+            ->groupBy('employee_id')
+            ->map(fn (Collection $group) => $group->first());
 
         $monthlyEvaluations = PerformanceEvaluation::query()
             ->where('tenant_id', $tenantId)
@@ -123,18 +157,24 @@ class CaminhamosJuntosBonusService
             ->get()
             ->keyBy('employee_id');
 
-        $rows = $employees->map(function (Employee $employee) use ($regulation, $monthlyEvaluations, $savedBonuses, $year) {
-            $seniorityYears = $this->calculateSeniorityYears($employee, $year, $regulation);
+        $rows = $employees->map(function (Employee $employee) use ($regulation, $monthlyEvaluations, $savedBonuses, $latestContractsByEmployee, $year) {
+            /** @var EmployeeContract|null $latestContract */
+            $latestContract = $latestContractsByEmployee->get($employee->id);
+            $effectivePosition = $latestContract?->position ?? $employee->position;
+            $effectiveDepartment = $latestContract?->department ?? $employee->department;
+            $effectiveEntryDate = $this->resolveEffectiveEntryDate($employee, $latestContract);
+
+            $seniorityYears = $this->calculateSeniorityYears($employee, $year, $regulation, $latestContract);
             $isEligible = $seniorityYears >= 1;
             $ineligibilityReason = $isEligible
                 ? null
-                : ($employee->hired_at === null
-                    ? 'Sem data de admissão registada'
+                : ($effectiveEntryDate === null
+                    ? 'Sem data de entrada registada'
                     : 'Antiguidade inferior a 1 ano completo desde 2023-01-01');
 
             $seniorityBase = $this->resolveSeniorityBase($seniorityYears, $regulation);
-            $positionFactor = $employee->position
-                ? $employee->position->resolvedBonusFactor($regulation->position_factors)
+            $positionFactor = $effectivePosition
+                ? $effectivePosition->resolvedBonusFactor($regulation->position_factors)
                 : (float) ($regulation->position_factors['other'] ?? 0.70);
 
             $evals = $monthlyEvaluations->get($employee->id, collect());
@@ -194,10 +234,15 @@ class CaminhamosJuntosBonusService
                 'employee_id' => $employee->id,
                 'employee_code' => $employee->employee_code,
                 'full_name' => $employee->full_name,
+                'is_enrolled' => (bool) $employee->caminhamos_juntos_enrolled,
                 'hired_at' => $employee->hired_at?->toDateString(),
-                'department' => $employee->department?->name,
-                'position' => $employee->position?->title,
-                'position_category' => $employee->position?->bonus_category ?? 'other',
+                'entry_date' => $effectiveEntryDate?->toDateString(),
+                'contract_id' => $latestContract?->id,
+                'contract_base_salary' => $latestContract ? (float) $latestContract->base_salary : null,
+                'contract_updated_at' => $latestContract?->updated_at?->toISOString(),
+                'department' => $effectiveDepartment?->name,
+                'position' => $effectivePosition?->title,
+                'position_category' => $effectivePosition?->bonus_category ?? 'other',
                 'reference_year' => $year,
                 'is_eligible' => $isEligible,
                 'ineligibility_reason' => $ineligibilityReason,
@@ -245,6 +290,8 @@ class CaminhamosJuntosBonusService
 
         if ($employeeIds !== null && count($employeeIds) > 0) {
             $rows = $rows->whereIn('employee_id', $employeeIds);
+        } else {
+            $rows = $rows->where('is_enrolled', true);
         }
 
         $createdOrUpdated = collect();
@@ -282,7 +329,8 @@ class CaminhamosJuntosBonusService
             $contract = EmployeeContract::query()
                 ->where('employee_id', $empId)
                 ->orderByDesc('is_active')
-                ->orderByDesc('start_date')
+                ->orderByDesc('updated_at')
+                ->orderByDesc('id')
                 ->first();
 
             $payload = [

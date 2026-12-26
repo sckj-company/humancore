@@ -133,6 +133,21 @@ class AttendanceController extends BaseController
             return $this->error('Funcionário aguarda aprovação e verificação dos documentos.', 422);
         }
 
+        if ($validated['status'] === 'absent') {
+            $approvedSwap = \App\Models\WorkdaySwapRequest::query()
+                ->where('employee_id', $employee->id)
+                ->where('status', 'approved')
+                ->whereDate('original_work_date', $validated['date'])
+                ->first();
+
+            if ($approvedSwap) {
+                return $this->error(
+                    'Não é possível marcar falta neste dia: existe uma mudança de dia de trabalho aprovada com compensação em '.$approvedSwap->compensation_date->format('d/m/Y').'.',
+                    422
+                );
+            }
+        }
+
         if (! empty($validated['assign_shift']) && ! empty($validated['shift_id'])) {
             EmployeeSchedule::query()->firstOrCreate(
                 [

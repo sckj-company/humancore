@@ -8,7 +8,9 @@ class UpdatePerformanceEvaluationRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('update', $this->route('evaluation'));
+        $evaluation = $this->route('evaluation') ?? $this->route('performance');
+
+        return $evaluation ? $this->user()->can('update', $evaluation) : false;
     }
 
     public function rules(): array

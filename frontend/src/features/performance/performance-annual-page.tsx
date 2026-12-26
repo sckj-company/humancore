@@ -117,13 +117,13 @@ export function PerformanceAnnualPage({
           variant={programTab === 'caminhamos_juntos' ? 'default' : 'outline'}
           onClick={() => setProgramTab('caminhamos_juntos')}
         >
-          Prémio Caminhamos Juntos (并肩前行奖)
+          {t('caminhamosJuntos.tabTitle')}
         </Button>
         <Button
           variant={programTab === 'classic' ? 'default' : 'outline'}
           onClick={() => setProgramTab('classic')}
         >
-          Bónus Contratual (Clássico)
+          {t('caminhamosJuntos.classicTabTitle')}
         </Button>
       </div>
 
@@ -154,7 +154,12 @@ export function PerformanceAnnualPage({
       </Card>
 
       {programTab === 'caminhamos_juntos' ? (
-        <CaminhamosJuntosTab year={year} search={search} embeddedEmployeeId={embeddedEmployee?.id} />
+        <CaminhamosJuntosTab
+          year={year}
+          onYearChange={setYear}
+          search={search}
+          embeddedEmployeeId={embeddedEmployee?.id}
+        />
       ) : summaryQuery.isLoading ? (
         <LoadingState />
       ) : summaryQuery.isError ? (

@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\EmployeeSchedule;
 use App\Models\Holiday;
 use App\Models\LeaveRequest;
+use App\Models\WorkdaySwapRequest;
 use App\Models\Setting;
 use App\Models\Shift;
 use App\Models\Tenant;
@@ -304,6 +305,24 @@ class BiometricAttendanceService
             ->all();
         $leaveSet = array_flip($leaveEmployeeIds);
 
+        $swapExemptEmployeeIds = WorkdaySwapRequest::query()
+            ->where('tenant_id', $tenantId)
+            ->where('status', 'approved')
+            ->whereDate('original_work_date', $dateStr)
+            ->pluck('employee_id')
+            ->unique()
+            ->all();
+        $swapExemptSet = array_flip($swapExemptEmployeeIds);
+
+        $swapCompensationEmployeeIds = WorkdaySwapRequest::query()
+            ->where('tenant_id', $tenantId)
+            ->where('status', 'approved')
+            ->whereDate('compensation_date', $dateStr)
+            ->pluck('employee_id')
+            ->unique()
+            ->all();
+        $swapCompSet = array_flip($swapCompensationEmployeeIds);
+
         $markedAbsentIds = [];
         $skippedExisting = 0;
         $skippedLeave = 0;
@@ -317,6 +336,8 @@ class BiometricAttendanceService
             $deductFromSalary,
             $existingSet,
             $leaveSet,
+            $swapExemptSet,
+            $swapCompSet,
             &$markedAbsentIds,
             &$skippedExisting,
             &$skippedLeave,
@@ -328,14 +349,14 @@ class BiometricAttendanceService
 
                     continue;
                 }
-                if (isset($leaveSet[$employee->id])) {
+                if (isset($leaveSet[$employee->id]) || isset($swapExemptSet[$employee->id])) {
                     $skippedLeave++;
 
                     continue;
                 }
 
                 $schedules = $this->activeSchedulesForDate($employee, $dateStr);
-                if (! $this->isScheduledWorkday($schedules, $targetDate)) {
+                if (! isset($swapCompSet[$employee->id]) && ! $this->isScheduledWorkday($schedules, $targetDate)) {
                     $skippedOffday++;
 
                     continue;

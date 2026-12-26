@@ -8,6 +8,7 @@ use App\Models\EmployeeBonus;
 use App\Models\EmployeeEducation;
 use App\Models\LeaveRequest;
 use App\Models\LoyaltyBonusRegulation;
+use App\Models\WorkdaySwapRequest;
 use Carbon\Carbon;
 
 class MonthlyAttendanceScoringService
@@ -62,6 +63,19 @@ class MonthlyAttendanceScoringService
 
         $protectedDates = [];
         $coveredAbsenceDates = [];
+        $approvedSwaps = WorkdaySwapRequest::query()
+            ->where('tenant_id', $tenantId)
+            ->where('employee_id', $employeeId)
+            ->where('status', 'approved')
+            ->whereDate('original_work_date', '>=', $monthStart->toDateString())
+            ->whereDate('original_work_date', '<=', $monthEnd->toDateString())
+            ->get(['original_work_date', 'compensation_date']);
+
+        foreach ($approvedSwaps as $swap) {
+            if ($swap->original_work_date) {
+                $coveredAbsenceDates[$swap->original_work_date->toDateString()] = true;
+            }
+        }
         $breakdown = [];
         $occurrences = [];
         $score = 100.0;

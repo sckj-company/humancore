@@ -30,6 +30,7 @@ const PayslipsPage = lazy(() => import('@/features/payslips/payslips-page').then
 const AttendancePage = lazy(() => import('@/features/attendance/attendance-page').then((m) => ({ default: m.AttendancePage })))
 const AttendanceFilteredPage = lazy(() => import('@/features/attendance/attendance-filtered-page').then((m) => ({ default: m.AttendanceFilteredPage })))
 const LeaveCategoryPage = lazy(() => import('@/features/leave/leave-category-page').then((m) => ({ default: m.LeaveCategoryPage })))
+const WorkdaySwapsPage = lazy(() => import('@/features/schedules/workday-swaps-page').then((m) => ({ default: m.WorkdaySwapsPage })))
 const SchedulesPage = lazy(() => import('@/features/schedules/schedules-page').then((m) => ({ default: m.SchedulesPage })))
 const EmployeeSchedulesPage = lazy(() => import('@/features/schedules/employee-schedules-page').then((m) => ({ default: m.EmployeeSchedulesPage })))
 const BonusesPage = lazy(() => import('@/features/bonuses/bonuses-page').then((m) => ({ default: m.BonusesPage })))
@@ -141,6 +142,7 @@ export function AppRouter() {
           <Route path="/attendance/lates" element={<TenantRoute><AttendanceFilteredPage statusFilter="late" /></TenantRoute>} />
           <Route path="/attendance/days-off" element={<TenantRoute><LeaveCategoryPage category="day_off" /></TenantRoute>} />
           <Route path="/attendance/vacations" element={<TenantRoute><LeaveCategoryPage category="vacation" /></TenantRoute>} />
+          <Route path="/attendance/workday-swaps" element={<TenantRoute><WorkdaySwapsPage /></TenantRoute>} />
           <Route path="/attendance/unjustified-absences" element={<TenantRoute><AttendanceFilteredPage statusFilter="absent" /></TenantRoute>} />
           <Route path="/leave" element={<Navigate to="/attendance/vacations" replace />} />
           <Route path="/schedules" element={<TenantRoute><SchedulesPage /></TenantRoute>} />
@@ -186,6 +188,7 @@ export function AppRouter() {
           <Route path="/settings" element={<Navigate to="/settings/discounts" replace />} />
           <Route path="/settings/remuneration" element={<Navigate to="/settings/discounts" replace />} />
           <Route path="/settings/discounts" element={<SettingsPage section="discounts" />} />
+          <Route path="/settings/leave-rules" element={<SettingsPage section="leave" />} />
           <Route path="/settings/documents" element={<SettingsPage section="documents" />} />
           <Route path="/settings/billing" element={<TenantRoute><BillingPage /></TenantRoute>} />
           <Route path="/settings/team" element={<TenantRoute><TeamPage /></TenantRoute>} />

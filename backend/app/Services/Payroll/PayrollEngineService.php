@@ -16,6 +16,7 @@ use App\Models\PayrollPeriod;
 use App\Models\PayrollRecord;
 use App\Models\PayrollRecordItem;
 use App\Models\SalaryComponent;
+use App\Models\WorkdaySwapRequest;
 use App\Services\Payroll\RemunerationDefaultsService;
 use App\Services\Payroll\Rules\AbsenceRule;
 use App\Services\Payroll\Rules\BaseSalaryRule;
@@ -1967,6 +1968,37 @@ class PayrollEngineService
                 $scheduledDates[] = $date->toDateString();
             }
             $date->addDay();
+        }
+
+        // Apply approved workday swaps (remove original_work_date, add compensation_date)
+        $approvedSwaps = WorkdaySwapRequest::query()
+            ->where('employee_id', $employee->id)
+            ->where('status', 'approved')
+            ->where(function ($q) use ($period): void {
+                $q->whereBetween('original_work_date', [$period->period_start, $period->period_end])
+                    ->orWhereBetween('compensation_date', [$period->period_start, $period->period_end]);
+            })
+            ->get(['original_work_date', 'compensation_date']);
+
+        if ($approvedSwaps->isNotEmpty()) {
+            $dateSet = array_fill_keys($scheduledDates, true);
+            $periodStartStr = $period->period_start->toDateString();
+            $periodEndStr = $period->period_end->toDateString();
+
+            foreach ($approvedSwaps as $swap) {
+                $orig = $swap->original_work_date?->toDateString();
+                $comp = $swap->compensation_date?->toDateString();
+
+                if ($orig && isset($dateSet[$orig])) {
+                    unset($dateSet[$orig]);
+                }
+                if ($comp && $comp >= $periodStartStr && $comp <= $periodEndStr) {
+                    $dateSet[$comp] = true;
+                }
+            }
+
+            $scheduledDates = array_keys($dateSet);
+            sort($scheduledDates);
         }
 
         return $scheduledDates;

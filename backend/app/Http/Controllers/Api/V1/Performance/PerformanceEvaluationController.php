@@ -7,6 +7,7 @@ use App\Http\Requests\V1\Performance\StorePerformanceEvaluationRequest;
 use App\Http\Requests\V1\Performance\UpdatePerformanceEvaluationRequest;
 use App\Http\Resources\V1\PerformanceEvaluationResource;
 use App\Models\AnnualPerformanceBonus;
+use App\Models\LoyaltyBonusRegulation;
 use App\Models\PerformanceEvaluation;
 use App\Services\Performance\MonthlyAttendanceScoringService;
 use App\Services\Performance\PerformanceBonusService;
@@ -20,8 +21,15 @@ class PerformanceEvaluationController extends BaseController
     public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', PerformanceEvaluation::class);
+        $allowedDepartmentIds = $request->user()?->allowedDepartmentIds();
 
         $evaluations = PerformanceEvaluation::query()
+            ->when($allowedDepartmentIds !== null, function ($q) use ($allowedDepartmentIds): void {
+                $q->where(function ($sub) use ($allowedDepartmentIds): void {
+                    $sub->whereIn('department_id', $allowedDepartmentIds)
+                        ->orWhereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds));
+                });
+            })
             ->with([
                 'employee:id,first_name,last_name,employee_code',
                 'department:id,name',
@@ -109,11 +117,14 @@ class PerformanceEvaluationController extends BaseController
         }
 
         if (isset($data['attendance_score']) || isset($data['supervisor_scores']) || isset($data['manager_scores'])) {
+            $regYear = (int) ($data['reference_year'] ?? now()->year);
+            $regulation = LoyaltyBonusRegulation::defaultForTenant((int) tenant_id(), $regYear);
             $cj = $service->calculateMonthlyCaminhamosJuntosScores(
                 (float) ($data['attendance_score'] ?? 100),
                 $data['supervisor_scores'] ?? null,
                 $data['manager_scores'] ?? null,
-                (bool) ($data['has_disciplinary_veto'] ?? false)
+                (bool) ($data['has_disciplinary_veto'] ?? false),
+                $regulation
             );
             $data['attendance_score'] = $cj['attendance_score'];
             $data['supervisor_monthly_score'] = $cj['supervisor_monthly_score'];
@@ -167,7 +178,46 @@ class PerformanceEvaluationController extends BaseController
     {
         $this->authorize('update', $evaluation);
 
+        $user = $request->user();
+        $isFullAdmin = $user->hasAnyRole(['super-admin', 'admin']);
         $data = $request->validated();
+
+        if (! $isFullAdmin) {
+            // Bloquear autoavaliação
+            $isScoringPayload = array_key_exists('supervisor_scores', $data)
+                || array_key_exists('manager_scores', $data)
+                || array_key_exists('attendance_score', $data)
+                || array_key_exists('has_disciplinary_veto', $data);
+
+            if ($isScoringPayload && $evaluation->employee_id && $user->employee_id && (int) $evaluation->employee_id === (int) $user->employee_id) {
+                return $this->error('Não é permitido pontuar a sua própria avaliação mensal.', 403);
+            }
+
+            // Validar escopo de departamento
+            $allowedDepartmentIds = $user->allowedDepartmentIds();
+            if ($allowedDepartmentIds !== null && $evaluation->employee_id) {
+                $empDeptId = $evaluation->employee?->department_id;
+                if ($empDeptId !== null && ! in_array((int) $empDeptId, $allowedDepartmentIds, true)) {
+                    return $this->error('Sem permissão para avaliar colaboradores fora dos seus departamentos permitidos.', 403);
+                }
+            }
+
+            // Validar permissões granulares por bloco (Chefe, Gerente, RH)
+            if (array_key_exists('supervisor_scores', $data) && ! $user->can('evaluate_performance_supervisor')) {
+                return $this->error('Sem permissão para atribuir a pontuação de Chefe / Supervisor.', 403);
+            }
+            if (array_key_exists('manager_scores', $data) && ! $user->can('evaluate_performance_manager')) {
+                return $this->error('Sem permissão para atribuir a pontuação de Gerente.', 403);
+            }
+            if (
+                (array_key_exists('attendance_score', $data)
+                    || array_key_exists('has_disciplinary_veto', $data)
+                    || array_key_exists('veto_reason', $data))
+                && ! $user->can('evaluate_performance_hr')
+            ) {
+                return $this->error('Sem permissão para editar Assiduidade / Veto Disciplinar (RH).', 403);
+            }
+        }
 
         if (
             array_key_exists('attendance_score', $data)
@@ -184,7 +234,9 @@ class PerformanceEvaluationController extends BaseController
                 ? (bool) $data['has_disciplinary_veto']
                 : (bool) $evaluation->has_disciplinary_veto;
 
-            $cj = $service->calculateMonthlyCaminhamosJuntosScores($attScore, $supScores, $mgrScores, $hasVeto);
+            $regYear = (int) ($data['reference_year'] ?? $evaluation->reference_year ?? now()->year);
+            $regulation = LoyaltyBonusRegulation::defaultForTenant((int) ($evaluation->tenant_id ?: tenant_id()), $regYear);
+            $cj = $service->calculateMonthlyCaminhamosJuntosScores($attScore, $supScores, $mgrScores, $hasVeto, $regulation);
             $data['attendance_score'] = $cj['attendance_score'];
             $data['supervisor_monthly_score'] = $cj['supervisor_monthly_score'];
             $data['manager_monthly_score'] = $cj['manager_monthly_score'];
@@ -308,6 +360,8 @@ class PerformanceEvaluationController extends BaseController
         $createdCount = 0;
         $skippedCount = 0;
 
+        $regulation = LoyaltyBonusRegulation::defaultForTenant($tenantId, $refYear);
+
         foreach ($employees as $employee) {
             $exists = PerformanceEvaluation::query()
                 ->where('tenant_id', $tenantId)
@@ -324,7 +378,7 @@ class PerformanceEvaluationController extends BaseController
                 continue;
             }
 
-            $att = $attendanceService->calculateForEmployeeMonth($tenantId, (int) $employee->id, $refMonth);
+            $att = $attendanceService->calculateForEmployeeMonth($tenantId, (int) $employee->id, $refMonth, $regulation);
             $suggested = $att['suggested_scores'] ?? [];
             $defaultQual = [
                 'results' => (float) ($suggested['results'] ?? 100),
@@ -336,7 +390,8 @@ class PerformanceEvaluationController extends BaseController
                 (float) ($att['attendance_score'] ?? 100),
                 $defaultQual,
                 $defaultQual,
-                (bool) ($att['has_disciplinary_veto'] ?? false)
+                (bool) ($att['has_disciplinary_veto'] ?? false),
+                $regulation
             );
 
             PerformanceEvaluation::query()->create([
@@ -376,6 +431,197 @@ class PerformanceEvaluationController extends BaseController
         );
     }
 
+    public function bulkUpdate(Request $request, PerformanceBonusService $service): JsonResponse
+    {
+        $user = $request->user();
+        $isFullAdmin = $user->hasAnyRole(['super-admin', 'admin']);
+
+        $canAny = $isFullAdmin
+            || $user->can('update_performance')
+            || $user->can('evaluate_performance_supervisor')
+            || $user->can('evaluate_performance_manager')
+            || $user->can('evaluate_performance_hr');
+
+        if (! $canAny) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', Rule::exists('performance_evaluations', 'id')->where('tenant_id', tenant_id())],
+            'attendance_score' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'has_disciplinary_veto' => ['nullable', 'boolean'],
+            'veto_reason' => ['nullable', 'string', 'max:1000'],
+            'supervisor_scores' => ['nullable', 'array'],
+            'supervisor_scores.results' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'supervisor_scores.quality' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'supervisor_scores.attitude' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'manager_scores' => ['nullable', 'array'],
+            'manager_scores.results' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'manager_scores.quality' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'manager_scores.attitude' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'status' => ['nullable', 'in:draft,submitted'],
+        ]);
+
+        if (! $isFullAdmin) {
+            if (array_key_exists('supervisor_scores', $data) && $data['supervisor_scores'] !== null && ! $user->can('evaluate_performance_supervisor')) {
+                return $this->error('Sem permissão para atribuir a pontuação de Chefe / Supervisor.', 403);
+            }
+            if (array_key_exists('manager_scores', $data) && $data['manager_scores'] !== null && ! $user->can('evaluate_performance_manager')) {
+                return $this->error('Sem permissão para atribuir a pontuação de Gerente.', 403);
+            }
+            if (
+                (array_key_exists('attendance_score', $data) && $data['attendance_score'] !== null
+                    || array_key_exists('has_disciplinary_veto', $data) && $data['has_disciplinary_veto'] !== null
+                    || array_key_exists('veto_reason', $data) && $data['veto_reason'] !== null)
+                && ! $user->can('evaluate_performance_hr')
+            ) {
+                return $this->error('Sem permissão para editar Assiduidade / Veto Disciplinar (RH).', 403);
+            }
+        }
+
+        $allowedDepartmentIds = $isFullAdmin ? null : $user->allowedDepartmentIds();
+
+        $evaluations = PerformanceEvaluation::query()
+            ->with('employee:id,department_id')
+            ->where('tenant_id', tenant_id())
+            ->whereIn('id', $data['ids'])
+            ->get();
+
+        $updatedCount = 0;
+        $skippedCount = 0;
+        $regulationsByYear = [];
+
+        foreach ($evaluations as $evaluation) {
+            if ($evaluation->status === 'approved' && ! $isFullAdmin && ! $user->can('approve_performance')) {
+                $skippedCount++;
+
+                continue;
+            }
+
+            if (! $isFullAdmin && $evaluation->employee_id && $user->employee_id && (int) $evaluation->employee_id === (int) $user->employee_id) {
+                $skippedCount++;
+
+                continue;
+            }
+
+            if ($allowedDepartmentIds !== null && $evaluation->employee_id) {
+                $empDeptId = $evaluation->employee?->department_id;
+                if ($empDeptId !== null && ! in_array((int) $empDeptId, $allowedDepartmentIds, true)) {
+                    $skippedCount++;
+
+                    continue;
+                }
+            }
+
+            $attScore = array_key_exists('attendance_score', $data) && $data['attendance_score'] !== null
+                ? (float) $data['attendance_score']
+                : (float) ($evaluation->attendance_score ?? 100);
+            $supScores = (! empty($data['supervisor_scores'])) ? $data['supervisor_scores'] : $evaluation->supervisor_scores;
+            $mgrScores = (! empty($data['manager_scores'])) ? $data['manager_scores'] : $evaluation->manager_scores;
+            $hasVeto = array_key_exists('has_disciplinary_veto', $data) && $data['has_disciplinary_veto'] !== null
+                ? (bool) $data['has_disciplinary_veto']
+                : (bool) $evaluation->has_disciplinary_veto;
+
+            $regYear = (int) ($evaluation->reference_year ?? now()->year);
+            $regulationsByYear[$regYear] ??= LoyaltyBonusRegulation::defaultForTenant((int) tenant_id(), $regYear);
+
+            $cj = $service->calculateMonthlyCaminhamosJuntosScores(
+                $attScore,
+                $supScores,
+                $mgrScores,
+                $hasVeto,
+                $regulationsByYear[$regYear]
+            );
+
+            $updatePayload = [
+                'attendance_score' => $cj['attendance_score'],
+                'has_disciplinary_veto' => $hasVeto,
+                'supervisor_monthly_score' => $cj['supervisor_monthly_score'],
+                'manager_monthly_score' => $cj['manager_monthly_score'],
+                'score' => $cj['score'],
+                'max_score' => $cj['max_score'],
+                'percentage' => $cj['percentage'],
+                'grade' => $cj['grade'],
+            ];
+
+            if (array_key_exists('veto_reason', $data)) {
+                $updatePayload['veto_reason'] = $hasVeto ? ($data['veto_reason'] ?: $evaluation->veto_reason) : null;
+            }
+            if (! empty($data['supervisor_scores'])) {
+                $updatePayload['supervisor_scores'] = $data['supervisor_scores'];
+                $updatePayload['supervisor_id'] = $user->id;
+                $updatePayload['supervisor_submitted_at'] = now();
+            }
+            if (! empty($data['manager_scores'])) {
+                $updatePayload['manager_scores'] = $data['manager_scores'];
+                $updatePayload['manager_id'] = $user->id;
+                $updatePayload['manager_submitted_at'] = now();
+            }
+            if (! empty($data['status']) && $evaluation->status !== 'approved') {
+                $updatePayload['status'] = $data['status'];
+                if ($data['status'] === 'submitted' && ! $evaluation->submitted_at) {
+                    $updatePayload['submitted_at'] = now();
+                }
+            }
+
+            $evaluation->update($updatePayload);
+            $updatedCount++;
+        }
+
+        return $this->success(
+            [
+                'updated_count' => $updatedCount,
+                'skipped_count' => $skippedCount,
+            ],
+            "{$updatedCount} avaliação(ões) atualizada(s) em lote."
+        );
+    }
+
+    public function bulkSubmit(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $isFullAdmin = $user->hasAnyRole(['super-admin', 'admin']);
+        $canSubmit = $isFullAdmin
+            || $user->can('update_performance')
+            || $user->can('evaluate_performance_supervisor')
+            || $user->can('evaluate_performance_manager')
+            || $user->can('evaluate_performance_hr')
+            || $user->can('approve_performance');
+
+        if (! $canSubmit) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', Rule::exists('performance_evaluations', 'id')->where('tenant_id', tenant_id())],
+        ]);
+
+        $allowedDepartmentIds = $isFullAdmin ? null : $user->allowedDepartmentIds();
+
+        $query = PerformanceEvaluation::query()
+            ->where('tenant_id', tenant_id())
+            ->whereIn('id', $data['ids'])
+            ->where('status', 'draft')
+            ->when($allowedDepartmentIds !== null, function ($q) use ($allowedDepartmentIds): void {
+                $q->where(function ($sub) use ($allowedDepartmentIds): void {
+                    $sub->whereIn('department_id', $allowedDepartmentIds)
+                        ->orWhereHas('employee', fn ($e) => $e->whereIn('department_id', $allowedDepartmentIds));
+                });
+            });
+
+        $updated = $query->update([
+            'status' => 'submitted',
+            'submitted_at' => now(),
+        ]);
+
+        return $this->success(
+            ['updated_count' => $updated],
+            "{$updated} avaliação(ões) submetida(s) em lote."
+        );
+    }
+
     public function bulkApprove(Request $request): JsonResponse
     {
         $this->authorize('approve', PerformanceEvaluation::class);
@@ -389,9 +635,10 @@ class PerformanceEvaluationController extends BaseController
         $updated = PerformanceEvaluation::query()
             ->where('tenant_id', tenant_id())
             ->whereIn('id', $data['ids'])
-            ->where('status', 'submitted')
+            ->whereIn('status', ['draft', 'submitted'])
             ->update([
                 'status' => 'approved',
+                'submitted_at' => now(),
                 'approved_at' => now(),
                 'approved_by' => $userId,
             ]);

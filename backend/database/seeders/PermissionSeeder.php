@@ -56,8 +56,11 @@ class PermissionSeeder extends Seeder
             ];
         }
 
-        // Permissões granulares do Prémio Caminhamos Juntos
+        // Permissões granulares da Avaliação Mensal (Chefe, Gerente, RH) e Prémio Caminhamos Juntos
         $caminhamosJuntosActions = [
+            'evaluate_performance_supervisor',
+            'evaluate_performance_manager',
+            'evaluate_performance_hr',
             'manage_loyalty_regulation',
             'pre_evaluate_annual_bonus',
             'director_review_annual_bonus',
@@ -139,6 +142,7 @@ class PermissionSeeder extends Seeder
             'view_any_document', 'view_document', 'create_document', 'delete_document', 'export_document',
             'view_any_recruitment', 'view_recruitment', 'create_recruitment', 'update_recruitment',
             'view_any_performance', 'view_performance', 'create_performance', 'update_performance',
+            'evaluate_performance_hr',
             'manage_loyalty_regulation', 'pre_evaluate_annual_bonus', 'publish_annual_bonus', 'revoke_annual_bonus', 'pay_annual_bonus',
             'view_any_training', 'view_training', 'create_training', 'update_training',
             'view_any_report', 'view_report', 'export_report', 'print_report',
@@ -153,6 +157,7 @@ class PermissionSeeder extends Seeder
             'view_report', 'print_report', 'view_document',
             'view_any_leave', 'view_any_attendance',
             'view_any_performance', 'view_performance', 'create_performance', 'update_performance',
+            'evaluate_performance_supervisor',
         ], FieldPermissions::managerDefaults()));
 
         // Employee

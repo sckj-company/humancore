@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -28,6 +29,7 @@ export function PaginationBar({
   perPageOptions = [15, 30, 50, 100],
   className = '',
 }: PaginationBarProps) {
+  const { t } = useTranslation()
   if (!meta) return null
 
   const currentPage = meta.current_page || page
@@ -44,7 +46,7 @@ export function PaginationBar({
       >
         <span>
           <span className="font-medium text-foreground">{total}</span>{' '}
-          {total === 1 ? 'registo' : 'registos'}
+          {total === 1 ? t('pagination.singleRecord') : t('pagination.multipleRecords')}
         </span>
       </div>
     )
@@ -61,28 +63,21 @@ export function PaginationBar({
     >
       <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
         <span>
-          {total > 0 ? (
-            <>
-              A mostrar <span className="font-medium text-foreground">{from}</span>–
-              <span className="font-medium text-foreground">{to}</span> de{' '}
-              <span className="font-medium text-foreground">{total}</span> registos
-            </>
-          ) : (
-            '0 registos'
-          )}
+          {total > 0
+            ? t('pagination.showing', { from, to, total })
+            : t('pagination.zeroRecords')}
         </span>
         {lastPage > 1 && (
           <>
             <span className="hidden sm:inline">·</span>
             <span>
-              Página <span className="font-medium text-foreground">{currentPage}</span> de{' '}
-              <span className="font-medium text-foreground">{lastPage}</span>
+              {t('pagination.pageOf', { current: currentPage, last: lastPage })}
             </span>
           </>
         )}
         {onPerPageChange && (
           <div className="flex items-center gap-1.5">
-            <span>Por página:</span>
+            <span>{t('pagination.perPage')}</span>
             <Select
               value={String(effectivePerPage)}
               onValueChange={(v) => {
@@ -112,7 +107,7 @@ export function PaginationBar({
             size="icon-sm"
             disabled={currentPage <= 1}
             onClick={() => onPageChange(1)}
-            aria-label="Primeira página"
+            aria-label={t('pagination.firstPage')}
           >
             <ChevronsLeft className="h-3.5 w-3.5" />
           </Button>
@@ -121,7 +116,7 @@ export function PaginationBar({
             size="icon-sm"
             disabled={currentPage <= 1}
             onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-            aria-label="Página anterior"
+            aria-label={t('pagination.previousPage')}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </Button>
@@ -151,7 +146,7 @@ export function PaginationBar({
             size="icon-sm"
             disabled={currentPage >= lastPage}
             onClick={() => onPageChange(Math.min(lastPage, currentPage + 1))}
-            aria-label="Próxima página"
+            aria-label={t('pagination.nextPage')}
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </Button>
@@ -160,7 +155,7 @@ export function PaginationBar({
             size="icon-sm"
             disabled={currentPage >= lastPage}
             onClick={() => onPageChange(lastPage)}
-            aria-label="Última página"
+            aria-label={t('pagination.lastPage')}
           >
             <ChevronsRight className="h-3.5 w-3.5" />
           </Button>
